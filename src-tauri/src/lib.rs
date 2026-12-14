@@ -16,7 +16,7 @@ use models::{
     FckCensorOverride, HotkeysConfig, LandingData, ListeningStats, LyricsData, Playlist,
     SearchResults, SoundCloudAccountInfo, SpotifyAccountInfo, Track, TrackSource, YandexAccountInfo,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -32,6 +32,8 @@ pub struct AppState {
     pub uid: Mutex<Option<i64>>,
     pub sc_user_id: Mutex<Option<u64>>,
     pub prev_window_size: Mutex<Option<(u32, u32)>>,
+    pub play_seq: Arc<AtomicU64>,
+    pub audio_cache: Mutex<Vec<(String, Vec<u8>, Option<String>, Option<u32>)>>,
 }
 
 #[tauri::command]
@@ -463,6 +465,7 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
 
 #[tauri::command]
 async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track) -> Result<Track, String> {
+    let my_seq = state.play_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let settings = state.settings.lock().unwrap().clone();
 
     // Apply FckCensor metadata & audio overrides
@@ -470,8 +473,12 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
         state.fckcensor.apply_to_track(&mut track);
     }
 
-    // Check Slopless if enabled
-    if settings.slopless_enabled && track.source == TrackSource::Yandex && track.slopless.is_none() {
+    // Check Slopless only when skip/dislike is enabled (do not block playback start in badge mode)
+    if settings.slopless_enabled
+        && track.source == TrackSource::Yandex
+        && track.slopless.is_none()
+        && (settings.slopless_behavior == "skip" || settings.slopless_behavior == "dislike")
+    {
         let a_ids: Vec<String> = track.artists.iter().map(|a| a.id.clone()).collect();
         track.slopless = slopless::check_track(
             &state.ym_client,
@@ -481,6 +488,10 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
             settings.slopless_threshold,
         )
         .await;
+    }
+
+    if state.play_seq.load(Ordering::SeqCst) != my_seq {
+        return Err("CANCELLED".into());
     }
 
     if settings.slopless_enabled
@@ -496,8 +507,36 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
         return Err("SLOPLESS_SKIP".into());
     }
 
+    let cache_key = format!("{:?}:{}:{}", track.source, track.id, settings.audio_quality);
+    let cached = {
+        let guard = state.audio_cache.lock().unwrap();
+        guard
+            .iter()
+            .find(|(k, _, _, _)| k == &cache_key)
+            .map(|(_, b, c, br)| (b.clone(), c.clone(), *br))
+    };
+
+    if track.source == TrackSource::Spotify && track.background_video_url.is_none() {
+        let sp_c = state.sp_client.lock().unwrap().clone();
+        let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
+        if !sp_tok.is_empty() {
+            let tid = track.id.clone();
+            let app_c = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(url) = spotify::get_track_canvas(&sp_c, &sp_tok, &tid).await {
+                    let _ = app_c.emit("track-video-ready", serde_json::json!({ "track_id": tid, "url": url }));
+                }
+            });
+        }
+    }
+
     // Fetch audio bytes and start native CPAL playback
-    let bytes = match track.source {
+    let bytes = if let Some((b, c, br)) = cached {
+        track.codec = c;
+        track.bitrate = br;
+        b
+    } else {
+        match track.source {
         TrackSource::Soundcloud => {
             let sc_c = state.sc_client.lock().unwrap().clone();
             let mut cid = settings.soundcloud_client_id.clone();
@@ -587,12 +626,6 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
             }
         }
         TrackSource::Spotify => {
-            let sp_c = state.sp_client.lock().unwrap().clone();
-            let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
-            if track.background_video_url.is_none() && !sp_tok.is_empty() {
-                track.background_video_url = spotify::get_track_canvas(&sp_c, &sp_tok, &track.id).await;
-            }
-
             let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
             let q = format!("{artist_q} {}", track.title).trim().to_string();
             let mut resolved_bytes: Option<Vec<u8>> = None;
@@ -664,7 +697,22 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                 return Err("Не удалось найти аудиопоток для трека Spotify".into());
             }
         }
+        }
     };
+
+    if state.play_seq.load(Ordering::SeqCst) != my_seq {
+        return Err("CANCELLED".into());
+    }
+
+    {
+        let mut guard = state.audio_cache.lock().unwrap();
+        if !guard.iter().any(|(k, _, _, _)| k == &cache_key) {
+            if guard.len() >= 6 {
+                guard.remove(0);
+            }
+            guard.push((cache_key, bytes.clone(), track.codec.clone(), track.bitrate));
+        }
+    }
 
     state
         .audio
@@ -1986,6 +2034,8 @@ pub fn run() {
                 uid: Mutex::new(None),
                 sc_user_id: Mutex::new(None),
                 prev_window_size: Mutex::new(None),
+                play_seq: Arc::new(AtomicU64::new(0)),
+                audio_cache: Mutex::new(Vec::new()),
             });
 
             // Build system tray icon and context menu

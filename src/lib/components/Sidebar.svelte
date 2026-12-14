@@ -4,18 +4,9 @@
   import { startWindowDrag } from '../utils/windowDrag';
 
   const dw = $derived(player.addons.drainwave);
-  const brandSub = $derived(
-    player.skin === 'apple-light'
-      ? 'PEARL GLASS'
-      : player.skin === 'persona-dark'
-        ? 'MIDNIGHT VELVET'
-        : player.skin === 'persona-light'
-          ? 'SHIBUYA ZINE'
-          : 'VOLNA STUDIO'
-  );
 </script>
 
-<aside class="sidebar NavbarDesktop_root liquid-glass">
+<aside class="sidebar NavbarDesktop_root">
   <div class="brand" data-tauri-drag-region role="presentation">
     <div class="logo-box NavbarDesktop_logo__" class:tinted={dw.enabled && dw.logoAccent}>
       <svg class="logo" viewBox="0 0 40 40" aria-label="Volna">
@@ -37,7 +28,6 @@
     </div>
     <div class="brand-copy">
       <span class="brand-name" class:tinted={dw.enabled && dw.logoAccent}>Volna</span>
-      <span class="brand-sub">{brandSub}</span>
     </div>
   </div>
 
@@ -162,10 +152,13 @@
 
 <style>
   .sidebar {
-    width: 236px;
+    width: 238px;
     flex-shrink: 0;
-    border-radius: var(--dw-r, 20px);
-    padding: 16px 12px 14px;
+    border-radius: 0;
+    border-right: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(14, 14, 20, 0.54);
+    backdrop-filter: blur(36px) saturate(1.9);
+    padding: 36px 12px 14px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -230,14 +223,6 @@
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-  }
-
-  .brand-sub {
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    color: rgba(255, 255, 255, 0.45);
-    margin-top: 3px;
   }
 
   .nav-list {

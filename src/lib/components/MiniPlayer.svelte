@@ -21,7 +21,7 @@
   }
 </script>
 
-<div class="mini-shell liquid-glass" data-tauri-drag-region role="presentation">
+<div class="mini-shell" data-tauri-drag-region role="presentation">
   {#if track?.cover_url}
     <div class="mini-bg-art" style="background-image: url('{track.cover_url}');"></div>
   {/if}
@@ -112,8 +112,10 @@
 <style>
   .mini-shell {
     position: fixed;
-    inset: 4px;
-    border-radius: 18px;
+    inset: 0;
+    border-radius: 14px;
+    background: rgba(14, 14, 20, 0.9);
+    backdrop-filter: blur(28px) saturate(1.8);
     padding: 12px 14px 14px;
     display: flex;
     align-items: center;

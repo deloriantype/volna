@@ -125,9 +125,7 @@
     <div class="main-row DefaultLayout_content">
       <Sidebar />
       <div class="right-col">
-        <main
-          class="content Content_main__ liquid-glass border-{borderMode}"
-        >
+        <main class="content Content_main__ border-{borderMode}">
           <div class="content-topbar" data-tauri-drag-region role="presentation">
             <div class="nav-arrows">
               <button
@@ -178,7 +176,9 @@
             {/if}
           </div>
         </main>
-        <PlayerBar />
+        <div class="pb-dock">
+          <PlayerBar />
+        </div>
       </div>
     </div>
   {/if}
@@ -212,10 +212,10 @@
     z-index: 10;
     width: 100%;
     height: 100%;
-    padding: 34px 14px 14px;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 0;
   }
 
   .dw-float-btn {
@@ -245,7 +245,7 @@
     flex: 1;
     min-height: 0;
     display: flex;
-    gap: 12px;
+    gap: 0;
   }
 
   .right-col {
@@ -254,13 +254,19 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 0;
+    background: rgba(10, 10, 16, 0.28);
+  }
+
+  .pb-dock {
+    padding: 0 16px 14px;
+    flex-shrink: 0;
   }
 
   .content {
     flex: 1;
     min-width: 0;
-    border-radius: var(--dw-r, 18px);
+    border-radius: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -271,7 +277,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px 24px 10px;
+    padding: 36px 26px 12px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     background: rgba(255, 255, 255, 0.015);
     flex-shrink: 0;

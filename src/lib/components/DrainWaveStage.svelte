@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, Play, Pause, SkipBack, SkipForward, Heart, Maximize2 } from 'lucide-svelte';
+  import { X, Play, Pause, SkipBack, SkipForward, Heart } from 'lucide-svelte';
   import { player, formatTime, type Track } from '../stores/player.svelte';
   import {
     ANIMS,
@@ -30,16 +30,6 @@
   let seekDragging = $state(false);
   let seekPreviewRatio = $state<number | null>(null);
   let hudText = $state('');
-  let toolbarVisible = $state(false);
-  let toolbarTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function bumpToolbar() {
-    toolbarVisible = true;
-    if (toolbarTimer) clearTimeout(toolbarTimer);
-    toolbarTimer = setTimeout(() => {
-      toolbarVisible = false;
-    }, 2600);
-  }
 
   let backdropCanvas: HTMLCanvasElement | undefined = $state();
   let speakerCanvas: HTMLCanvasElement | undefined = $state();
@@ -1140,7 +1130,6 @@
     class:dws-vid-ok={vidOk}
     role="dialog"
     tabindex="-1"
-    onmousemove={bumpToolbar}
     ondblclick={() => (player.stageOpen = false)}
   >
     <div class="dws-top-drag" data-tauri-drag-region role="presentation"></div>
@@ -1251,66 +1240,6 @@
       <pre class="dws-hud">{hudText}</pre>
     {/if}
 
-    <div
-      class="dws-toolbar"
-      class:visible={toolbarVisible}
-      role="presentation"
-      onclick={(e) => e.stopPropagation()}
-      ondblclick={(e) => e.stopPropagation()}
-    >
-      <div class="dws-tb-group">
-        {#each [
-          ['crt', 'CRT'],
-          ['sub', 'Sub'],
-          ['minimal', 'Minimal'],
-          ['tiktok', 'TikTok'],
-          ['wall3d', '3D'],
-        ] as [id, label]}
-          <button
-            class="dws-tb-pill"
-            class:active={layout === id}
-            onclick={() => player.updateAddon('drainwave', { stageLayout: id })}
-          >
-            {label}
-          </button>
-        {/each}
-      </div>
-      <div class="dws-tb-sep"></div>
-      <div class="dws-tb-group">
-        <button class="dws-tb-icon" onclick={() => player.prev()} title="Предыдущий">
-          <SkipBack size={14} fill="currentColor" />
-        </button>
-        <button class="dws-tb-icon play" onclick={() => player.togglePlay()} title="Пауза / Играть">
-          {#if player.isPlaying}<Pause size={14} fill="currentColor" />{:else}<Play size={14} fill="currentColor" />{/if}
-        </button>
-        <button class="dws-tb-icon" onclick={() => player.next()} title="Следующий">
-          <SkipForward size={14} fill="currentColor" />
-        </button>
-        <button
-          class="dws-tb-icon"
-          class:liked={player.isLiked(track)}
-          onclick={() => player.toggleLike(track)}
-          title="Нравится"
-        >
-          <Heart size={14} fill={player.isLiked(track) ? 'currentColor' : 'none'} />
-        </button>
-      </div>
-      <div class="dws-tb-sep"></div>
-      <button
-        class="dws-tb-icon"
-        title="Полноэкранный плеер"
-        onclick={() => {
-          player.stageOpen = false;
-          player.fullscreenOpen = true;
-        }}
-      >
-        <Maximize2 size={14} />
-      </button>
-      <button class="dws-tb-icon" onclick={() => (player.stageOpen = false)} title="Закрыть (Esc)">
-        <X size={15} />
-      </button>
-    </div>
-
     <button class="dws-close" onclick={() => (player.stageOpen = false)} title="Закрыть сцену (Esc / Ctrl+Shift+B)">
       <X size={18} />
     </button>
@@ -1355,71 +1284,6 @@
     opacity: 0.12;
     transition: opacity 0.2s ease, transform 0.2s ease;
   }
-
-  .dws-toolbar {
-    position: fixed;
-    top: 38px;
-    left: 50%;
-    transform: translateX(-50%) translateY(-8px);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 99px;
-    background: rgba(14, 14, 22, 0.62);
-    backdrop-filter: blur(20px) saturate(1.7);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-    z-index: 30;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .dws-toolbar.visible,
-  .dws-toolbar:hover {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateX(-50%) translateY(0);
-  }
-  .dws-tb-group {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-  }
-  .dws-tb-sep {
-    width: 1px;
-    height: 16px;
-    background: rgba(255, 255, 255, 0.14);
-  }
-  .dws-tb-pill {
-    padding: 4px 10px;
-    border-radius: 99px;
-    border: none;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.65);
-    font-size: 11px;
-    font-weight: 700;
-    font-family: inherit;
-    cursor: pointer;
-    transition: background-color 0.14s ease, color 0.14s ease;
-  }
-  .dws-tb-pill:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
-  .dws-tb-pill.active { background: rgba(var(--dw-b), 0.3); color: #fff; }
-  .dws-tb-icon {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: none;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.8);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-  }
-  .dws-tb-icon:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
-  .dws-tb-icon.play { background: rgba(255, 255, 255, 0.16); color: #fff; }
-  .dws-tb-icon.liked { color: #ff3b6b; }
   .dws-root:hover .dws-close {
     opacity: 0.45;
   }

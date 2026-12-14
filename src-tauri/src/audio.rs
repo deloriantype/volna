@@ -21,7 +21,7 @@ const RING_CAPACITY: usize = 44100 * 2 * 4; // ~4 sec stereo buffer
 const FFT_SIZE: usize = 1024;
 const EQ_FREQS: [f32; 5] = [60.0, 230.0, 910.0, 3600.0, 14000.0];
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct BiquadBand {
     b0: f32,
     b1: f32,
@@ -32,6 +32,22 @@ struct BiquadBand {
     z2_l: f32,
     z1_r: f32,
     z2_r: f32,
+}
+
+impl Default for BiquadBand {
+    fn default() -> Self {
+        Self {
+            b0: 1.0,
+            b1: 0.0,
+            b2: 0.0,
+            a1: 0.0,
+            a2: 0.0,
+            z1_l: 0.0,
+            z2_l: 0.0,
+            z1_r: 0.0,
+            z2_r: 0.0,
+        }
+    }
 }
 
 impl BiquadBand {
@@ -395,7 +411,7 @@ fn run_playback_thread(
     let mut prev_l = 0.0f32;
     let mut prev_r = 0.0f32;
     let mut stream_started = false;
-    let prefill_target = (out_sr as usize).min(RING_CAPACITY / 4);
+    let prefill_target = (out_sr as usize / 6).min(16384);
 
     while generation.load(Ordering::SeqCst) == my_gen {
         // Handle seek

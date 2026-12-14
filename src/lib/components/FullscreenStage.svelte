@@ -39,6 +39,19 @@
   let seekDragging = $state(false);
   let seekPreviewRatio = $state<number | null>(null);
   let userScrolling = $state(false);
+  let controlsHidden = $state(false);
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let scrollRaf = 0;
+
+  function bumpIdle() {
+    controlsHidden = false;
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!menuOpen && !seekDragging) {
+        controlsHidden = true;
+      }
+    }, 2400);
+  }
 
   let spinBtn = $state<'shuffle' | 'repeat' | null>(null);
   let wobbleBtn = $state<'prev' | 'next' | 'queue' | null>(null);
@@ -172,7 +185,26 @@
         0,
         lyricsBox.scrollTop + (elRect.top - boxRect.top) - boxRect.height / 2 + elRect.height / 2
       );
-      lyricsBox.scrollTo({ top: targetTop, behavior: needInstant ? 'instant' : 'smooth' });
+      if (needInstant) {
+        if (scrollRaf) cancelAnimationFrame(scrollRaf);
+        lyricsBox.scrollTop = targetTop;
+      } else {
+        if (scrollRaf) cancelAnimationFrame(scrollRaf);
+        const startTop = lyricsBox.scrollTop;
+        const delta = targetTop - startTop;
+        if (Math.abs(delta) < 1) return;
+        const startTs = performance.now();
+        const durMs = 480;
+        const box = lyricsBox;
+        const step = (now: number) => {
+          if (userScrolling) return;
+          const p = Math.min(1, (now - startTs) / durMs);
+          const ease = 1 - Math.pow(1 - p, 4);
+          box.scrollTop = startTop + delta * ease;
+          if (p < 1) scrollRaf = requestAnimationFrame(step);
+        };
+        scrollRaf = requestAnimationFrame(step);
+      }
     }
   });
 
@@ -182,6 +214,7 @@
 
   function onLyricsWheel() {
     userScrolling = true;
+    if (scrollRaf) cancelAnimationFrame(scrollRaf);
     if (scrollTimer) clearTimeout(scrollTimer);
     scrollTimer = setTimeout(() => {
       userScrolling = false;
@@ -244,11 +277,13 @@
     class="fs-root bg-{bgMode} fx-{bgStyle} lp-{lyrPulse}"
     class:is-split={isSplit}
     class:is-mirror={isSplit && mirror}
+    class:controls-hidden={controlsHidden && !menuOpen && !seekDragging}
     style="--dw-fp: {bass}; --dw-glowc: {glowColor};"
     role="dialog"
     tabindex="-1"
-    onclick={() => (menuOpen = false)}
-    onkeydown={(e) => e.key === 'Escape' && (player.fullscreenOpen = false)}
+    onmousemove={bumpIdle}
+    onclick={() => { menuOpen = false; bumpIdle(); }}
+    onkeydown={(e) => { bumpIdle(); if (e.key === 'Escape') player.fullscreenOpen = false; }}
   >
     {#if bgMode === 'cover' && track.cover_url}
       <canvas
@@ -892,16 +927,21 @@
     align-items: center;
     z-index: 5;
     will-change: transform;
-    transform: translate3d(calc(50vw - var(--content-size) / 2), -50%, 0);
+    --pane-y: 0px;
+    transform: translate3d(calc(50vw - var(--content-size) / 2), calc(-50% + var(--pane-y)), 0);
     transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
+  .fs-root.controls-hidden .fs-content-pane {
+    --pane-y: 28px;
+  }
+
   .fs-root.is-split .fs-content-pane {
-    transform: translate3d(calc(25vw - var(--content-size) / 2), -50%, 0);
+    transform: translate3d(calc(25vw - var(--content-size) / 2), calc(-50% + var(--pane-y)), 0);
   }
 
   .fs-root.is-split.is-mirror .fs-content-pane {
-    transform: translate3d(calc(75vw - var(--content-size) / 2), -50%, 0);
+    transform: translate3d(calc(75vw - var(--content-size) / 2), calc(-50% + var(--pane-y)), 0);
   }
 
   .poster-box {
@@ -1168,6 +1208,14 @@
     justify-content: center;
     gap: 18px;
     margin-top: 16px;
+    transition: opacity 0.38s ease, transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .fs-root.controls-hidden .fs-am-controls,
+  .fs-root.controls-hidden .fs-am-vol {
+    opacity: 0;
+    transform: translateY(14px);
+    pointer-events: none;
   }
 
   .am-ctl {
@@ -1257,7 +1305,6 @@
     overflow-x: hidden;
     overflow-y: auto;
     padding: 0 24px;
-    scroll-behavior: smooth;
     mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
   }
@@ -1265,8 +1312,8 @@
   .lyrics-list {
     display: flex;
     flex-direction: column;
-    gap: 22px;
-    padding: 42vh 0;
+    gap: 26px;
+    padding: 42vh 6%;
   }
 
   .lyrics-intro {
@@ -1304,21 +1351,22 @@
     border: none;
     display: block;
     width: 100%;
-    max-width: 84%;
+    max-width: 86%;
     margin: 0 auto;
     text-align: center;
     font-family: 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-    font-size: clamp(24px, 2.3vw, 38px);
+    font-size: clamp(28px, 2.75vw, 44px);
     font-weight: 800;
-    letter-spacing: -0.02em;
-    line-height: 1.26;
+    letter-spacing: -0.022em;
+    line-height: 1.24;
     text-wrap: balance;
+    overflow-wrap: break-word;
     color: #fff;
     cursor: pointer;
     opacity: 0.24;
-    filter: blur(1.2px);
+    filter: blur(1.3px);
     transform-origin: center center;
-    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, filter 0.24s ease;
+    transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.42s ease, filter 0.42s ease;
   }
 
   .fs-lyrics-scroller:hover .fs-line,
@@ -1331,21 +1379,21 @@
     opacity: 1 !important;
     filter: none !important;
     color: #fff !important;
-    transform: scale(1.06);
-    text-shadow: 0 0 32px var(--dw-glowc), 0 2px 20px rgba(0, 0, 0, 0.65);
+    transform: scale(1.13);
+    text-shadow: 0 0 34px var(--dw-glowc), 0 2px 22px rgba(0, 0, 0, 0.65);
   }
 
   .lp-pulse .fs-line.active {
-    transform: scale(calc(1.06 + var(--dw-fp, 0) * 0.03));
-    text-shadow: 0 0 24px var(--dw-glowc);
+    transform: scale(calc(1.13 + var(--dw-fp, 0) * 0.03));
+    text-shadow: 0 0 28px var(--dw-glowc);
   }
 
   .anim-spring .fs-line { transform: scale(0.92); }
-  .anim-spring .fs-line.active { transform: scale(1.08); }
+  .anim-spring .fs-line.active { transform: scale(1.13); }
 
   .anim-wave .fs-line { transform: scale(0.92); }
   .anim-wave .fs-line.active {
-    transform: scale(1.07);
+    transform: scale(1.12);
     background: linear-gradient(105deg, rgba(255, 255, 255, 0.92) 30%, #fff 50%, rgb(var(--dw-b)) 65%, rgba(255, 255, 255, 0.95) 80%);
     background-size: 240% 100%;
     -webkit-background-clip: text;
@@ -1355,8 +1403,8 @@
   }
   @keyframes dwFsWaveSweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 
-  .anim-cinema .fs-line { opacity: 0.2; filter: blur(1.8px); transform: scale(0.92); }
-  .anim-cinema .fs-line.active { transform: scale(1.08); }
+  .anim-cinema .fs-line { opacity: 0.2; filter: blur(1.8px); transform: scale(0.91); }
+  .anim-cinema .fs-line.active { transform: scale(1.13); }
 
   .anim-neon .fs-line { position: relative; padding-bottom: 8px; transform: scale(0.92); }
   .anim-neon .fs-line::after {
@@ -1373,11 +1421,11 @@
     transform: translateX(-50%) scaleX(0);
     transition: transform 0.28s cubic-bezier(0.22, 1.22, 0.36, 1), opacity 0.18s ease;
   }
-  .anim-neon .fs-line.active { transform: scale(1.07); }
+  .anim-neon .fs-line.active { transform: scale(1.12); }
   .anim-neon .fs-line.active::after { opacity: 1; transform: translateX(-50%) scaleX(1); }
 
   .anim-clean .fs-line { transform: scale(0.94); }
-  .anim-clean .fs-line.active { transform: scale(1.06); }
+  .anim-clean .fs-line.active { transform: scale(1.11); }
 
   .lyrics-plain { padding: 48px 0; white-space: pre-wrap; font-size: 18px; line-height: 1.65; color: rgba(255, 255, 255, 0.85); text-align: center; }
   .lyrics-empty { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 16px; color: rgba(255, 255, 255, 0.45); }

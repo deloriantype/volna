@@ -453,6 +453,12 @@ class PlayerStore {
       this.showToast(`Ошибка аудио: ${ev.payload}`);
     });
 
+    await listen<{ track_id: string; url: string }>('track-video-ready', (ev) => {
+      if (this.currentTrack?.id === ev.payload.track_id && !this.currentTrack.background_video_url) {
+        this.currentTrack = { ...this.currentTrack, background_video_url: ev.payload.url };
+      }
+    });
+
     await listen<string>('hotkey-action', (ev) => {
       switch (ev.payload) {
         case 'play_pause':
@@ -853,7 +859,9 @@ class PlayerStore {
     } catch (err) {
       if (seq !== this.playSeq) return;
       const msg = String(err);
-      if (msg.includes('SLOPLESS_SKIP')) {
+      if (msg.includes('CANCELLED')) {
+        return;
+      } else if (msg.includes('SLOPLESS_SKIP')) {
         this.next();
       } else {
         this.showToast(`Ошибка воспроизведения: ${msg}`);
