@@ -39,6 +39,41 @@
   let titleBox: HTMLDivElement | undefined = $state();
   let titleOverflow = $state(false);
   let moreOpen = $state(false);
+  let moreBtn: HTMLButtonElement | undefined = $state();
+  let morePos = $state({ right: 12, bottom: 80 });
+
+  function toggleMore() {
+    if (!moreOpen && moreBtn) {
+      const r = moreBtn.getBoundingClientRect();
+      morePos = {
+        right: Math.max(8, Math.round(window.innerWidth - r.right)),
+        bottom: Math.max(8, Math.round(window.innerHeight - r.top + 6)),
+      };
+    }
+    moreOpen = !moreOpen;
+  }
+
+  // Portal action: renders the menu directly under <body> instead of inside the
+  // player bar. The player bar has its own backdrop-filter, which makes it a
+  // "backdrop root" — a nested backdrop-filter cannot blur what's behind it
+  // (the track list). Teleporting to <body> makes the blur real.
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
+
+  $effect(() => {
+    if (!moreOpen) return;
+    const close = () => {
+      moreOpen = false;
+    };
+    window.addEventListener('resize', close);
+    return () => window.removeEventListener('resize', close);
+  });
   let showSourceBadge = $state(false);
 
   const track = $derived(player.currentTrack);
@@ -359,15 +394,16 @@
       />
       <div class="pb-more-wrap">
         <button
+          bind:this={moreBtn}
           class="btn-ghost icon-sm"
           class:active-toggle={moreOpen}
           title="Дополнительно"
-          onclick={() => (moreOpen = !moreOpen)}
+          onclick={toggleMore}
         >
           <MoreHorizontal size={16} />
         </button>
         {#if moreOpen}
-          <div class="pb-more-menu liquid-glass" role="menu" tabindex="-1">
+          <div use:portal class="pb-more-menu" role="menu" tabindex="-1" style={`right: ${morePos.right}px; bottom: ${morePos.bottom}px`}>
             {#if track}
               <button class="pb-mi" onclick={() => { moreOpen = false; player.downloadTrack(track); }}>
                 <ArrowDownToLine size={14} /> Скачать трек
@@ -514,17 +550,15 @@
     position: relative;
   }
 
-  .pb-more-wrap .pb-more-menu {
-    position: absolute;
-    right: 0;
-    bottom: 38px;
+  .pb-more-menu {
+    position: fixed;
     min-width: 210px;
     padding: 6px;
     border-radius: 14px;
     display: flex;
     flex-direction: column;
     gap: 2px;
-    z-index: 80;
+    z-index: 9999;
     /* pure blur — no darkening tint, just frosted glass */
     background: transparent;
     -webkit-backdrop-filter: blur(24px) saturate(1.4);
