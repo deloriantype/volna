@@ -426,6 +426,7 @@ pub async fn get_wave_tracks(
     client: &reqwest::Client,
     token: &str,
     mood: Option<&str>,
+    queue_track_id: Option<&str>,
 ) -> Result<Vec<Track>> {
     let station = match mood.unwrap_or("default") {
         "energetic" => "mood:energetic",
@@ -434,11 +435,13 @@ pub async fn get_wave_tracks(
         "happy" => "mood:happy",
         _ => "user:onyourwave",
     };
-    let resp = client
+    let mut req = client
         .get(format!("{YM_API}/rotor/station/{station}/tracks"))
-        .header("Authorization", auth_header(token))
-        .send()
-        .await?;
+        .header("Authorization", auth_header(token));
+    if let Some(qid) = queue_track_id.filter(|s| !s.trim().is_empty()) {
+        req = req.query(&[("queue", qid)]);
+    }
+    let resp = req.send().await?;
     let json: Value = resp.json().await?;
     let mut tracks = Vec::new();
     if let Some(seq) = json

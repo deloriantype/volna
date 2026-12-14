@@ -125,6 +125,13 @@ export interface DominantColors {
   c: [number, number, number];
 }
 
+export interface CustomHotkeyBinding {
+  id: string;
+  action: string;
+  shortcut: string;
+  value?: number;
+}
+
 export interface HotkeysConfig {
   enabled: boolean;
   play_pause: string;
@@ -136,6 +143,7 @@ export interface HotkeysConfig {
   toggle_zen: string;
   vol_up: string;
   vol_down: string;
+  custom_bindings?: CustomHotkeyBinding[];
 }
 
 export interface AppSettings {
@@ -328,6 +336,11 @@ class PlayerStore {
   private sloplessPending = new Set<string>();
   private sloplessQueue: Track[] = [];
   private sloplessActive = 0;
+  isWaveMode = $state(false);
+  waveMood = $state('default');
+  private waveExtending = false;
+  private consecutiveErrors = 0;
+  private prevVolume = 0.8;
   likedIds = $state<Set<string>>(new Set());
   skinWipe = $state<{
     active: boolean;
@@ -501,9 +514,17 @@ class PlayerStore {
     });
 
     await listen<string>('hotkey-action', (ev) => {
-      switch (ev.payload) {
+      const [act, rawVal] = ev.payload.split(':');
+      const numVal = rawVal !== undefined && rawVal !== '' ? Number(rawVal) : undefined;
+      switch (act) {
         case 'play_pause':
           this.togglePlay();
+          break;
+        case 'play':
+          if (!this.isPlaying && this.currentTrack) this.togglePlay();
+          break;
+        case 'pause':
+          if (this.isPlaying) this.togglePlay();
           break;
         case 'next_track':
           this.next();
@@ -511,8 +532,50 @@ class PlayerStore {
         case 'prev_track':
           this.prev();
           break;
+        case 'repeat_toggle':
+          this.repeat = this.repeat === 'none' ? 'all' : this.repeat === 'all' ? 'one' : 'none';
+          this.showToast(`Повтор: ${this.repeat === 'none' ? 'выкл' : this.repeat === 'all' ? 'плейлист' : 'трек'}`);
+          break;
+        case 'repeat_off':
+          this.repeat = 'none';
+          this.showToast('Повтор выключен');
+          break;
+        case 'repeat_all':
+          this.repeat = 'all';
+          this.showToast('Повтор плейлиста');
+          break;
+        case 'repeat_one':
+          this.repeat = 'one';
+          this.showToast('Повтор трека');
+          break;
+        case 'shuffle_toggle':
+          this.shuffle = !this.shuffle;
+          this.showToast(`Шафл: ${this.shuffle ? 'вкл' : 'выкл'}`);
+          break;
+        case 'shuffle_on':
+          this.shuffle = true;
+          this.showToast('Шафл включён');
+          break;
+        case 'shuffle_off':
+          this.shuffle = false;
+          this.showToast('Шафл выключен');
+          break;
         case 'like_track':
+        case 'like_toggle':
           this.likeCurrentTrack();
+          break;
+        case 'like_add':
+          if (this.currentTrack && !this.isLiked(this.currentTrack)) {
+            this.likeCurrentTrack();
+          }
+          break;
+        case 'like_remove':
+          if (this.currentTrack && this.isLiked(this.currentTrack)) {
+            this.likeCurrentTrack();
+          }
+          break;
+        case 'dislike_track':
+          this.dislikeCurrentTrack();
           break;
         case 'copy_track':
           this.copyCurrentTrackName();
@@ -525,11 +588,44 @@ class PlayerStore {
         case 'toggle_zen':
           this.zenMode = !this.zenMode;
           break;
-        case 'vol_up':
-          this.setVolume(Math.min(1, (this.settings?.volume ?? 0.8) + 0.05));
+        case 'toggle_mini':
+          this.toggleMiniMode();
           break;
-        case 'vol_down':
-          this.setVolume(Math.max(0, (this.settings?.volume ?? 0.8) - 0.05));
+        case 'vol_up': {
+          const step = (Number.isFinite(numVal) ? numVal! : 5) / 100;
+          this.setVolume(Math.min(1, (this.settings?.volume ?? 0.8) + step));
+          break;
+        }
+        case 'vol_down': {
+          const step = (Number.isFinite(numVal) ? numVal! : 5) / 100;
+          this.setVolume(Math.max(0, (this.settings?.volume ?? 0.8) - step));
+          break;
+        }
+        case 'vol_set': {
+          const target = Math.max(0, Math.min(1, (Number.isFinite(numVal) ? numVal! : 50) / 100));
+          this.setVolume(target);
+          break;
+        }
+        case 'mute_toggle': {
+          const cur = this.settings?.volume ?? 0.8;
+          if (cur > 0.005) {
+            this.prevVolume = cur;
+            this.setVolume(0);
+          } else {
+            this.setVolume(this.prevVolume > 0.05 ? this.prevVolume : 0.8);
+          }
+          break;
+        }
+        case 'seek_forward':
+          if (this.currentTrack) {
+            const dur = this.telemetry.duration_sec || this.currentTrack.duration_ms / 1000;
+            this.seek(Math.min(dur, this.telemetry.position_sec + 10));
+          }
+          break;
+        case 'seek_backward':
+          if (this.currentTrack) {
+            this.seek(Math.max(0, this.telemetry.position_sec - 10));
+          }
           break;
       }
     });
@@ -931,11 +1027,36 @@ class PlayerStore {
     }, 2800);
   }
 
-  async playTrack(track: Track, list?: Track[], idx?: number) {
+  async extendWaveQueue(): Promise<boolean> {
+    if (this.waveExtending) return false;
+    this.waveExtending = true;
+    try {
+      const more = await invoke<Track[]>('get_wave_tracks', {
+        mood: this.waveMood,
+        mixYandex: this.settings?.wave_mix_yandex ?? true,
+        mixSoundcloud: this.settings?.wave_mix_soundcloud ?? true,
+        mixSpotify: this.settings?.wave_mix_spotify ?? true,
+      });
+      const existing = new Set(this.queue.map((t) => t.id));
+      const fresh = more.filter((t) => !existing.has(t.id));
+      if (fresh.length > 0) {
+        this.queue = [...this.queue, ...fresh];
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      this.waveExtending = false;
+    }
+  }
+
+  async playTrack(track: Track, list?: Track[], idx?: number, fromWave = false) {
     const seq = ++this.playSeq;
     if (list) {
       this.queue = list;
       this.queueIndex = idx ?? list.findIndex((t) => t.id === track.id);
+      this.isWaveMode = fromWave;
     }
     this.isLoadingTrack = true;
     this.currentTrack = track;
@@ -949,8 +1070,12 @@ class PlayerStore {
     try {
       const updated = await invoke<Track>('play_track', { track });
       if (seq !== this.playSeq) return;
+      this.consecutiveErrors = 0;
       this.currentTrack = updated;
       this.isPlaying = true;
+      if (this.isWaveMode && this.queue.length - this.queueIndex <= 3) {
+        this.extendWaveQueue();
+      }
       const artistName = updated.artists.map((a) => a.name).join(', ');
       invoke<LyricsData | null>('get_lyrics', {
         trackId: updated.id,
@@ -970,6 +1095,12 @@ class PlayerStore {
         this.next();
       } else {
         this.showToast(`Ошибка воспроизведения: ${msg}`);
+        if (this.consecutiveErrors < 3 && this.queue.length > 1) {
+          this.consecutiveErrors += 1;
+          setTimeout(() => {
+            if (seq === this.playSeq) this.next();
+          }, 350);
+        }
       }
     } finally {
       if (seq === this.playSeq) {
@@ -1044,7 +1175,7 @@ class PlayerStore {
     }
   }
 
-  next() {
+  async next() {
     if (this.queue.length === 0) return;
     let nextIdx: number;
     if (this.shuffle) {
@@ -1052,11 +1183,18 @@ class PlayerStore {
     } else {
       nextIdx = this.queueIndex + 1;
       if (nextIdx >= this.queue.length) {
+        if (this.isWaveMode) {
+          const added = await this.extendWaveQueue();
+          if (added && nextIdx < this.queue.length) {
+            this.playTrack(this.queue[nextIdx], this.queue, nextIdx, true);
+            return;
+          }
+        }
         if (this.repeat === 'all') nextIdx = 0;
         else return;
       }
     }
-    this.playTrack(this.queue[nextIdx], this.queue, nextIdx);
+    this.playTrack(this.queue[nextIdx], this.queue, nextIdx, this.isWaveMode);
   }
 
   prev() {

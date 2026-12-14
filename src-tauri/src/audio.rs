@@ -712,7 +712,7 @@ fn run_playback_thread(
             let _ = db.add_listening_seconds(10);
         }
 
-        if decode_eof && prod.occupied_len() == 0 {
+        if decode_eof && prod.occupied_len() < 2 {
             if generation.load(Ordering::SeqCst) == my_gen {
                 let _ = app.emit("track-ended", ());
             }

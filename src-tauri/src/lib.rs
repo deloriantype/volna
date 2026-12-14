@@ -37,6 +37,8 @@ pub struct AppState {
     pub prev_window_size: Mutex<Option<(u32, u32)>>,
     pub play_seq: Arc<AtomicU64>,
     pub audio_cache: Mutex<Vec<(String, Vec<u8>, Option<String>, Option<u32>)>>,
+    pub last_ym_wave_id: Mutex<Option<String>>,
+    pub wave_seen_ids: Mutex<std::collections::VecDeque<String>>,
 }
 
 fn effective_proxy(
@@ -159,14 +161,31 @@ async fn get_wave_tracks(
         }
     }
 
-    // 1. Яндекс Музыка (если включена и есть токен)
+    // 1. Яндекс Музыка (если включена и есть токен; передаём queue для свежего потока)
     let mut ym_pool: Vec<Track> = Vec::new();
+    let recent_wave_seen: HashSet<String> = {
+        state.wave_seen_ids.lock().unwrap().iter().cloned().collect()
+    };
     if should_mix_ym && !settings.yandex_token.is_empty() {
-        if let Ok(mut ym_tracks) =
-            yandex::get_wave_tracks(&state.ym_client, &settings.yandex_token, mood.as_deref()).await
+        let last_ym_id = state.last_ym_wave_id.lock().unwrap().clone();
+        if let Ok(mut ym_tracks) = yandex::get_wave_tracks(
+            &state.ym_client,
+            &settings.yandex_token,
+            mood.as_deref(),
+            last_ym_id.as_deref(),
+        )
+        .await
         {
             enrich_tracks(&state, &settings, &mut ym_tracks).await;
-            ym_pool = ym_tracks;
+            if let Some(last) = ym_tracks.last() {
+                *state.last_ym_wave_id.lock().unwrap() = Some(last.id.clone());
+            }
+            let filtered: Vec<Track> = ym_tracks
+                .iter()
+                .filter(|t| !recent_wave_seen.contains(&t.id))
+                .cloned()
+                .collect();
+            ym_pool = if filtered.len() >= 4 { filtered } else { ym_tracks };
         }
     }
 
@@ -217,6 +236,7 @@ async fn get_wave_tracks(
     push_query(&mut queries, mood_seed.to_string());
 
     let mut seen_ids: HashSet<String> = exclude_ids.clone();
+    seen_ids.extend(recent_wave_seen.iter().cloned());
     let mut seen_norm: HashSet<String> = ym_pool
         .iter()
         .map(|t| {
@@ -443,6 +463,16 @@ async fn get_wave_tracks(
 
     if mixed.is_empty() {
         return Err("Не удалось подобрать треки — проверьте подключение к выбранным сервисам".into());
+    }
+
+    {
+        let mut guard = state.wave_seen_ids.lock().unwrap();
+        for t in &mixed {
+            guard.push_back(t.id.clone());
+        }
+        while guard.len() > 60 {
+            guard.pop_front();
+        }
     }
 
     Ok(mixed)
@@ -2387,6 +2417,23 @@ fn apply_global_hotkeys(app: &AppHandle, cfg: &HotkeysConfig) {
             }
         });
     }
+    for binding in &cfg.custom_bindings {
+        let trimmed = binding.shortcut.trim();
+        let act = binding.action.trim();
+        if trimmed.is_empty() || act.is_empty() {
+            continue;
+        }
+        let payload = if let Some(val) = binding.value {
+            format!("{act}:{val}")
+        } else {
+            act.to_string()
+        };
+        let _ = gs.on_shortcut(trimmed, move |app_h, _, event| {
+            if event.state == ShortcutState::Pressed {
+                let _ = app_h.emit("hotkey-action", payload.clone());
+            }
+        });
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -2687,6 +2734,8 @@ pub fn run() {
                 prev_window_size: Mutex::new(None),
                 play_seq: Arc::new(AtomicU64::new(0)),
                 audio_cache: Mutex::new(Vec::new()),
+                last_ym_wave_id: Mutex::new(None),
+                wave_seen_ids: Mutex::new(std::collections::VecDeque::new()),
             });
 
             // Build system tray icon and context menu

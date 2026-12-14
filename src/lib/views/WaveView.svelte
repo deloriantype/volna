@@ -60,7 +60,8 @@
         mixSpotify,
       });
       if (autoPlay && waveTracks.length > 0) {
-        await player.playTrack(waveTracks[0], waveTracks, 0);
+        player.waveMood = mood;
+        await player.playTrack(waveTracks[0], waveTracks, 0, true);
       } else if (player.currentTrack && waveTracks.length > 0) {
         // Immediately replace upcoming queue with the newly filtered Wave tracks
         const cur = player.currentTrack;
@@ -190,7 +191,8 @@
 
   function launchWaveFromStack() {
     if (waveTracks.length > 0) {
-      player.playTrack(waveTracks[0], waveTracks, 0);
+      player.waveMood = activeMood;
+      player.playTrack(waveTracks[0], waveTracks, 0, true);
     } else {
       loadWave(true);
     }
@@ -258,7 +260,8 @@
             if (isPlayingWave) {
               player.togglePlay();
             } else if (waveTracks.length > 0) {
-              player.playTrack(waveTracks[0], waveTracks, 0);
+              player.waveMood = activeMood;
+              player.playTrack(waveTracks[0], waveTracks, 0, true);
             } else {
               loadWave(true);
             }

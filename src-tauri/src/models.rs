@@ -157,6 +157,15 @@ impl Default for DominantColors {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomHotkeyBinding {
+    pub id: String,
+    pub action: String,
+    pub shortcut: String,
+    #[serde(default)]
+    pub value: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotkeysConfig {
     pub enabled: bool,
@@ -169,6 +178,8 @@ pub struct HotkeysConfig {
     pub toggle_zen: String,
     pub vol_up: String,
     pub vol_down: String,
+    #[serde(default)]
+    pub custom_bindings: Vec<CustomHotkeyBinding>,
 }
 
 impl Default for HotkeysConfig {
@@ -184,6 +195,7 @@ impl Default for HotkeysConfig {
             toggle_zen: "Ctrl+Shift+Z".to_string(),
             vol_up: "Alt+Up".to_string(),
             vol_down: "Alt+Down".to_string(),
+            custom_bindings: Vec::new(),
         }
     }
 }

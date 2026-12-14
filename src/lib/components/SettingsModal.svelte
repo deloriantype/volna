@@ -1,8 +1,14 @@
 <script lang="ts">
-  import { X, RefreshCw, DownloadCloud, LogIn, LogOut, ShieldCheck, Copy, Zap } from 'lucide-svelte';
+  import { X, RefreshCw, DownloadCloud, LogIn, LogOut, ShieldCheck, Copy, Zap, Plus, Trash2 } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { check } from '@tauri-apps/plugin-updater';
-  import { player, type AppSettings, type HotkeysConfig, type DpiTargetProbe } from '../stores/player.svelte';
+  import {
+    player,
+    type AppSettings,
+    type HotkeysConfig,
+    type CustomHotkeyBinding,
+    type DpiTargetProbe,
+  } from '../stores/player.svelte';
   import AddonsView from '../views/AddonsView.svelte';
 
   interface DpiStatus {
@@ -26,9 +32,50 @@
     results: DpiTargetProbe[];
   }
 
+  type BuiltinHotkeyKey = Exclude<keyof HotkeysConfig, 'enabled' | 'custom_bindings'>;
+  type RecordingTarget = { kind: 'builtin'; key: BuiltinHotkeyKey } | { kind: 'custom'; id: string } | null;
+
+  const HOTKEY_ACTIONS: { id: string; label: string; desc: string; hasValue?: boolean; defaultVal?: number }[] = [
+    { id: 'play_pause', label: 'Плей / Пауза', desc: 'Переключает воспроизведение и паузу' },
+    { id: 'play', label: 'Плей', desc: 'Запускает воспроизведение' },
+    { id: 'pause', label: 'Пауза', desc: 'Ставит воспроизведение на паузу' },
+    { id: 'next_track', label: 'Следующий трек', desc: 'Переключает на следующий трек' },
+    { id: 'prev_track', label: 'Предыдущий трек', desc: 'Переключает на предыдущий трек' },
+    { id: 'repeat_toggle', label: 'Переключить Повтор', desc: 'Переключает режим повтора' },
+    { id: 'repeat_off', label: 'Повтор выкл.', desc: 'Выключает повтор' },
+    { id: 'repeat_all', label: 'Повтор плейлиста', desc: 'Включает повтор текущего списка' },
+    { id: 'repeat_one', label: 'Повтор трека', desc: 'Включает повтор трека' },
+    { id: 'shuffle_toggle', label: 'Переключить Шафл', desc: 'Переключает шафл' },
+    { id: 'shuffle_on', label: 'Включить шафл', desc: 'Включает шафл' },
+    { id: 'shuffle_off', label: 'Выключить шафл', desc: 'Выключает шафл' },
+    { id: 'like_toggle', label: 'Переключить Лайк', desc: 'Ставит или снимает лайк' },
+    { id: 'like_add', label: 'Поставить лайк', desc: 'Ставит лайк текущему треку' },
+    { id: 'like_remove', label: 'Снять лайк', desc: 'Снимает лайк с текущего трека' },
+    { id: 'dislike_track', label: 'Дизлайк', desc: 'Дизлайкает и пропускает трек' },
+    { id: 'vol_up', label: 'Увеличить громкость', desc: 'Увеличивает громкость на заданный %', hasValue: true, defaultVal: 5 },
+    { id: 'vol_down', label: 'Уменьшить громкость', desc: 'Уменьшает громкость на заданный %', hasValue: true, defaultVal: 5 },
+    { id: 'vol_set', label: 'Громкость (%)', desc: 'Устанавливает громкость от 0 до 100%', hasValue: true, defaultVal: 50 },
+    { id: 'mute_toggle', label: 'Вкл / выкл звук (Mute)', desc: 'Отключает или возвращает звук' },
+    { id: 'seek_forward', label: 'Перемотка +10с', desc: 'Перематывает трек вперёд на 10 секунд' },
+    { id: 'seek_backward', label: 'Перемотка -10с', desc: 'Перематывает трек назад на 10 секунд' },
+    { id: 'copy_track', label: 'Копировать название', desc: 'Копирует исполнителя и название трека' },
+    { id: 'toggle_stage', label: 'Сцена DrainWave', desc: 'Открывает или закрывает сцену' },
+    { id: 'toggle_zen', label: 'Zen режим', desc: 'Скрывает интерфейс, оставляя обложку' },
+    { id: 'toggle_mini', label: 'Мини-плеер', desc: 'Переключает компактный мини-плеер' },
+  ];
+
+  const HARDWARE_KEYS: { code: string; label: string }[] = [
+    { code: 'AudioVolumeUp', label: 'Колёсико +' },
+    { code: 'AudioVolumeDown', label: 'Колёсико -' },
+    { code: 'AudioVolumeMute', label: 'Mute' },
+    { code: 'MediaPlayPause', label: '⏯ Play/Pause' },
+    { code: 'MediaTrackNext', label: '⏭ Next' },
+    { code: 'MediaTrackPrevious', label: '⏮ Prev' },
+  ];
+
   let tab = $state<'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates'>('addons');
   let draft = $state<AppSettings | null>(null);
-  let recordingKey = $state<keyof Omit<HotkeysConfig, 'enabled'> | null>(null);
+  let recordingTarget = $state<RecordingTarget>(null);
   let checkingUpdate = $state(false);
   let updateStatus = $state('');
   let dpiStatus = $state<DpiStatus | null>(null);
@@ -104,35 +151,84 @@
             toggle_zen: 'Ctrl+Shift+Z',
             vol_up: 'Alt+Up',
             vol_down: 'Alt+Down',
+            custom_bindings: [],
           }),
+          custom_bindings: [...(player.settings.hotkeys?.custom_bindings ?? [])],
         },
       };
-      recordingKey = null;
+      recordingTarget = null;
       refreshDpiStatus();
     }
   });
 
-  function captureHotkey(e: KeyboardEvent, field: keyof Omit<HotkeysConfig, 'enabled'>) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!draft) return;
-    if (e.key === 'Escape') {
-      draft.hotkeys[field] = '';
-      recordingKey = null;
-      return;
+  function applyShortcutString(val: string) {
+    if (!draft || !recordingTarget) return;
+    if (recordingTarget.kind === 'builtin') {
+      draft.hotkeys[recordingTarget.key] = val;
+    } else {
+      const targetId = recordingTarget.id;
+      const list = draft.hotkeys.custom_bindings ?? [];
+      const item = list.find((b) => b.id === targetId);
+      if (item) item.shortcut = val;
     }
-    if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+    recordingTarget = null;
+  }
+
+  function formatShortcutFromEvent(e: KeyboardEvent): string | null {
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return null;
     const parts: string[] = [];
     if (e.ctrlKey) parts.push('Ctrl');
     if (e.altKey) parts.push('Alt');
     if (e.shiftKey) parts.push('Shift');
+
     let k = e.key;
-    if (k === ' ') k = 'Space';
-    else if (k.startsWith('Arrow')) k = k.slice(5);
-    else if (k.length === 1) k = k.toUpperCase();
+    if (k === 'VolumeUp' || k === 'AudioVolumeUp' || e.code === 'AudioVolumeUp' || e.code === 'VolumeUp') {
+      k = 'AudioVolumeUp';
+    } else if (k === 'VolumeDown' || k === 'AudioVolumeDown' || e.code === 'AudioVolumeDown' || e.code === 'VolumeDown') {
+      k = 'AudioVolumeDown';
+    } else if (k === 'VolumeMute' || k === 'AudioVolumeMute' || e.code === 'AudioVolumeMute' || e.code === 'VolumeMute') {
+      k = 'AudioVolumeMute';
+    } else if (k === ' ') {
+      k = 'Space';
+    } else if (k.startsWith('Arrow')) {
+      k = k.slice(5);
+    } else if (e.code?.startsWith('Numpad')) {
+      k = e.code;
+    } else if (k.length === 1) {
+      k = k.toUpperCase();
+    }
     parts.push(k);
-    draft.hotkeys[field] = parts.join('+');
-    recordingKey = null;
+    return parts.join('+');
+  }
+
+  function captureHotkey(e: KeyboardEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!draft || !recordingTarget) return;
+    if (e.key === 'Escape') {
+      applyShortcutString('');
+      return;
+    }
+    const combo = formatShortcutFromEvent(e);
+    if (combo) applyShortcutString(combo);
+  }
+
+  function addCustomHotkey() {
+    if (!draft) return;
+    const next: CustomHotkeyBinding = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      action: 'play_pause',
+      shortcut: '',
+    };
+    draft.hotkeys.custom_bindings = [...(draft.hotkeys.custom_bindings ?? []), next];
+  }
+
+  function removeCustomHotkey(id: string) {
+    if (!draft) return;
+    draft.hotkeys.custom_bindings = (draft.hotkeys.custom_bindings ?? []).filter((b) => b.id !== id);
+    if (recordingTarget?.kind === 'custom' && recordingTarget.id === id) {
+      recordingTarget = null;
+    }
   }
 
   async function save() {
@@ -478,32 +574,106 @@
             <input type="checkbox" bind:checked={draft.hotkeys.enabled} />
             <b>Глобальные хоткеи</b> (работают даже когда окно свёрнуто)
           </label>
+
+          {#if recordingTarget}
+            <div class="hw-bar">
+              <span class="hw-lbl">Аппаратные / медиа-клавиши (в т.ч. колёсико клавиатуры):</span>
+              <div class="hw-chips">
+                {#each HARDWARE_KEYS as hk}
+                  <button type="button" class="hw-chip" onclick={() => applyShortcutString(hk.code)}>
+                    {hk.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
           <div class="hk-list">
             {#each [
               ['play_pause', 'Пауза / Продолжить'],
               ['next_track', 'Следующий трек'],
               ['prev_track', 'Предыдущий трек'],
               ['like_track', 'Лайкнуть трек'],
-              ['copy_track', 'Копировать название (CopyTrackName)'],
+              ['copy_track', 'Копировать название (Быстрое копирование)'],
               ['toggle_stage', 'Сцена DrainWave (Ctrl+Shift+B)'],
               ['toggle_zen', 'Zen режим (Ctrl+Shift+Z)'],
               ['vol_up', 'Громкость +5%'],
               ['vol_down', 'Громкость -5%'],
             ] as [key, label]}
-              {@const k = key as keyof Omit<HotkeysConfig, 'enabled'>}
+              {@const k = key as BuiltinHotkeyKey}
+              {@const isRec = recordingTarget?.kind === 'builtin' && recordingTarget.key === k}
               <div class="hk-row">
                 <span>{label}</span>
                 <button
                   class="hk-btn"
-                  class:rec={recordingKey === k}
-                  onclick={() => (recordingKey = k)}
-                  onkeydown={(e) => recordingKey === k && captureHotkey(e, k)}
+                  class:rec={isRec}
+                  onclick={() => (recordingTarget = { kind: 'builtin', key: k })}
+                  onkeydown={(e) => isRec && captureHotkey(e)}
                 >
-                  {recordingKey === k ? 'Нажми клавиши... (Esc — сброс)' : (draft.hotkeys[k] || 'Не назначено')}
+                  {isRec ? 'Нажми клавиши / колёсико... (Esc — сброс)' : (draft.hotkeys[k] || 'Не назначено')}
                 </button>
               </div>
             {/each}
           </div>
+
+          <div class="hk-custom-head">
+            <div>
+              <b>Дополнительные хоткеи</b>
+              <div class="hint" style="margin:2px 0 0">Любые действия: повтор, шафл, дизлайк, точная громкость, mute, перемотка, мини-плеер</div>
+            </div>
+            <button type="button" class="sec-btn" onclick={addCustomHotkey}>
+              <Plus size={14} /> Добавить
+            </button>
+          </div>
+
+          {#if (draft.hotkeys.custom_bindings ?? []).length > 0}
+            <div class="hk-list">
+              {#each draft.hotkeys.custom_bindings ?? [] as b (b.id)}
+                {@const meta = HOTKEY_ACTIONS.find((a) => a.id === b.action)}
+                {@const isRec = recordingTarget?.kind === 'custom' && recordingTarget.id === b.id}
+                <div class="hk-custom-row">
+                  <select
+                    class="dpi-select hk-sel"
+                    value={b.action}
+                    onchange={(e) => {
+                      const nextAct = (e.target as HTMLSelectElement).value;
+                      b.action = nextAct;
+                      const m = HOTKEY_ACTIONS.find((a) => a.id === nextAct);
+                      b.value = m?.hasValue ? (b.value ?? m.defaultVal ?? 5) : undefined;
+                    }}
+                    title={meta?.desc}
+                  >
+                    {#each HOTKEY_ACTIONS as act}
+                      <option value={act.id}>{act.label}</option>
+                    {/each}
+                  </select>
+                  {#if meta?.hasValue}
+                    <input
+                      type="number"
+                      class="hk-val"
+                      min="1"
+                      max="100"
+                      value={b.value ?? meta.defaultVal ?? 5}
+                      oninput={(e) => (b.value = Number((e.target as HTMLInputElement).value))}
+                      title="Значение (%)"
+                    />
+                  {/if}
+                  <button
+                    type="button"
+                    class="hk-btn"
+                    class:rec={isRec}
+                    onclick={() => (recordingTarget = { kind: 'custom', id: b.id })}
+                    onkeydown={(e) => isRec && captureHotkey(e)}
+                  >
+                    {isRec ? 'Нажми клавиши...' : (b.shortcut || 'Назначить')}
+                  </button>
+                  <button type="button" class="hk-del" onclick={() => removeCustomHotkey(b.id)} title="Удалить">
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
         {:else if tab === 'updates'}
           <div class="mod-box">
             <p class="hint">Текущая версия: <b>0.1.0</b>. Автообновления подтягиваются из GitHub Releases.</p>
@@ -982,4 +1152,88 @@
   .sk-pl i:nth-child(1) { inset: 10px 62% 10px 10px; background: #243bff; border: 2px solid #12131a; transform: skewX(-8deg); }
   .sk-pl i:nth-child(2) { inset: 12px 12px 44px 42%; background: #12131a; transform: skewX(-8deg); }
   .sk-pl i:nth-child(3) { left: 24%; right: 12%; bottom: 10px; height: 20px; background: #ff244c; transform: skewX(-8deg); }
+
+  .hw-bar {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(var(--dw-b), 0.12);
+    border: 1px solid rgba(var(--dw-b), 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .hw-lbl {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.85);
+    font-weight: 600;
+  }
+  .hw-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hw-chip {
+    padding: 5px 10px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .hw-chip:hover {
+    background: rgba(var(--dw-b), 0.35);
+    border-color: rgb(var(--dw-b));
+  }
+
+  .hk-custom-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .hk-custom-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .hk-sel {
+    flex: 1;
+    min-width: 160px;
+  }
+  .hk-val {
+    width: 62px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(0, 0, 0, 0.25);
+    color: #fff;
+    font-size: 12px;
+    font-family: inherit;
+    text-align: center;
+  }
+  .hk-del {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: none;
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .hk-del:hover {
+    background: rgba(239, 68, 68, 0.32);
+    color: #fff;
+  }
 </style>
