@@ -55,6 +55,10 @@ impl Database {
                 track_json TEXT NOT NULL,
                 liked_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS spotify_like_links (
+                track_key TEXT PRIMARY KEY,
+                spotify_id TEXT NOT NULL
+            );
             ",
         )?;
 
@@ -357,6 +361,37 @@ impl Database {
                 .collect()
         };
         out
+    }
+
+    /// Remembers which Spotify track a liked non-Spotify track (SoundCloud /
+    /// Яндекс Музыка) was mirrored to, so an unlike removes the same track.
+    pub fn set_like_link(&self, track_key: &str, spotify_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO spotify_like_links (track_key, spotify_id) VALUES (?1, ?2)
+             ON CONFLICT(track_key) DO UPDATE SET spotify_id = excluded.spotify_id",
+            params![track_key, spotify_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_like_link(&self, track_key: &str) -> Option<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT spotify_id FROM spotify_like_links WHERE track_key = ?1",
+            params![track_key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    }
+
+    pub fn remove_like_link(&self, track_key: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM spotify_like_links WHERE track_key = ?1",
+            params![track_key],
+        )?;
+        Ok(())
     }
 
     pub fn get_local_liked_keys(&self) -> Vec<String> {

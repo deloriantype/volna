@@ -1126,8 +1126,9 @@ class PlayerStore {
     else next.add(key);
     this.likedIds = next;
     try {
-      await invoke('toggle_like_track', { track, liked: !was });
-      this.showToast(was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые');
+      const mirrored = await invoke<boolean>('toggle_like_track', { track, liked: !was });
+      const suffix = mirrored ? ' (и в Spotify)' : '';
+      this.showToast((was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые') + suffix);
     } catch (e) {
       const rollback = new Set(this.likedIds);
       if (was) rollback.add(key);

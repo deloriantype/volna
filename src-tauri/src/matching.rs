@@ -75,7 +75,10 @@ pub fn similarity(a: &str, b: &str) -> f32 {
     let inter = ta.intersection(&tb).count() as f32;
     let union = ta.union(&tb).count() as f32;
     let jaccard = inter / union.max(1.0);
-    let containment = inter / ta.len() as f32;
+    // Containment in either direction: a query like "nghtmre arcando inhale"
+    // (SoundCloud titles often look like "Artist - Title") still strongly
+    // matches a candidate titled just "inhale", and vice versa.
+    let containment = (inter / ta.len() as f32).max(inter / tb.len() as f32);
     0.5 * jaccard + 0.5 * containment
 }
 
@@ -177,6 +180,21 @@ mod tests {
         ];
         let idx = pick_best_match(&candidates, "Blinding Lights", "The Weeknd", 200_040).unwrap();
         assert_eq!(idx, 1);
+    }
+
+    #[test]
+    fn soundcloud_artist_prefix_title_still_matches() {
+        let candidates = vec![
+            track("Inhale", "NGHTMRE", 215_172),
+            track("Something Else", "Other", 200_000),
+        ];
+        let idx = pick_best_match(
+            &candidates,
+            "NGHTMRE & Arcando - Inhale (feat. Mougleta)",
+            "NGHTMRE",
+            215_218,
+        );
+        assert_eq!(idx, Some(0));
     }
 
     #[test]
