@@ -27,6 +27,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 pub struct AppState {
     pub db: Arc<Database>,
     pub settings: Mutex<AppSettings>,
+    pub app: Mutex<Option<AppHandle>>,
     pub ym_client: reqwest::Client,
     pub sc_client: Mutex<reqwest::Client>,
     pub sp_client: Mutex<reqwest::Client>,
@@ -1588,9 +1589,19 @@ fn url_encode(s: &str) -> String {
 
 #[tauri::command]
 async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    start_spotify_auth(&app, &state, false).await
+}
+
+/// Opens the Spotify login window (or a hidden one when `silent`) and starts the local
+/// token listener on 127.0.0.1:18888. In silent mode the window is only used to refresh
+/// the web-player token (login cookies live in the dedicated profile) and closes as soon
+/// as a fresh token arrives — so no Spotify page stays loaded in the background.
+async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("spotify-auth") {
-        let _ = existing.show();
-        let _ = existing.set_focus();
+        if !silent {
+            let _ = existing.show();
+            let _ = existing.set_focus();
+        }
         return Ok(());
     }
 
@@ -1645,7 +1656,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         let auth_url: tauri::Url = auth_url_str.parse().map_err(|e| format!("{e}"))?;
 
         let geo_app = app.clone();
-        let mut builder = WebviewWindowBuilder::new(&app, "spotify-auth", WebviewUrl::External(auth_url))
+        let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
             .title("Вход в Spotify (OAuth)")
             .inner_size(500.0, 720.0)
             .center()
@@ -1665,6 +1676,9 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                 true
             });
 
+        if silent {
+            builder = builder.visible(false);
+        }
         if !proxy_str.trim().is_empty() {
             if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
                 builder = builder.proxy_url(proxy_url);
@@ -1977,12 +1991,16 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         })();
     "#;
 
-    let mut builder = WebviewWindowBuilder::new(&app, "spotify-auth", WebviewUrl::External(auth_url))
+    let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
         .title("Вход в Spotify")
         .inner_size(500.0, 720.0)
         .center()
         .data_directory(auth_data_dir)
         .initialization_script(init_script);
+
+    if silent {
+        builder = builder.visible(false);
+    }
 
     if !proxy_str.trim().is_empty() {
         if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
@@ -2068,12 +2086,10 @@ async fn finish_web_spotify_login(app: &AppHandle, token: &str) -> String {
                 "spotify-auth-success",
                 serde_json::json!({ "token": token, "account": account }),
             );
-            // Keep the logged-in web player alive in the background: it periodically
-            // refreshes its token and the injected script pushes every new token to the
-            // local listener, so the account stays connected without re-login.
+            // The window is no longer needed: the token is stored and the profile keeps
+            // the login cookies, so a later silent re-login is instant.
             if let Some(w) = app.get_webview_window("spotify-auth") {
-                let _ = w.hide();
-                eprintln!("[spotify-auth] logged in, auth window hidden (token keeper)");
+                let _ = w.close();
             }
             "ok".to_string()
         }
@@ -2316,11 +2332,37 @@ async fn ensure_spotify_token_ex(
         }
     }
 
-    // 2) Last resort: keep using the stored web-player token. The hidden Spotify
-    //    login window refreshes it in the background and pushes new ones via the
-    //    local token listener (port 18888).
+    // 2) Silent re-login: if a session existed before, briefly open the hidden Spotify
+    //    window (login cookies are persisted in its profile, so it signs in silently)
+    //    and wait for the injected script to report a fresh web-player token. The window
+    //    closes as soon as the token arrives, so nothing stays loaded in the background.
     if !s.spotify_access_token.trim().is_empty() {
-        return s.spotify_access_token.trim().to_string();
+        let app_opt = state.app.lock().unwrap().clone();
+        if let Some(app) = app_opt {
+            if start_spotify_auth(&app, state, true).await.is_ok() {
+                for _ in 0..30 {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    let cur = state.settings.lock().unwrap().clone();
+                    if !cur.spotify_access_token.trim().is_empty()
+                        && cur.spotify_access_token != s.spotify_access_token
+                        && (cur.spotify_token_expires_at == 0
+                            || cur.spotify_token_expires_at > chrono::Utc::now().timestamp() + 45)
+                    {
+                        return cur.spotify_access_token;
+                    }
+                    if app.get_webview_window("spotify-auth").is_none() {
+                        break; // window closed without a fresh token
+                    }
+                }
+                if let Some(w) = app.get_webview_window("spotify-auth") {
+                    let _ = w.close();
+                }
+            }
+        }
+        let cur = state.settings.lock().unwrap().clone();
+        if !cur.spotify_access_token.trim().is_empty() {
+            return cur.spotify_access_token;
+        }
     }
 
     String::new()
@@ -2709,6 +2751,7 @@ pub fn run() {
             app.manage(AppState {
                 db,
                 settings: Mutex::new(settings),
+                app: Mutex::new(None),
                 ym_client,
                 sc_client: Mutex::new(sc_client),
                 sp_client: Mutex::new(sp_client),
@@ -2721,6 +2764,10 @@ pub fn run() {
                 play_seq: Arc::new(AtomicU64::new(0)),
                 audio_cache: Mutex::new(Vec::new()),
             });
+            {
+                let st = app.state::<AppState>();
+                *st.app.lock().unwrap() = Some(app.handle().clone());
+            }
 
             // Build system tray icon and context menu
             {
