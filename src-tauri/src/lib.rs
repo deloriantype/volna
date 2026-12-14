@@ -8,6 +8,7 @@ mod models;
 mod slopless;
 mod soundcloud;
 mod spotify;
+mod web_token;
 mod yandex;
 
 use audio::AudioEngine;
@@ -1859,10 +1860,25 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
                 } else if path.starts_with("/diag") {
                     eprintln!("[spotify-auth-diag] {}", body.chars().take(2000).collect::<String>());
                     ("200 OK", "ok".to_string())
-                } else if let Some(rest) = path.strip_prefix("/token?token=") {
-                    let tok = rest.split('&').next().unwrap_or("").to_string();
+                } else if let Some(rest) = path.strip_prefix("/token?") {
+                    let mut tok = String::new();
+                    let mut bundle: Option<String> = None;
+                    for pair in rest.split('&') {
+                        if let Some((k, v)) = pair.split_once('=') {
+                            match k {
+                                "token" => tok = percent_decode(v),
+                                "bundle" => {
+                                    let b = percent_decode(v);
+                                    if b.starts_with("https://open.spotifycdn.com/") {
+                                        bundle = Some(b);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
                     if tok.len() > 40 {
-                        ("200 OK", finish_web_spotify_login(&app_l, &tok).await)
+                        ("200 OK", finish_web_spotify_login(&app_l, &tok, bundle).await)
                     } else {
                         ("400 Bad Request", "bad token".to_string())
                     }
@@ -1900,12 +1916,25 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
                 readySent = true;
                 diag('page ' + location.href.slice(0, 220) + ' | sessionEl=' + !!document.getElementById('session'));
             }
+            function bundleUrl() {
+                try {
+                    var e = performance.getEntriesByType('resource');
+                    for (var i = 0; i < e.length; i++) {
+                        var n = e[i].name || '';
+                        if (n.indexOf('open.spotifycdn.com/cdn/build/web-player/') !== -1 && n.indexOf('.js') !== -1) {
+                            return n.split('?')[0];
+                        }
+                    }
+                } catch (_) {}
+                return '';
+            }
             function sendToken(tok, source) {
                 if (!tok || tok.length <= 40 || sent.has(tok)) return;
                 sent.add(tok);
-                diag('SEND token from ' + source + ' len=' + tok.length + ' host=' + location.hostname);
+                var bu = bundleUrl();
+                diag('SEND token from ' + source + ' len=' + tok.length + ' host=' + location.hostname + ' bundle=' + (bu ? 'yes' : 'no'));
                 try {
-                    fetch('http://127.0.0.1:18888/token?token=' + encodeURIComponent(tok), { method: 'POST', mode: 'no-cors' }).catch(function() {});
+                    fetch('http://127.0.0.1:18888/token?token=' + encodeURIComponent(tok) + (bu ? '&bundle=' + encodeURIComponent(bu) : ''), { method: 'POST', mode: 'no-cors' }).catch(function() {});
                 } catch (_) {}
                 try {
                     if (location.hostname === 'open.spotify.com') {
@@ -1957,7 +1986,13 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
                     try {
                         var u = typeof input === 'string' ? input : (input && input.url) || '';
                         if (u.indexOf('/api/token') !== -1 || u.indexOf('get_access_token') !== -1) {
+                            diag('TOKENREQ ' + u.slice(0, 300));
                             p.then(function(resp) {
+                                try {
+                                    resp.clone().text().then(function(txt) {
+                                        diag('TOKENRESP status=' + resp.status + ' body=' + String(txt).slice(0, 220));
+                                    }).catch(function() {});
+                                } catch (_) {}
                                 try {
                                     resp.clone().json().then(function(d) {
                                         if (d && d.accessToken) {
@@ -2033,7 +2068,7 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
                 if let Some(token) = found_token {
                     let app_c = app_nav.clone();
                     tauri::async_runtime::spawn(async move {
-                        let r = finish_web_spotify_login(&app_c, &token).await;
+                        let r = finish_web_spotify_login(&app_c, &token, None).await;
                         eprintln!("[spotify-auth] volna.local token: {r}");
                     });
                 }
@@ -2049,7 +2084,7 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
 
 /// Verifies a web-player token captured from the Spotify login window, persists it and
 /// notifies the UI. Returns "ok" on success or an error description (logged).
-async fn finish_web_spotify_login(app: &AppHandle, token: &str) -> String {
+async fn finish_web_spotify_login(app: &AppHandle, token: &str, bundle_url: Option<String>) -> String {
     let state = app.state::<AppState>();
     let sp_c = state.sp_client.lock().unwrap().clone();
     // api.spotify.com is reachable without the proxy; a shared VPN exit IP is often
@@ -2075,21 +2110,110 @@ async fn finish_web_spotify_login(app: &AppHandle, token: &str) -> String {
     }
     match account {
         Some(account) => {
+            // Grab the web session cookies while the login window is still alive:
+            // sp_dc authenticates open.spotify.com/api/token, so with the TOTP
+            // secret we can renew the token later without any window and without
+            // VPN/proxy (the endpoint is reachable directly from geo-blocked regions).
+            let mut sp_dc = String::new();
+            let mut sp_key = String::new();
+            let mut cookie_header: Vec<String> = Vec::new();
+            if let Some(w) = app.get_webview_window("spotify-auth") {
+                match w.cookies() {
+                    Ok(list) => {
+                        for c in list {
+                            let domain = c.domain().unwrap_or("").to_ascii_lowercase();
+                            if !domain.is_empty() && !domain.ends_with("spotify.com") {
+                                continue;
+                            }
+                            match c.name() {
+                                "sp_dc" if c.value().len() > 20 => sp_dc = c.value().to_string(),
+                                "sp_key" if !c.value().is_empty() => sp_key = c.value().to_string(),
+                                _ => {}
+                            }
+                            // Only cookies the web player itself sends to open.spotify.com
+                            // (accounts.spotify.com cookies are host-only and must not leak here)
+                            let name = c.name();
+                            if (domain == "spotify.com"
+                                || domain == ".spotify.com"
+                                || domain == "open.spotify.com")
+                                && !name.starts_with("__Host-")
+                            {
+                                cookie_header.push(format!("{}={}", name, c.value()));
+                            }
+                        }
+                    }
+                    Err(e) => eprintln!("[spotify-auth] cookies: {e}"),
+                }
+            }
+            let cookie_header = cookie_header.join("; ");
+            eprintln!(
+                "[spotify-auth] cookie header: {} cookie(s), {} bytes",
+                cookie_header.matches('=').count(),
+                cookie_header.len()
+            );
+            eprintln!(
+                "[spotify-auth] cookies captured: sp_dc={} sp_key={} bundle={}",
+                if sp_dc.is_empty() { "no" } else { "yes" },
+                if sp_key.is_empty() { "no" } else { "yes" },
+                if bundle_url.is_some() { "yes" } else { "no" }
+            );
             {
                 let mut s = state.settings.lock().unwrap();
                 s.spotify_access_token = token.to_string();
                 s.spotify_token_expires_at = spotify::jwt_expiry(token)
                     .unwrap_or_else(|| chrono::Utc::now().timestamp() + 3300);
+                if !sp_dc.is_empty() {
+                    s.spotify_sp_dc = sp_dc.clone();
+                }
+                if !sp_key.is_empty() {
+                    s.spotify_sp_key = sp_key.clone();
+                }
+                if !cookie_header.is_empty() {
+                    s.spotify_web_cookies = cookie_header.clone();
+                }
+                if let Some(b) = bundle_url.as_deref() {
+                    if b.starts_with("http") {
+                        s.spotify_bundle_url = b.to_string();
+                    }
+                }
                 let _ = state.db.save_settings(&s);
+            }
+            // The window is no longer needed: the token and cookies are stored.
+            if let Some(w) = app.get_webview_window("spotify-auth") {
+                let _ = w.close();
             }
             let _ = app.emit(
                 "spotify-auth-success",
                 serde_json::json!({ "token": token, "account": account }),
             );
-            // The window is no longer needed: the token is stored and the profile keeps
-            // the login cookies, so a later silent re-login is instant.
-            if let Some(w) = app.get_webview_window("spotify-auth") {
-                let _ = w.close();
+            // Push the web-credential fields to the UI: the settings modal later
+            // saves the whole settings object from the frontend, and these fields
+            // must survive that round-trip.
+            {
+                let s = state.settings.lock().unwrap();
+                let _ = app.emit(
+                    "spotify-settings-updated",
+                    serde_json::json!({
+                        "spotify_sp_dc": s.spotify_sp_dc,
+                        "spotify_sp_key": s.spotify_sp_key,
+                        "spotify_web_cookies": s.spotify_web_cookies,
+                        "spotify_totp_secrets": s.spotify_totp_secrets,
+                        "spotify_bundle_url": s.spotify_bundle_url,
+                        "spotify_token_expires_at": s.spotify_token_expires_at,
+                    }),
+                );
+            }
+            // Warm the TOTP secret cache in the background (CDN bundle download) so
+            // the next token expiry can be renewed without any window or VPN.
+            let need_warm = {
+                let s = state.settings.lock().unwrap();
+                !sp_dc.is_empty() && (s.spotify_totp_secrets.is_empty() || bundle_url.is_some())
+            };
+            if need_warm {
+                let app_c = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    prepare_web_token_cache(&app_c).await;
+                });
             }
             "ok".to_string()
         }
@@ -2097,6 +2221,150 @@ async fn finish_web_spotify_login(app: &AppHandle, token: &str) -> String {
             eprintln!("[spotify-auth] token rejected: {last_err}");
             format!("invalid: {last_err}")
         }
+    }
+}
+
+/// Minimal percent-decoder for query-string values captured from the injected JS.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// Renews the web-player token using the saved sp_dc cookie + a TOTP code —
+/// no webview window and no proxy/VPN required. Works after a single login for
+/// as long as the sp_dc cookie stays valid.
+async fn refresh_web_token_via_cookie(state: &AppState) -> Result<String, String> {
+    let s = state.settings.lock().unwrap().clone();
+    if s.spotify_sp_dc.trim().is_empty() {
+        return Err("no sp_dc cookie saved".to_string());
+    }
+    let direct = spotify::build_spotify_client("", "").map_err(|e| e.to_string())?;
+    let proxied = state.sp_client.lock().unwrap().clone();
+    let now = chrono::Utc::now().timestamp() as u64;
+
+    let mut secrets = web_token::parse_secrets_cache(&s.spotify_totp_secrets);
+    let mut last_err = String::from("no TOTP secrets");
+    for attempt in 0..2 {
+        if secrets.is_empty() {
+            match reload_web_token_secrets(state, &proxied, &direct).await {
+                Ok(items) if !items.is_empty() => secrets = items,
+                Ok(_) => return Err("no TOTP secrets found in bundle".to_string()),
+                Err(e) => return Err(e),
+            }
+        }
+        let cookie_header = if !s.spotify_web_cookies.trim().is_empty() {
+            s.spotify_web_cookies.clone()
+        } else {
+            let mut h = format!("sp_dc={}", s.spotify_sp_dc.trim());
+            if !s.spotify_sp_key.trim().is_empty() {
+                h.push_str(&format!("; sp_key={}", s.spotify_sp_key.trim()));
+            }
+            h
+        };
+        for client in [&direct, &proxied] {
+            match web_token::fetch_token(client, &cookie_header, &secrets, now).await {
+                Ok((tok, expires_at)) => {
+                    let mut st = state.settings.lock().unwrap();
+                    st.spotify_access_token = tok.clone();
+                    st.spotify_token_expires_at = expires_at;
+                    let _ = state.db.save_settings(&st);
+                    eprintln!("[spotify-web-token] renewed via sp_dc+TOTP, expires_at={expires_at}");
+                    return Ok(tok);
+                }
+                Err(e) => last_err = e,
+            }
+        }
+        if attempt == 0 {
+            // Secrets may be stale after a web player redeploy: reload once.
+            match reload_web_token_secrets(state, &proxied, &direct).await {
+                Ok(items) if !items.is_empty() && items != secrets => secrets = items,
+                _ => break,
+            }
+        }
+    }
+    Err(last_err)
+}
+
+/// Downloads the web player bundle (cached CDN URL first, fresh discovery via
+/// the proxy as fallback), parses its TOTP secrets and caches them in settings.
+async fn reload_web_token_secrets(
+    state: &AppState,
+    proxied: &reqwest::Client,
+    direct: &reqwest::Client,
+) -> Result<Vec<(u32, Vec<u8>)>, String> {
+    let mut bundle_url = state.settings.lock().unwrap().spotify_bundle_url.clone();
+    if !bundle_url.starts_with("http") {
+        bundle_url.clear();
+    }
+    let mut last_err = String::new();
+    for attempt in 0..2 {
+        if bundle_url.is_empty() {
+            bundle_url = web_token::discover_bundle_url(proxied).await?;
+        }
+        let text = match web_token::download_bundle(direct, &bundle_url).await {
+            Ok(t) => Some(t),
+            Err(e1) => match web_token::download_bundle(proxied, &bundle_url).await {
+                Ok(t) => Some(t),
+                Err(e2) => {
+                    last_err = format!("{e1}; {e2}");
+                    None
+                }
+            },
+        };
+        if let Some(text) = text {
+            let items = web_token::parse_bundle_secrets(&text);
+            if !items.is_empty() {
+                let mut s = state.settings.lock().unwrap();
+                s.spotify_totp_secrets = web_token::format_secrets_cache(&items);
+                s.spotify_bundle_url = bundle_url.clone();
+                let _ = state.db.save_settings(&s);
+                eprintln!(
+                    "[spotify-web-token] parsed {} TOTP secret(s), newest v{}",
+                    items.len(),
+                    items[0].0
+                );
+                return Ok(items);
+            }
+            last_err = "no TOTP secrets in bundle".to_string();
+        }
+        if attempt == 0 {
+            // The cached URL may point to an old deploy — rediscover through the proxy.
+            match web_token::discover_bundle_url(proxied).await {
+                Ok(u) if u != bundle_url => bundle_url = u,
+                _ => break,
+            }
+        }
+    }
+    Err(if last_err.is_empty() { "bundle secrets unavailable".to_string() } else { last_err })
+}
+
+/// Background warm-up after login: downloads the web player bundle and caches
+/// the TOTP secrets so the next expiry needs no window / no VPN.
+async fn prepare_web_token_cache(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let proxied = state.sp_client.lock().unwrap().clone();
+    let direct = match spotify::build_spotify_client("", "") {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    match reload_web_token_secrets(state.inner(), &proxied, &direct).await {
+        Ok(items) => eprintln!("[spotify-web-token] cache warm: {} secret(s)", items.len()),
+        Err(e) => eprintln!("[spotify-web-token] cache warm-up failed: {e}"),
     }
 }
 
@@ -2154,6 +2422,8 @@ async fn logout_spotify(state: State<'_, AppState>) -> Result<(), String> {
         s.spotify_access_token.clear();
         s.spotify_refresh_token.clear();
         s.spotify_sp_dc.clear();
+        s.spotify_sp_key.clear();
+        s.spotify_web_cookies.clear();
         s.spotify_token_expires_at = 0;
         state.db.save_settings(&s).map_err(|e| e.to_string())?;
     }
@@ -2332,7 +2602,17 @@ async fn ensure_spotify_token_ex(
         }
     }
 
-    // 2) Silent re-login: if a session existed before, briefly open the hidden Spotify
+    // 2) Web-player token via the saved sp_dc cookie + TOTP code. Runs directly
+    //    (no window, no proxy/VPN): after a single login the token is renewed
+    //    for as long as the sp_dc cookie is valid.
+    if !s.spotify_sp_dc.trim().is_empty() {
+        match refresh_web_token_via_cookie(state).await {
+            Ok(tok) => return tok,
+            Err(e) => eprintln!("[spotify] web-token cookie refresh failed: {e}"),
+        }
+    }
+
+    // 3) Silent re-login: if a session existed before, briefly open the hidden Spotify
     //    window (login cookies are persisted in its profile, so it signs in silently)
     //    and wait for the injected script to report a fresh web-player token. The window
     //    closes as soon as the token arrives, so nothing stays loaded in the background.

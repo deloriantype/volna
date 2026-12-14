@@ -145,6 +145,10 @@ export interface AppSettings {
   spotify_access_token: string;
   spotify_refresh_token: string;
   spotify_sp_dc: string;
+  spotify_sp_key?: string;
+  spotify_web_cookies?: string;
+  spotify_totp_secrets?: string;
+  spotify_bundle_url?: string;
   spotify_client_id: string;
   spotify_client_secret: string;
   spotify_proxy: string;
@@ -475,6 +479,12 @@ class PlayerStore {
       this.showToast(`Ошибка входа Spotify: ${ev.payload}`);
     });
 
+    await listen<Partial<AppSettings>>('spotify-settings-updated', (ev) => {
+      if (this.settings) {
+        this.settings = { ...this.settings, ...ev.payload };
+      }
+    });
+
     await listen<string>('spotify-error', (ev) => {
       this.showToast(ev.payload);
     });
@@ -571,6 +581,8 @@ class PlayerStore {
         spotify_access_token: '',
         spotify_refresh_token: '',
         spotify_sp_dc: '',
+        spotify_sp_key: '',
+        spotify_web_cookies: '',
         spotify_token_expires_at: 0,
       };
     }

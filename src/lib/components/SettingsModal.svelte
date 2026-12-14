@@ -333,10 +333,10 @@
             <details class="manual-token">
               <summary>Ручной Client ID / access_token / sp_dc и прокси Spotify</summary>
               <div style="font-size: 12px; opacity: 0.78; line-height: 1.5; margin-top: 8px">
-                Обычный вход: нажмите «Войти в Spotify», войдите в аккаунт — после этого лайки и плейлисты
-                синхронизируются с Spotify (лайк в Волне = лайк в Spotify). Если окно входа не открывается — включите
-                VPN или укажите зарубежный «Spotify прокси» ниже. Поля Client ID / Secret / sp_dc — необязательные,
-                для продвинутых.
+                Обычный вход: нажмите «Войти в Spotify» и войдите в аккаунт. VPN или «Spotify прокси» из РФ нужны
+                <b>только один раз</b> — для самой страницы входа Spotify. После входа Волна сохраняет сессию и сама
+                продлевает токен без VPN (пока сессия жива). Лайки и плейлисты синхронизируются со Spotify.
+                Поля Client ID / Secret / sp_dc — необязательные, для продвинутых.
               </div>
               <label style="margin-top:8px">
                 Spotify Client ID (бесплатный, с developer.spotify.com)

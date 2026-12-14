@@ -190,6 +190,14 @@ pub struct AppSettings {
     pub spotify_access_token: String,
     pub spotify_refresh_token: String,
     pub spotify_sp_dc: String,
+    /// Secondary web cookie saved at login (sp_key), sent alongside sp_dc.
+    pub spotify_sp_key: String,
+    /// Cookie header captured from the login window (all *.spotify.com cookies).
+    pub spotify_web_cookies: String,
+    /// Cached TOTP secrets parsed from the web player bundle: "61:<hex>;60:<hex>;…"
+    pub spotify_totp_secrets: String,
+    /// CDN URL of the web player bundle the TOTP secrets came from.
+    pub spotify_bundle_url: String,
     pub spotify_client_id: String,
     pub spotify_client_secret: String,
     pub spotify_proxy: String,
@@ -270,6 +278,10 @@ impl Default for AppSettings {
             spotify_access_token: String::new(),
             spotify_refresh_token: String::new(),
             spotify_sp_dc: String::new(),
+            spotify_sp_key: String::new(),
+            spotify_web_cookies: String::new(),
+            spotify_totp_secrets: String::new(),
+            spotify_bundle_url: String::new(),
             spotify_client_id: String::new(),
             spotify_client_secret: String::new(),
             spotify_proxy: String::new(),
