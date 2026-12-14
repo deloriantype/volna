@@ -1614,16 +1614,27 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
 
     let init_script = r#"
         (function() {
+            var origFetch = window.fetch;
+            var tested = new Set();
+            function tryVerifyToken(tok) {
+                if (!tok || tok.length <= 40 || tested.has(tok) || window.__volnaSpToken) return;
+                tested.add(tok);
+                if (!origFetch) return;
+                origFetch('https://api.spotify.com/v1/me', {
+                    headers: { 'Authorization': 'Bearer ' + tok }
+                }).then(function(r) {
+                    if (r && r.ok) window.__volnaSpToken = tok;
+                }).catch(function() {});
+            }
             function grabSession() {
                 try {
                     var el = document.getElementById('session');
                     if (el && el.textContent) {
                         var j = JSON.parse(el.textContent);
-                        if (j && j.accessToken && !j.isAnonymous) window.__volnaSpToken = j.accessToken;
+                        if (j && j.accessToken && j.isAnonymous === false) tryVerifyToken(j.accessToken);
                     }
                 } catch (_) {}
             }
-            var origFetch = window.fetch;
             if (origFetch) {
                 window.fetch = function(input, init) {
                     try {
@@ -1632,8 +1643,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                         if (h && typeof h.get === 'function') auth = h.get('Authorization') || h.get('authorization') || '';
                         else if (h && (h.Authorization || h.authorization)) auth = h.Authorization || h.authorization;
                         if (auth && auth.indexOf('Bearer ') === 0) {
-                            var tok = auth.slice(7).trim();
-                            if (tok.length > 40) window.__volnaSpToken = tok;
+                            tryVerifyToken(auth.slice(7).trim());
                         }
                     } catch (_) {}
                     return origFetch.apply(this, arguments).then(function(resp) {
@@ -1641,7 +1651,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                             var u = typeof input === 'string' ? input : (input && input.url) || '';
                             if (u.indexOf('get_access_token') !== -1) {
                                 resp.clone().json().then(function(d) {
-                                    if (d && d.accessToken && !d.isAnonymous) window.__volnaSpToken = d.accessToken;
+                                    if (d && d.accessToken && d.isAnonymous === false) tryVerifyToken(d.accessToken);
                                 }).catch(function(){});
                             }
                         } catch (_) {}
@@ -1654,8 +1664,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                 XMLHttpRequest.prototype.setRequestHeader = function(k, v) {
                     try {
                         if (String(k).toLowerCase() === 'authorization' && String(v).indexOf('Bearer ') === 0) {
-                            var tok = String(v).slice(7).trim();
-                            if (tok.length > 40) window.__volnaSpToken = tok;
+                            tryVerifyToken(String(v).slice(7).trim());
                         }
                     } catch (_) {}
                     return origHdr.apply(this, arguments);
@@ -1666,7 +1675,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                 if (window.__volnaSpToken && location.hostname === 'open.spotify.com') {
                     location.replace('https://volna.local/sp-callback?token=' + encodeURIComponent(window.__volnaSpToken));
                 }
-            }, 350);
+            }, 400);
         })();
     "#;
 
@@ -1695,6 +1704,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                 if let Some(token) = found_token {
                     if !handled.swap(true, Ordering::SeqCst) {
                         let app_c = app_handle.clone();
+                        let handled_c = handled.clone();
                         tauri::async_runtime::spawn(async move {
                             let state = app_c.state::<AppState>();
                             let sp_c = state.sp_client.lock().unwrap().clone();
@@ -1709,13 +1719,14 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                                         "spotify-auth-success",
                                         serde_json::json!({ "token": token, "account": account }),
                                     );
+                                    if let Some(w) = app_c.get_webview_window("spotify-auth") {
+                                        let _ = w.close();
+                                    }
                                 }
                                 Err(e) => {
+                                    handled_c.store(false, Ordering::SeqCst);
                                     let _ = app_c.emit("spotify-auth-error", e.to_string());
                                 }
-                            }
-                            if let Some(w) = app_c.get_webview_window("spotify-auth") {
-                                let _ = w.close();
                             }
                         });
                     }

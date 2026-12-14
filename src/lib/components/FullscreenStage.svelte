@@ -322,7 +322,13 @@
         class:paused={!player.isPlaying}
         style="transform: scale({(player.isPlaying ? 1 : 0.92) * (coverPulse && player.isPlaying ? 1 + bass * 0.035 : 1)});"
       >
-        <div class="poster-media">
+        <div
+          class="poster-media"
+          role="presentation"
+          onclick={(e) => {
+            if (!(e.target as HTMLElement).closest('button')) player.togglePlay();
+          }}
+        >
           {#key swapKey}
             {#if track.cover_url}
               <img
@@ -349,19 +355,8 @@
             ></video>
           {/if}
 
-          <!-- Оверлей управления ТОЛЬКО при наведении на постер или открытом меню -->
-          <div
-            class="poster-controls"
-            class:menu-open={menuOpen}
-            role="presentation"
-            onclick={(e) => {
-              if (e.target === e.currentTarget) player.togglePlay();
-            }}
-          >
-            <!-- Top-Left: пусто (1-в-1 как в десктопной ЯМ) -->
-            <div class="pc-tl"></div>
-
-            <!-- Top-Right: Очередь (playQueueButton) -->
+          <!-- На обложке только кнопка очереди (появляется только при наведении на неё) -->
+          <div class="poster-controls">
             <div class="pc-tr">
               <button
                 class="pc-btn"
@@ -373,184 +368,8 @@
                 <ListOrdered size={18} />
               </button>
             </div>
-
-            <!-- Center: SonataFullscreenControlsDesktop -->
-            <div class="pc-center">
-              <button
-                class="pc-btn sm"
-                class:active={player.shuffle}
-                class:anim-spin={spinBtn === 'shuffle'}
-                onclick={() => {
-                  player.shuffle = !player.shuffle;
-                  spinBtn = 'shuffle';
-                  setTimeout(() => (spinBtn = null), 600);
-                }}
-                title="Перемешать"
-              >
-                <Shuffle size={15} />
-              </button>
-              <button
-                class="pc-btn"
-                class:anim-wobble={wobbleBtn === 'prev'}
-                onclick={() => {
-                  wobbleBtn = 'prev';
-                  setTimeout(() => (wobbleBtn = null), 500);
-                  player.prev();
-                }}
-                title="Предыдущий трек"
-              >
-                <SkipBack size={20} fill="currentColor" />
-              </button>
-              <button
-                class="pc-play"
-                class:anim-beat={beatPlay}
-                onclick={() => {
-                  beatPlay = true;
-                  setTimeout(() => (beatPlay = false), 500);
-                  player.togglePlay();
-                }}
-                title={player.isPlaying ? 'Пауза' : 'Играть'}
-              >
-                {#if player.isPlaying}
-                  <Pause size={22} fill="currentColor" />
-                {:else}
-                  <Play size={22} fill="currentColor" style="margin-left:2px" />
-                {/if}
-              </button>
-              <button
-                class="pc-btn"
-                class:anim-wobble={wobbleBtn === 'next'}
-                onclick={() => {
-                  wobbleBtn = 'next';
-                  setTimeout(() => (wobbleBtn = null), 500);
-                  player.next();
-                }}
-                title="Следующий трек"
-              >
-                <SkipForward size={20} fill="currentColor" />
-              </button>
-              <button
-                class="pc-btn sm"
-                class:active={player.repeat !== 'none'}
-                class:anim-spin={spinBtn === 'repeat'}
-                onclick={toggleRepeat}
-                title="Повтор: {player.repeat}"
-              >
-                <Repeat size={15} />
-              </button>
-            </div>
-
-            <!-- Bottom-Left: Контекстное меню ••• -->
-            <div class="pc-bl">
-              <button
-                class="pc-btn"
-                class:active={menuOpen}
-                onclick={(e) => {
-                  e.stopPropagation();
-                  menuOpen = !menuOpen;
-                }}
-                title="Ещё"
-              >
-                <MoreHorizontal size={18} />
-              </button>
-            </div>
-
-            <!-- Bottom-Center: Текст песни (syncLyricsButton) -->
-            <div class="pc-bc">
-              <button
-                class="pc-btn"
-                class:active={sidePanel === 'lyrics'}
-                onclick={() => togglePanel('lyrics')}
-                title="Текст песни"
-              >
-                <AlignLeft size={18} />
-              </button>
-            </div>
-
-            <!-- Bottom-Right: Лайк -->
-            <div class="pc-br">
-              <LikeButton {track} size={19} variant="circle" />
-            </div>
           </div>
         </div>
-
-        <!-- Выпадающее меню ВНЕ .poster-media (чтобы никогда не обрезалось) -->
-        {#if menuOpen}
-          <div
-            class="pc-menu liquid-glass"
-            role="menu"
-            tabindex="-1"
-            onclick={(e) => e.stopPropagation()}
-            onkeydown={() => {}}
-          >
-            <button class="pc-menu-item" onclick={toggleMirror}>
-              <ArrowLeftRight size={14} /> Зеркальный режим {mirror ? '✓' : ''}
-            </button>
-            <button class="pc-menu-item" onclick={openStage}>
-              <Sparkles size={14} /> Открыть сцену DrainWave
-            </button>
-            {#if track.background_video_url}
-              <button
-                class="pc-menu-item"
-                onclick={() => {
-                  showVideo = !showVideo;
-                  menuOpen = false;
-                }}
-              >
-                <Film size={14} /> Видео-обложка {showVideo ? '✓' : ''}
-              </button>
-            {/if}
-            <button
-              class="pc-menu-item"
-              onclick={() => {
-                menuOpen = false;
-                player.copyCurrentTrackName();
-              }}
-            >
-              <Copy size={14} /> Копировать название
-            </button>
-            {#if track.cover_url}
-              <button
-                class="pc-menu-item"
-                onclick={() => {
-                  menuOpen = false;
-                  player.downloadCurrentCover();
-                }}
-              >
-                <Download size={14} /> Скачать обложку
-              </button>
-            {/if}
-            <button
-              class="pc-menu-item"
-              onclick={() => {
-                menuOpen = false;
-                player.downloadTrack(track);
-              }}
-            >
-              <ArrowDownToLine size={14} /> Скачать трек
-            </button>
-            <button
-              class="pc-menu-item"
-              onclick={() => {
-                menuOpen = false;
-                player.betterInfoOpen = true;
-              }}
-            >
-              <Info size={14} /> BetterInfo
-            </button>
-            {#if track.source === 'yandex'}
-              <button
-                class="pc-menu-item danger"
-                onclick={() => {
-                  menuOpen = false;
-                  player.dislikeCurrentTrack();
-                }}
-              >
-                <ThumbsDown size={14} /> Не нравится
-              </button>
-            {/if}
-          </div>
-        {/if}
       </div>
 
       <!-- Центрированные метаданные под постером -->
@@ -604,6 +423,19 @@
           <AlignLeft size={16} />
         </button>
         <button
+          class="am-ctl sm"
+          class:active={player.shuffle}
+          class:anim-spin={spinBtn === 'shuffle'}
+          onclick={() => {
+            player.shuffle = !player.shuffle;
+            spinBtn = 'shuffle';
+            setTimeout(() => (spinBtn = null), 600);
+          }}
+          title="Перемешать"
+        >
+          <Shuffle size={15} />
+        </button>
+        <button
           class="am-ctl"
           onclick={() => {
             wobbleBtn = 'prev';
@@ -640,7 +472,105 @@
         >
           <SkipForward size={21} fill="currentColor" />
         </button>
+        <button
+          class="am-ctl sm"
+          class:active={player.repeat !== 'none'}
+          class:anim-spin={spinBtn === 'repeat'}
+          onclick={toggleRepeat}
+          title="Повтор: {player.repeat}"
+        >
+          <Repeat size={15} />
+        </button>
         <LikeButton {track} size={18} />
+        <div class="am-more-wrap">
+          <button
+            class="am-ctl sm"
+            class:active={menuOpen}
+            onclick={(e) => {
+              e.stopPropagation();
+              menuOpen = !menuOpen;
+            }}
+            title="Ещё"
+          >
+            <MoreHorizontal size={16} />
+          </button>
+          {#if menuOpen}
+            <div
+              class="pc-menu liquid-glass"
+              role="menu"
+              tabindex="-1"
+              onclick={(e) => e.stopPropagation()}
+              onkeydown={() => {}}
+            >
+              <button class="pc-menu-item" onclick={toggleMirror}>
+                <ArrowLeftRight size={14} /> Зеркальный режим {mirror ? '✓' : ''}
+              </button>
+              <button class="pc-menu-item" onclick={openStage}>
+                <Sparkles size={14} /> Открыть сцену DrainWave
+              </button>
+              {#if track.background_video_url}
+                <button
+                  class="pc-menu-item"
+                  onclick={() => {
+                    showVideo = !showVideo;
+                    menuOpen = false;
+                  }}
+                >
+                  <Film size={14} /> Видео-обложка {showVideo ? '✓' : ''}
+                </button>
+              {/if}
+              <button
+                class="pc-menu-item"
+                onclick={() => {
+                  menuOpen = false;
+                  player.copyCurrentTrackName();
+                }}
+              >
+                <Copy size={14} /> Копировать название
+              </button>
+              {#if track.cover_url}
+                <button
+                  class="pc-menu-item"
+                  onclick={() => {
+                    menuOpen = false;
+                    player.downloadCurrentCover();
+                  }}
+                >
+                  <Download size={14} /> Скачать обложку
+                </button>
+              {/if}
+              <button
+                class="pc-menu-item"
+                onclick={() => {
+                  menuOpen = false;
+                  player.downloadTrack(track);
+                }}
+              >
+                <ArrowDownToLine size={14} /> Скачать трек
+              </button>
+              <button
+                class="pc-menu-item"
+                onclick={() => {
+                  menuOpen = false;
+                  player.betterInfoOpen = true;
+                }}
+              >
+                <Info size={14} /> BetterInfo
+              </button>
+              {#if track.source === 'yandex'}
+                <button
+                  class="pc-menu-item danger"
+                  onclick={() => {
+                    menuOpen = false;
+                    player.dislikeCurrentTrack();
+                  }}
+                >
+                  <ThumbsDown size={14} /> Не нравится
+                </button>
+              {/if}
+            </div>
+          {/if}
+        </div>
       </div>
 
       <div class="fs-am-vol" role="presentation" onclick={(e) => e.stopPropagation()}>
@@ -1000,35 +930,30 @@
     background: rgba(255, 255, 255, 0.06);
   }
 
-  /* 3x3 оверлей кнопок только при наведении на постер */
+  /* На обложке только кнопка очереди (появляется только при наведении на саму кнопку) */
   .poster-controls {
     position: absolute;
     inset: 0;
     z-index: 4;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    grid-template-rows: 1fr auto 1fr;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
     padding: 16px;
-    background: radial-gradient(circle, rgba(0, 0, 0, 0.25) 0%, rgba(0, 0, 0, 0.54) 100%);
-    opacity: 0;
     pointer-events: none;
-    cursor: pointer;
-    transition: opacity 0.22s ease;
   }
 
-  .poster-box:hover .poster-controls,
-  .poster-box:focus-within .poster-controls,
-  .poster-controls.menu-open {
-    opacity: 1;
+  .pc-tr {
     pointer-events: auto;
   }
 
-  .pc-tl { grid-column: 1; grid-row: 1; }
-  .pc-tr { grid-column: 3; grid-row: 1; display: flex; justify-content: flex-end; align-items: flex-start; }
-  .pc-center { grid-column: 1 / 4; grid-row: 2; display: flex; align-items: center; justify-content: center; gap: 10px; }
-  .pc-bl { grid-column: 1; grid-row: 3; display: flex; align-items: flex-end; }
-  .pc-bc { grid-column: 2; grid-row: 3; display: flex; align-items: flex-end; justify-content: center; }
-  .pc-br { grid-column: 3; grid-row: 3; display: flex; align-items: flex-end; justify-content: flex-end; }
+  .pc-tr .pc-btn {
+    opacity: 0;
+    transition: opacity 0.18s ease, transform 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+  }
+  .pc-tr:hover .pc-btn,
+  .pc-tr .pc-btn:focus-visible {
+    opacity: 1;
+  }
 
   .pc-btn {
     width: 40px;
@@ -1044,10 +969,6 @@
     cursor: pointer;
     transition: transform 0.16s ease, background-color 0.16s ease, color 0.16s ease;
   }
-  .pc-btn.sm {
-    width: 32px;
-    height: 32px;
-  }
   .pc-btn:hover {
     background: rgba(255, 255, 255, 0.26);
     transform: scale(1.06);
@@ -1058,29 +979,10 @@
     color: rgb(var(--dw-b));
   }
 
-  .pc-play {
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    border: none;
-    background: rgba(255, 255, 255, 0.22);
-    backdrop-filter: blur(12px);
-    color: #fff;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
-  }
-  .pc-play:hover {
-    background: rgba(255, 255, 255, 0.34);
-    transform: scale(1.06);
-  }
-
   .pc-menu {
     position: absolute;
-    left: 16px;
-    bottom: 64px;
+    right: 0;
+    bottom: calc(100% + 10px);
     min-width: 224px;
     padding: 6px;
     border-radius: 14px;
@@ -1230,6 +1132,14 @@
     justify-content: center;
     cursor: pointer;
     transition: transform 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+  }
+  .am-ctl.sm {
+    width: 32px;
+    height: 32px;
+  }
+  .am-more-wrap {
+    position: relative;
+    display: inline-flex;
   }
   .am-ctl:hover {
     background: rgba(255, 255, 255, 0.12);

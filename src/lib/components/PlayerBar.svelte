@@ -39,6 +39,7 @@
   let titleBox: HTMLDivElement | undefined = $state();
   let titleOverflow = $state(false);
   let moreOpen = $state(false);
+  let showSourceBadge = $state(false);
 
   const track = $derived(player.currentTrack);
   const qualityBadge = $derived(
@@ -163,7 +164,19 @@
           </button>
 
           <div class="meta swap-meta">
-          <div class="title-row">
+          <div
+            class="title-row"
+            role="button"
+            tabindex="0"
+            title="Нажмите, чтобы показать или скрыть источник"
+            onclick={() => (showSourceBadge = !showSourceBadge)}
+            onkeydown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                showSourceBadge = !showSourceBadge;
+              }
+            }}
+          >
             <div class="title-viewport" bind:this={titleBox} class:marquee={titleOverflow} title={track.title}>
               <span class="title-track">
                 <span class="title">{track.title}</span>
@@ -173,9 +186,11 @@
                 {/if}
               </span>
             </div>
-            <span class="badge-src {track.source === 'yandex' ? 'ym' : track.source === 'spotify' ? 'sp' : 'sc'}">
-              {track.source === 'yandex' ? 'YM' : track.source === 'spotify' ? 'SP' : 'SC'}
-            </span>
+            {#if showSourceBadge}
+              <span class="badge-src {track.source === 'yandex' ? 'ym' : track.source === 'spotify' ? 'sp' : 'sc'}">
+                {track.source === 'yandex' ? 'YM' : track.source === 'spotify' ? 'SP' : 'SC'}
+              </span>
+            {/if}
             {#if track.slopless?.is_ai && player.addons.slopless.enabled && player.addons.slopless.showLabels}
               <span class="badge-ai" title="ИИ-трек ({track.slopless.score}%)">ИИ</span>
             {/if}
@@ -430,11 +445,14 @@
     background: linear-gradient(90deg, rgba(var(--dw-a), 0.18), rgba(var(--dw-a), 0.85) 85%, rgba(var(--dw-b), 1));
   }
 
-  /* Верхняя полоса прогресса во всю ширину */
+  /* Верхняя полоса прогресса внутри скруглённых границ плеера */
   .top-progress {
     position: relative;
-    width: 100%;
+    margin: 0 14px;
+    width: calc(100% - 28px);
     height: 4px;
+    border-radius: 99px;
+    overflow: hidden;
     background: rgba(255, 255, 255, 0.1);
     z-index: 5;
     cursor: pointer;
@@ -449,6 +467,7 @@
   .top-prog-fill {
     position: relative;
     height: 100%;
+    border-radius: 99px;
     background: linear-gradient(90deg, rgb(var(--dw-a)), rgb(var(--dw-b)));
     pointer-events: none;
   }
@@ -594,10 +613,12 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    cursor: pointer;
   }
 
   .title-viewport {
-    flex: 1;
+    flex: 0 1 auto;
+    max-width: 100%;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
