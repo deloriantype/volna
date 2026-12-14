@@ -12,6 +12,7 @@ export interface Artist {
   id: string;
   name: string;
   cover_url?: string;
+  source?: 'yandex' | 'soundcloud' | 'spotify';
 }
 
 export interface Album {
@@ -189,6 +190,7 @@ export interface AppSettings {
   countdown: boolean;
   censor_fx: boolean;
   backing_fx: boolean;
+  wave_mix_yandex?: boolean;
   wave_mix_soundcloud: boolean;
   wave_mix_spotify: boolean;
   hotkeys: HotkeysConfig;
@@ -460,6 +462,7 @@ class PlayerStore {
             soundcloud_client_id: ev.payload.client_id || this.settings.soundcloud_client_id,
           };
         }
+        this.loadPinnedArtists();
         this.showToast(`SoundCloud: вход выполнен (${ev.payload.account.username})`);
       }
     );
@@ -475,6 +478,7 @@ class PlayerStore {
         if (this.settings) {
           this.settings = { ...this.settings, spotify_access_token: ev.payload.token };
         }
+        this.loadPinnedArtists();
         this.showToast(`Spotify: вход выполнен (${ev.payload.account.display_name})`);
       }
     );
@@ -721,7 +725,7 @@ class PlayerStore {
   }
 
   async loadPinnedArtists() {
-    if (!this.settings?.yandex_token) return;
+    if (!this.settings) return;
     try {
       this.pinnedArtists = await invoke<Artist[]>('get_pinned_artists');
     } catch {}

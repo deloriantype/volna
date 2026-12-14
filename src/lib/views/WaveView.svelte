@@ -14,6 +14,7 @@
   ] as const;
 
   let activeMood = $state<string>('default');
+  let mixYm = $state<boolean>(true);
   let mixSc = $state<boolean>(true);
   let mixSp = $state<boolean>(true);
   let waveTracks = $state<Track[]>([]);
@@ -22,29 +23,42 @@
   let loading = $state(false);
   let error = $state('');
   let waveCanvas: HTMLCanvasElement | undefined = $state();
+  let initialized = false;
 
   const bass = $derived(player.isPlaying ? player.telemetry.bass : 0);
   const dw = $derived(player.addons.drainwave);
   const hideVibeAnim = $derived(!!(dw.enabled && dw.vibeAnim === 'hide'));
 
-  const stackCovers = $derived.by(() => {
-    const q = player.queue.length ? player.queue : waveTracks;
-    const cur = player.currentTrack;
-    const idx = cur ? q.findIndex((t) => t.id === cur.id) : -1;
-    const t1 = cur ?? q[0] ?? null;
-    const t2 = q.length ? q[(Math.max(0, idx) + 1) % q.length] : null;
-    const t3 = q.length ? q[(Math.max(0, idx) + 2) % q.length] : null;
-    return { t1, t2, t3 };
-  });
+  const isPlayingWave = $derived(
+    player.isPlaying && waveTracks.some((t) => t.id === player.currentTrack?.id)
+  );
 
-  async function loadWave(autoPlay = false, mood = activeMood, mix = mixSc, mixSpotify = mixSp) {
+  const stackCovers = $derived.by(() => ({
+    t1: waveTracks[0] ?? null,
+    t2: waveTracks[1] ?? null,
+    t3: waveTracks[2] ?? null,
+  }));
+
+  async function loadWave(
+    autoPlay = false,
+    mood = activeMood,
+    ym = mixYm,
+    mix = mixSc,
+    mixSpotify = mixSp
+  ) {
     activeMood = mood;
+    mixYm = ym;
     mixSc = mix;
     mixSp = mixSpotify;
     loading = true;
     error = '';
     try {
-      waveTracks = await invoke<Track[]>('get_wave_tracks', { mood, mixSoundcloud: mix, mixSpotify });
+      waveTracks = await invoke<Track[]>('get_wave_tracks', {
+        mood,
+        mixYandex: ym,
+        mixSoundcloud: mix,
+        mixSpotify,
+      });
       if (autoPlay && waveTracks.length > 0) {
         await player.playTrack(waveTracks[0], waveTracks, 0);
       }
@@ -53,6 +67,25 @@
     } finally {
       loading = false;
     }
+  }
+
+  function toggleMixSource(src: 'ym' | 'sc' | 'sp') {
+    const nextYm = src === 'ym' ? !mixYm : mixYm;
+    const nextSc = src === 'sc' ? !mixSc : mixSc;
+    const nextSp = src === 'sp' ? !mixSp : mixSp;
+    if (!nextYm && !nextSc && !nextSp) {
+      player.showToast('Оставьте хотя бы один источник');
+      return;
+    }
+    if (player.settings) {
+      player.saveSettings({
+        ...player.settings,
+        wave_mix_yandex: nextYm,
+        wave_mix_soundcloud: nextSc,
+        wave_mix_spotify: nextSp,
+      });
+    }
+    loadWave(false, activeMood, nextYm, nextSc, nextSp);
   }
 
   async function loadHomeData() {
@@ -68,14 +101,17 @@
   }
 
   $effect(() => {
-    if (player.settings) {
-      mixSc = player.settings.wave_mix_soundcloud ?? true;
-      mixSp = player.settings.wave_mix_spotify ?? true;
-    }
+    const s = player.settings;
+    if (!s || initialized) return;
+    initialized = true;
+    const ym = s.wave_mix_yandex ?? true;
+    const sc = s.wave_mix_soundcloud ?? true;
+    const sp = s.wave_mix_spotify ?? true;
+    mixYm = ym;
+    mixSc = sc;
+    mixSp = sp;
     loadHomeData();
-    if (player.settings?.yandex_token && waveTracks.length === 0 && !loading) {
-      loadWave(false);
-    }
+    loadWave(false, activeMood, ym, sc, sp);
   });
 
   onMount(() => {
@@ -147,10 +183,8 @@
     return () => cancelAnimationFrame(raf);
   });
 
-  function launchNextFromStack() {
-    if (player.queue.length > 1) {
-      player.next();
-    } else if (waveTracks.length > 0) {
+  function launchWaveFromStack() {
+    if (waveTracks.length > 0) {
       player.playTrack(waveTracks[0], waveTracks, 0);
     } else {
       loadWave(true);
@@ -190,40 +224,43 @@
           </button>
         {/each}
         <button
+          class="seg-btn ym-mix"
+          class:active={mixYm}
+          onclick={() => toggleMixSource('ym')}
+        >
+          ЯМ
+        </button>
+        <button
           class="seg-btn sc-mix"
           class:active={mixSc}
-          onclick={() => {
-            const next = !mixSc;
-            if (player.settings) {
-              player.saveSettings({ ...player.settings, wave_mix_soundcloud: next });
-            }
-            loadWave(false, activeMood, next, mixSp);
-          }}
+          onclick={() => toggleMixSource('sc')}
         >
-          + SC микс
+          SC
         </button>
         <button
           class="seg-btn sp-mix"
           class:active={mixSp}
-          onclick={() => {
-            const next = !mixSp;
-            if (player.settings) {
-              player.saveSettings({ ...player.settings, wave_mix_spotify: next });
-            }
-            loadWave(false, activeMood, mixSc, next);
-          }}
+          onclick={() => toggleMixSource('sp')}
         >
-          + Spotify микс
+          Spotify
         </button>
       </div>
 
       <div class="hero-actions">
         <button
           class="cta"
-          onclick={() => (player.isPlaying ? player.togglePlay() : loadWave(true))}
+          onclick={() => {
+            if (isPlayingWave) {
+              player.togglePlay();
+            } else if (waveTracks.length > 0) {
+              player.playTrack(waveTracks[0], waveTracks, 0);
+            } else {
+              loadWave(true);
+            }
+          }}
           disabled={loading}
         >
-          {#if player.isPlaying}
+          {#if isPlayingWave}
             <Pause size={16} fill="currentColor" />
             <span>Пауза</span>
           {:else}
@@ -236,8 +273,8 @@
           <RefreshCw size={16} />
         </button>
 
-        {#if stackCovers.t2}
-          <span class="hero-hint">Далее: {stackCovers.t2.title} — {stackCovers.t2.artists.map((a) => a.name).join(', ')}</span>
+        {#if stackCovers.t1}
+          <span class="hero-hint">В волне: {stackCovers.t1.title} — {stackCovers.t1.artists.map((a) => a.name).join(', ')}</span>
         {/if}
       </div>
     </div>
@@ -247,8 +284,8 @@
         class="hero-stack"
         data-cover-tilt
         style="transform: scale({1 + bass * 0.045});"
-        onclick={launchNextFromStack}
-        title="Кликни, чтобы переключить на следующий трек волны"
+        onclick={launchWaveFromStack}
+        title="Нажми, чтобы включить волну"
       >
         {#if stackCovers.t3?.cover_url}
           <div class="stack-card sc3"><img src={stackCovers.t3.cover_url} alt="" /></div>
@@ -267,17 +304,7 @@
     {/if}
   </section>
 
-  {#if !player.settings?.yandex_token}
-    <div class="notice liquid-glass">
-      <div>
-        <b>Войди в Яндекс Музыку</b>
-        <div style="font-size:12px; opacity:.65; margin-top:2px">Откроется официальное окно Яндекс ID — токен подхватится сам</div>
-      </div>
-      <button class="open-set-btn" onclick={() => player.loginYandex()}>
-        <LogIn size={14} /> Войти через Яндекс ID
-      </button>
-    </div>
-  {:else if error}
+  {#if error}
     <div class="notice liquid-glass">
       <p>{error}</p>
     </div>
@@ -555,8 +582,18 @@
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
   }
 
+  .seg-btn.ym-mix.active {
+    background: #ffcc00;
+    color: #111;
+  }
+
   .seg-btn.sc-mix.active {
     background: #ff5500;
+    color: #fff;
+  }
+
+  .seg-btn.sp-mix.active {
+    background: #1db954;
     color: #fff;
   }
 
@@ -700,21 +737,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-  }
-
-  .open-set-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 9px 16px;
-    border-radius: 10px;
-    border: none;
-    background: #ffcc00;
-    color: #111;
-    font-weight: 700;
-    font-size: 12px;
-    font-family: inherit;
-    cursor: pointer;
   }
 
   .section {

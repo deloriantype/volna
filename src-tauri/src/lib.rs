@@ -13,10 +13,10 @@ use audio::AudioEngine;
 use db::Database;
 use fckcensor::FckCensorEngine;
 use models::{
-    AlbumDetail, AppSettings, Artist, ArtistDetail, CustomPlaylist, DominantColors, DpiAutoResult,
+    AlbumDetail, AppSettings, ArtistDetail, CustomPlaylist, DominantColors, DpiAutoResult,
     DpiStatus, DpiTestReport, DpiToggleResult, FckCensorOverride, HotkeysConfig, LandingData,
-    ListeningStats, LyricsData, Playlist, SearchResults, SoundCloudAccountInfo, SpotifyAccountInfo,
-    Track, TrackSource, YandexAccountInfo,
+    ListeningStats, LyricsData, PinnedArtist, Playlist, SearchResults, SoundCloudAccountInfo,
+    SpotifyAccountInfo, Track, TrackSource, YandexAccountInfo,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -127,33 +127,85 @@ async fn verify_yandex_token(
 async fn get_wave_tracks(
     state: State<'_, AppState>,
     mood: Option<String>,
+    mix_yandex: Option<bool>,
     mix_soundcloud: Option<bool>,
     mix_spotify: Option<bool>,
 ) -> Result<Vec<Track>, String> {
-    let mut settings = state.settings.lock().unwrap().clone();
-    if settings.yandex_token.is_empty() {
-        return Err("Токен Яндекс Музыки не задан".into());
-    }
-    let mut tracks = yandex::get_wave_tracks(&state.ym_client, &settings.yandex_token, mood.as_deref())
-        .await
-        .map_err(|e| e.to_string())?;
-    enrich_tracks(&state, &settings, &mut tracks).await;
+    use std::collections::{HashSet, VecDeque};
 
+    let mut settings = state.settings.lock().unwrap().clone();
+    let should_mix_ym = mix_yandex.unwrap_or(settings.wave_mix_yandex);
+    let should_mix_sc = mix_soundcloud.unwrap_or(settings.wave_mix_soundcloud);
+    let should_mix_sp = mix_spotify.unwrap_or(settings.wave_mix_spotify);
+
+    if !should_mix_ym && !should_mix_sc && !should_mix_sp {
+        return Err("Включите хотя бы один источник для волны".into());
+    }
+
+    // 1. Яндекс Музыка (не валит всю волну, если токен пустой или ЯМ временно недоступна при наличии других источников)
+    let mut ym_pool: Vec<Track> = Vec::new();
+    if should_mix_ym && !settings.yandex_token.is_empty() {
+        if let Ok(mut ym_tracks) =
+            yandex::get_wave_tracks(&state.ym_client, &settings.yandex_token, mood.as_deref()).await
+        {
+            enrich_tracks(&state, &settings, &mut ym_tracks).await;
+            ym_pool = ym_tracks;
+        }
+    }
+
+    // 2. Seed-запросы для SoundCloud и Spotify (из ЯМ-волны + недавней истории + настроения)
+    fn push_query(queries: &mut Vec<String>, q: String) {
+        let trimmed = q.trim().to_string();
+        if !trimmed.is_empty() && !queries.iter().any(|x| x.eq_ignore_ascii_case(&trimmed)) {
+            queries.push(trimmed);
+        }
+    }
     let mut queries: Vec<String> = Vec::new();
-    for t in &tracks {
+
+    for t in &ym_pool {
         if let Some(a) = t.artists.first() {
-            if !a.name.is_empty() && !queries.contains(&a.name) {
-                queries.push(a.name.clone());
-                if queries.len() >= 2 {
-                    break;
-                }
+            push_query(&mut queries, a.name.clone());
+            if queries.len() >= 2 {
+                break;
             }
         }
     }
 
-    let should_mix_sc = mix_soundcloud.unwrap_or(settings.wave_mix_soundcloud);
+    for t in state.db.get_recent_tracks(10) {
+        if let Some(a) = t.artists.first() {
+            push_query(&mut queries, a.name.clone());
+            if queries.len() >= 4 {
+                break;
+            }
+        }
+    }
+
+    let mood_seed = match mood.as_deref() {
+        Some("energetic") => "electronic phonk",
+        Some("calm") => "ambient lo-fi",
+        Some("happy") => "indie pop",
+        Some("sad") => "sad indie",
+        _ => "hits",
+    };
+    if queries.is_empty() {
+        push_query(&mut queries, mood_seed.to_string());
+    }
+
+    let mut seen_ids: HashSet<String> = ym_pool.iter().map(|t| t.id.clone()).collect();
+    let mut seen_norm: HashSet<String> = ym_pool
+        .iter()
+        .map(|t| {
+            format!(
+                "{}|{}",
+                t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
+                t.title.to_lowercase()
+            )
+        })
+        .collect();
+
+    // 3. SoundCloud пул (лайки + поиск по seed-артистам)
     let mut sc_pool: Vec<Track> = Vec::new();
-    if should_mix_sc && !tracks.is_empty() {
+    if should_mix_sc {
         let sc_c = state.sc_client.lock().unwrap().clone();
         if settings.soundcloud_client_id.is_empty() {
             if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
@@ -164,7 +216,49 @@ async fn get_wave_tracks(
             }
         }
         if !settings.soundcloud_client_id.is_empty() {
-            for q in &queries {
+            if !settings.soundcloud_oauth_token.trim().is_empty() {
+                let cached_sc_uid = *state.sc_user_id.lock().unwrap();
+                let sc_uid = match cached_sc_uid {
+                    Some(id) => Some(id),
+                    None => soundcloud::verify_token(
+                        &sc_c,
+                        &settings.soundcloud_client_id,
+                        &settings.soundcloud_oauth_token,
+                    )
+                    .await
+                    .ok()
+                    .map(|info| {
+                        *state.sc_user_id.lock().unwrap() = Some(info.id);
+                        info.id
+                    }),
+                };
+                if let Some(uid) = sc_uid {
+                    if let Ok(liked) = soundcloud::get_liked_tracks(
+                        &sc_c,
+                        &settings.soundcloud_client_id,
+                        &settings.soundcloud_oauth_token,
+                        uid,
+                    )
+                    .await
+                    {
+                        for t in liked.into_iter().filter(|t| t.available).take(6) {
+                            if seen_ids.insert(t.id.clone()) {
+                                let k = format!(
+                                    "{}|{}",
+                                    t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
+                                    t.title.to_lowercase()
+                                );
+                                seen_norm.insert(k);
+                                sc_pool.push(t);
+                            }
+                        }
+                    }
+                }
+            }
+            for q in queries.iter().take(3) {
+                if sc_pool.len() >= 12 {
+                    break;
+                }
                 if let Ok(found) = soundcloud::search_tracks(
                     &sc_c,
                     &settings.soundcloud_client_id,
@@ -173,22 +267,48 @@ async fn get_wave_tracks(
                 )
                 .await
                 {
-                    sc_pool.extend(found.into_iter().filter(|t| t.available).take(3));
+                    for t in found.into_iter().filter(|t| t.available).take(4) {
+                        if seen_ids.insert(t.id.clone()) {
+                            let k = format!(
+                                "{}|{}",
+                                t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
+                                t.title.to_lowercase()
+                            );
+                            seen_norm.insert(k);
+                            sc_pool.push(t);
+                            if sc_pool.len() >= 12 {
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    let should_mix_sp = mix_spotify.unwrap_or(settings.wave_mix_spotify);
+    // 4. Spotify пул (лайки + поиск по seed-артистам)
     let mut sp_pool: Vec<Track> = Vec::new();
-    if should_mix_sp && !tracks.is_empty() {
+    if should_mix_sp {
         let sp_c = state.sp_client.lock().unwrap().clone();
         let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
-        let mut seen_norm: std::collections::HashSet<String> = tracks
-            .iter()
-            .map(|t| format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase()))
-            .collect();
-        for q in &queries {
+        if !sp_tok.is_empty() {
+            if let Ok(liked) = spotify::get_liked_tracks(&sp_c, &sp_tok).await {
+                for t in liked.into_iter().filter(|t| t.available).take(6) {
+                    let k = format!(
+                        "{}|{}",
+                        t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
+                        t.title.to_lowercase()
+                    );
+                    if seen_ids.insert(t.id.clone()) && seen_norm.insert(k) {
+                        sp_pool.push(t);
+                    }
+                }
+            }
+        }
+        for q in queries.iter().take(3) {
+            if sp_pool.len() >= 12 {
+                break;
+            }
             let found = if !sp_tok.is_empty() {
                 match spotify::search_tracks(&sp_c, &sp_tok, q, 6).await {
                     Ok(v) if !v.is_empty() => v,
@@ -197,42 +317,56 @@ async fn get_wave_tracks(
             } else {
                 spotify::search_tracks_fallback(&sp_c, q, 6).await.unwrap_or_default()
             };
-            for t in found {
-                let k = format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase());
-                if seen_norm.insert(k) {
+            for t in found.into_iter().filter(|t| t.available).take(4) {
+                let k = format!(
+                    "{}|{}",
+                    t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
+                    t.title.to_lowercase()
+                );
+                if seen_ids.insert(t.id.clone()) && seen_norm.insert(k) {
                     sp_pool.push(t);
-                    if sp_pool.len() >= 6 {
+                    if sp_pool.len() >= 12 {
                         break;
                     }
                 }
             }
-            if sp_pool.len() >= 6 {
-                break;
-            }
         }
     }
 
-    if !sc_pool.is_empty() || !sp_pool.is_empty() {
-        let mut mixed = Vec::with_capacity(tracks.len() + sc_pool.len() + sp_pool.len());
-        let mut sc_iter = sc_pool.into_iter();
-        let mut sp_iter = sp_pool.into_iter();
-        for (i, t) in tracks.into_iter().enumerate() {
-            mixed.push(t);
-            if (i + 1) % 3 == 0 {
-                if let Some(sc_t) = sc_iter.next() {
-                    mixed.push(sc_t);
-                }
-            }
-            if (i + 1) % 4 == 1 {
-                if let Some(sp_t) = sp_iter.next() {
-                    mixed.push(sp_t);
-                }
-            }
-        }
-        tracks = mixed;
+    // 5. Равное перемешивание (1:1:1 / 1:1 / 100%) через round-robin по активным пулам
+    let mut queues: Vec<VecDeque<Track>> = Vec::new();
+    if !ym_pool.is_empty() {
+        queues.push(VecDeque::from(ym_pool));
+    }
+    if !sc_pool.is_empty() {
+        queues.push(VecDeque::from(sc_pool));
+    }
+    if !sp_pool.is_empty() {
+        queues.push(VecDeque::from(sp_pool));
     }
 
-    Ok(tracks)
+    let mut mixed: Vec<Track> = Vec::with_capacity(30);
+    while mixed.len() < 30 && !queues.is_empty() {
+        let mut next_queues = Vec::with_capacity(queues.len());
+        for mut q in queues {
+            if let Some(t) = q.pop_front() {
+                mixed.push(t);
+                if mixed.len() >= 30 {
+                    break;
+                }
+            }
+            if !q.is_empty() {
+                next_queues.push(q);
+            }
+        }
+        queues = next_queues;
+    }
+
+    if mixed.is_empty() {
+        return Err("Не удалось подобрать треки — проверьте подключение к выбранным сервисам".into());
+    }
+
+    Ok(mixed)
 }
 
 #[tauri::command]
@@ -440,15 +574,135 @@ async fn get_playlists(state: State<'_, AppState>) -> Result<Vec<Playlist>, Stri
 }
 
 #[tauri::command]
-async fn get_pinned_artists(state: State<'_, AppState>) -> Result<Vec<Artist>, String> {
+async fn get_pinned_artists(state: State<'_, AppState>) -> Result<Vec<PinnedArtist>, String> {
+    use std::collections::{HashSet, VecDeque};
+
     let settings = state.settings.lock().unwrap().clone();
-    if settings.yandex_token.is_empty() {
-        return Ok(vec![]);
+    let sc_c = state.sc_client.lock().unwrap().clone();
+    let sp_c = state.sp_client.lock().unwrap().clone();
+
+    let ym_fut = async {
+        if settings.yandex_token.is_empty() {
+            return Vec::new();
+        }
+        let Ok(uid) = ensure_uid(&state, &settings.yandex_token).await else {
+            return Vec::new();
+        };
+        yandex::get_liked_artists(&state.ym_client, &settings.yandex_token, uid)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| PinnedArtist {
+                id: a.id,
+                name: a.name,
+                cover_url: a.cover_url,
+                source: TrackSource::Yandex,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let sc_fut = async {
+        if settings.soundcloud_oauth_token.trim().is_empty() {
+            return Vec::new();
+        }
+        let cid = if settings.soundcloud_client_id.trim().is_empty() {
+            soundcloud::discover_client_id(&sc_c).await.unwrap_or_default()
+        } else {
+            settings.soundcloud_client_id.clone()
+        };
+        if cid.is_empty() {
+            return Vec::new();
+        }
+        let cached_sc_uid = *state.sc_user_id.lock().unwrap();
+        let sc_uid = match cached_sc_uid {
+            Some(id) => Some(id),
+            None => soundcloud::verify_token(&sc_c, &cid, &settings.soundcloud_oauth_token)
+                .await
+                .ok()
+                .map(|info| {
+                    *state.sc_user_id.lock().unwrap() = Some(info.id);
+                    info.id
+                }),
+        };
+        let Some(uid) = sc_uid else {
+            return Vec::new();
+        };
+        let tracks = soundcloud::get_liked_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, uid)
+            .await
+            .unwrap_or_default();
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for t in tracks {
+            for a in t.artists {
+                if !a.id.is_empty() && seen.insert(a.id.clone()) {
+                    out.push(PinnedArtist {
+                        id: a.id,
+                        name: a.name,
+                        cover_url: a.cover_url.or_else(|| t.cover_url.clone()),
+                        source: TrackSource::Soundcloud,
+                    });
+                }
+            }
+        }
+        out
+    };
+
+    let sp_fut = async {
+        let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
+        if sp_tok.is_empty() {
+            return Vec::new();
+        }
+        let tracks = spotify::get_liked_tracks(&sp_c, &sp_tok)
+            .await
+            .unwrap_or_default();
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for t in tracks {
+            for a in t.artists {
+                if !a.id.is_empty() && seen.insert(a.id.clone()) {
+                    out.push(PinnedArtist {
+                        id: a.id,
+                        name: a.name,
+                        cover_url: a.cover_url.or_else(|| t.cover_url.clone()),
+                        source: TrackSource::Spotify,
+                    });
+                }
+            }
+        }
+        out
+    };
+
+    let (ym_list, sc_list, sp_list) = tokio::join!(ym_fut, sc_fut, sp_fut);
+
+    let mut queues: Vec<VecDeque<PinnedArtist>> = Vec::new();
+    if !ym_list.is_empty() {
+        queues.push(VecDeque::from(ym_list));
     }
-    let uid = ensure_uid(&state, &settings.yandex_token).await?;
-    yandex::get_liked_artists(&state.ym_client, &settings.yandex_token, uid)
-        .await
-        .map_err(|e| e.to_string())
+    if !sc_list.is_empty() {
+        queues.push(VecDeque::from(sc_list));
+    }
+    if !sp_list.is_empty() {
+        queues.push(VecDeque::from(sp_list));
+    }
+
+    let mut out = Vec::with_capacity(24);
+    while out.len() < 24 && !queues.is_empty() {
+        let mut next_q = Vec::with_capacity(queues.len());
+        for mut q in queues {
+            if let Some(a) = q.pop_front() {
+                out.push(a);
+                if out.len() >= 24 {
+                    break;
+                }
+            }
+            if !q.is_empty() {
+                next_q.push(q);
+            }
+        }
+        queues = next_q;
+    }
+
+    Ok(out)
 }
 
 #[tauri::command]

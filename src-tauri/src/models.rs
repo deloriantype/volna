@@ -16,6 +16,14 @@ pub struct Artist {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PinnedArtist {
+    pub id: String,
+    pub name: String,
+    pub cover_url: Option<String>,
+    pub source: TrackSource,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Album {
     pub id: String,
     pub title: String,
@@ -236,6 +244,7 @@ pub struct AppSettings {
     pub countdown: bool,
     pub censor_fx: bool,
     pub backing_fx: bool,
+    pub wave_mix_yandex: bool,
     pub wave_mix_soundcloud: bool,
     pub wave_mix_spotify: bool,
     pub hotkeys: HotkeysConfig,
@@ -312,6 +321,7 @@ impl Default for AppSettings {
             countdown: true,
             censor_fx: true,
             backing_fx: true,
+            wave_mix_yandex: true,
             wave_mix_soundcloud: true,
             wave_mix_spotify: true,
             hotkeys: HotkeysConfig::default(),

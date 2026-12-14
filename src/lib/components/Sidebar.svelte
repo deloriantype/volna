@@ -97,7 +97,8 @@
         <button
           class="pl-row"
           class:active={player.activeTab === 'artist' && player.selectedArtist?.id === artist.id}
-          onclick={() => player.openArtist('yandex', artist.id)}
+          onclick={() => player.openArtist(artist.source ?? 'yandex', artist.id)}
+          title="{artist.name} · {artist.source === 'spotify' ? 'Spotify' : artist.source === 'soundcloud' ? 'SoundCloud' : 'Яндекс Музыка'}"
         >
           <span class="art-mini">
             {#if artist.cover_url}
@@ -107,11 +108,18 @@
             {/if}
           </span>
           <span class="pl-name">{artist.name}</span>
+          {#if artist.source === 'spotify'}
+            <span class="art-src sp" aria-hidden="true"></span>
+          {:else if artist.source === 'soundcloud'}
+            <span class="art-src sc" aria-hidden="true"></span>
+          {/if}
         </button>
       {/each}
     {:else}
       <div class="empty-artists">
-        {player.settings?.yandex_token ? 'Лайкни артистов в ЯМ, чтобы они закрепились здесь' : 'Войди в ЯМ для отображения артистов'}
+        {player.settings?.yandex_token || player.scAccount || player.spAccount
+          ? 'Лайкай треки или артистов — они появятся здесь'
+          : 'Войди в ЯМ, SoundCloud или Spotify, чтобы видеть артистов'}
       </div>
     {/if}
   </div>
@@ -369,6 +377,16 @@
     background: rgba(255, 255, 255, 0.09);
     border: 1px solid rgba(255, 255, 255, 0.14);
   }
+
+  .art-src {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+  .art-src.sc { background: #fb923c; }
+  .art-src.sp { background: #1db954; }
 
   .art-mini img {
     width: 100%;
