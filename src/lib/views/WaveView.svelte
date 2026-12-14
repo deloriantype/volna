@@ -13,25 +13,24 @@
     { id: 'sad', label: 'Грустная' },
   ] as const;
 
-  let activeMood = $state<string>('default');
   let mixYm = $state<boolean>(true);
   let mixSc = $state<boolean>(true);
   let mixSp = $state<boolean>(true);
-  let waveTracks = $state<Track[]>([]);
   let recentTracks = $state<Track[]>([]);
   let landing = $state<LandingData | null>(null);
-  let loading = $state(false);
-  let error = $state('');
   let waveCanvas: HTMLCanvasElement | undefined = $state();
   let initialized = false;
+
+  const activeMood = $derived(player.waveMood);
+  const waveTracks = $derived(player.waveTracks);
+  const loading = $derived(player.waveLoading);
+  const error = $derived(player.waveError);
 
   const bass = $derived(player.isPlaying ? player.telemetry.bass : 0);
   const dw = $derived(player.addons.drainwave);
   const hideVibeAnim = $derived(!!(dw.enabled && dw.vibeAnim === 'hide'));
 
-  const isPlayingWave = $derived(
-    player.isPlaying && waveTracks.some((t) => t.id === player.currentTrack?.id)
-  );
+  const isPlayingWave = $derived(player.isPlaying && player.isWaveMode);
 
   const stackCovers = $derived.by(() => ({
     t1: waveTracks[0] ?? null,
@@ -46,33 +45,16 @@
     mix = mixSc,
     mixSpotify = mixSp
   ) {
-    activeMood = mood;
     mixYm = ym;
     mixSc = mix;
     mixSp = mixSpotify;
-    loading = true;
-    error = '';
-    try {
-      waveTracks = await invoke<Track[]>('get_wave_tracks', {
-        mood,
-        mixYandex: ym,
-        mixSoundcloud: mix,
-        mixSpotify,
-      });
-      if (autoPlay && waveTracks.length > 0) {
-        player.waveMood = mood;
-        await player.playTrack(waveTracks[0], waveTracks, 0, true);
-      } else if (player.currentTrack && waveTracks.length > 0) {
-        // Immediately replace upcoming queue with the newly filtered Wave tracks
-        const cur = player.currentTrack;
-        player.queue = [cur, ...waveTracks.filter((t) => t.id !== cur.id)];
-        player.queueIndex = 0;
-      }
-    } catch (e) {
-      error = String(e);
-    } finally {
-      loading = false;
-    }
+    await player.loadWave({
+      autoPlay,
+      mood,
+      mixYm: ym,
+      mixSc: mix,
+      mixSp: mixSpotify,
+    });
   }
 
   function toggleMixSource(src: 'ym' | 'sc' | 'sp') {
@@ -83,6 +65,9 @@
       player.showToast('Оставьте хотя бы один источник');
       return;
     }
+    mixYm = nextYm;
+    mixSc = nextSc;
+    mixSp = nextSp;
     if (player.settings) {
       player.saveSettings({
         ...player.settings,
@@ -117,7 +102,9 @@
     mixSc = sc;
     mixSp = sp;
     loadHomeData();
-    loadWave(false, activeMood, ym, sc, sp);
+    if (player.waveTracks.length === 0) {
+      loadWave(false, player.waveMood, ym, sc, sp);
+    }
   });
 
   onMount(() => {
@@ -430,7 +417,7 @@
       </div>
       <div class="list">
         {#each waveTracks as track, i}
-          <TrackRow {track} index={i} list={waveTracks} />
+          <TrackRow {track} index={i} list={waveTracks} fromWave={true} />
         {/each}
       </div>
     </section>

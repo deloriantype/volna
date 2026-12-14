@@ -344,7 +344,11 @@ class PlayerStore {
   private sloplessActive = 0;
   isWaveMode = $state(false);
   waveMood = $state('default');
-  private waveExtending = false;
+  waveTracks = $state<Track[]>([]);
+  waveLoading = $state(false);
+  waveError = $state('');
+  private waveExtendPromise: Promise<boolean> | null = null;
+  private waveLoadSeq = 0;
   private consecutiveErrors = 0;
   private prevVolume = 0.8;
   likedIds = $state<Set<string>>(new Set());
@@ -456,7 +460,7 @@ class PlayerStore {
 
     await listen('track-ended', () => {
       if (this.repeat === 'one' && this.currentTrack) {
-        this.playTrack(this.currentTrack, this.queue, this.queueIndex);
+        this.playTrack(this.currentTrack, this.queue, this.queueIndex, this.isWaveMode);
       } else {
         this.next();
       }
@@ -1049,36 +1053,90 @@ class PlayerStore {
     }, 2800);
   }
 
-  async extendWaveQueue(): Promise<boolean> {
-    if (this.waveExtending) return false;
-    this.waveExtending = true;
+  async loadWave(opts?: {
+    autoPlay?: boolean;
+    mood?: string;
+    mixYm?: boolean;
+    mixSc?: boolean;
+    mixSp?: boolean;
+  }) {
+    const seq = ++this.waveLoadSeq;
+    const mood = opts?.mood ?? this.waveMood;
+    const mixYm = opts?.mixYm ?? this.settings?.wave_mix_yandex ?? true;
+    const mixSc = opts?.mixSc ?? this.settings?.wave_mix_soundcloud ?? true;
+    const mixSp = opts?.mixSp ?? this.settings?.wave_mix_spotify ?? true;
+    this.waveMood = mood;
+    this.waveLoading = true;
+    this.waveError = '';
     try {
-      const more = await invoke<Track[]>('get_wave_tracks', {
-        mood: this.waveMood,
-        mixYandex: this.settings?.wave_mix_yandex ?? true,
-        mixSoundcloud: this.settings?.wave_mix_soundcloud ?? true,
-        mixSpotify: this.settings?.wave_mix_spotify ?? true,
+      const tracks = await invoke<Track[]>('get_wave_tracks', {
+        mood,
+        mixYandex: mixYm,
+        mixSoundcloud: mixSc,
+        mixSpotify: mixSp,
       });
-      const existing = new Set(this.queue.map((t) => t.id));
-      const fresh = more.filter((t) => !existing.has(t.id));
-      if (fresh.length > 0) {
-        this.queue = [...this.queue, ...fresh];
-        return true;
+      if (seq !== this.waveLoadSeq) return;
+      this.waveTracks = tracks;
+      if (opts?.autoPlay && tracks.length > 0) {
+        await this.playTrack(tracks[0], [...tracks], 0, true);
+      } else if (this.isWaveMode && this.currentTrack && tracks.length > 0) {
+        const cur = this.currentTrack;
+        this.queue = [cur, ...tracks.filter((t) => t.id !== cur.id)];
+        this.queueIndex = 0;
       }
-      return false;
-    } catch {
-      return false;
+    } catch (e) {
+      if (seq === this.waveLoadSeq) {
+        this.waveError = String(e);
+      }
     } finally {
-      this.waveExtending = false;
+      if (seq === this.waveLoadSeq) {
+        this.waveLoading = false;
+      }
     }
   }
 
-  async playTrack(track: Track, list?: Track[], idx?: number, fromWave = false) {
+  async extendWaveQueue(): Promise<boolean> {
+    if (this.waveExtendPromise) return this.waveExtendPromise;
+    this.waveExtendPromise = (async () => {
+      try {
+        const more = await invoke<Track[]>('get_wave_tracks', {
+          mood: this.waveMood,
+          mixYandex: this.settings?.wave_mix_yandex ?? true,
+          mixSoundcloud: this.settings?.wave_mix_soundcloud ?? true,
+          mixSpotify: this.settings?.wave_mix_spotify ?? true,
+        });
+        const existing = new Set(this.queue.map((t) => t.id));
+        let fresh = more.filter((t) => !existing.has(t.id));
+        if (fresh.length === 0) {
+          const curId = this.currentTrack?.id;
+          fresh = more.filter((t) => t.id !== curId);
+        }
+        if (fresh.length > 0) {
+          this.queue = [...this.queue, ...fresh];
+          this.waveTracks = [...this.waveTracks, ...fresh].slice(-60);
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      } finally {
+        this.waveExtendPromise = null;
+      }
+    })();
+    return this.waveExtendPromise;
+  }
+
+  async playTrack(track: Track, list?: Track[], idx?: number, fromWave?: boolean) {
     const seq = ++this.playSeq;
     if (list) {
+      const sameQueue = list === this.queue;
       this.queue = list;
       this.queueIndex = idx ?? list.findIndex((t) => t.id === track.id);
-      this.isWaveMode = fromWave;
+      if (fromWave !== undefined) {
+        this.isWaveMode = fromWave;
+      } else if (!sameQueue) {
+        this.isWaveMode = false;
+      }
     }
     this.isLoadingTrack = true;
     this.currentTrack = track;
@@ -1095,7 +1153,7 @@ class PlayerStore {
       this.consecutiveErrors = 0;
       this.currentTrack = updated;
       this.isPlaying = true;
-      if (this.isWaveMode && this.queue.length - this.queueIndex <= 3) {
+      if (this.isWaveMode && this.queue.length - this.queueIndex <= 5) {
         this.extendWaveQueue();
       }
       const artistName = updated.artists.map((a) => a.name).join(', ');
@@ -1226,7 +1284,7 @@ class PlayerStore {
       return;
     }
     const prevIdx = this.queueIndex > 0 ? this.queueIndex - 1 : this.queue.length - 1;
-    this.playTrack(this.queue[prevIdx], this.queue, prevIdx);
+    this.playTrack(this.queue[prevIdx], this.queue, prevIdx, this.isWaveMode);
   }
 
   async copyCurrentTrackName() {

@@ -38,6 +38,7 @@ pub struct AppState {
     pub play_seq: Arc<AtomicU64>,
     pub audio_cache: Mutex<Vec<(String, Vec<u8>, Option<String>, Option<u32>)>>,
     pub last_ym_wave_id: Mutex<Option<String>>,
+    pub last_ym_wave_mood: Mutex<Option<String>>,
     pub wave_seen_ids: Mutex<std::collections::VecDeque<String>>,
 }
 
@@ -149,7 +150,7 @@ async fn get_wave_tracks(
         return Err("Включите хотя бы один источник для волны".into());
     }
 
-    fn shuffle_with_time(list: &mut [Track], salt: u64) {
+    fn shuffle_slice<T>(list: &mut [T], salt: u64) {
         if list.len() <= 1 {
             return;
         }
@@ -161,68 +162,45 @@ async fn get_wave_tracks(
         }
     }
 
-    // 1. Яндекс Музыка (если включена и есть токен; передаём queue для свежего потока)
-    let mut ym_pool: Vec<Track> = Vec::new();
-    let recent_wave_seen: HashSet<String> = {
-        state.wave_seen_ids.lock().unwrap().iter().cloned().collect()
-    };
-    if should_mix_ym && !settings.yandex_token.is_empty() {
-        let last_ym_id = state.last_ym_wave_id.lock().unwrap().clone();
-        if let Ok(mut ym_tracks) = yandex::get_wave_tracks(
-            &state.ym_client,
-            &settings.yandex_token,
-            mood.as_deref(),
-            last_ym_id.as_deref(),
-        )
-        .await
-        {
-            enrich_tracks(&state, &settings, &mut ym_tracks).await;
-            if let Some(last) = ym_tracks.last() {
-                *state.last_ym_wave_id.lock().unwrap() = Some(last.id.clone());
-            }
-            let filtered: Vec<Track> = ym_tracks
-                .iter()
-                .filter(|t| !recent_wave_seen.contains(&t.id))
-                .cloned()
-                .collect();
-            ym_pool = if filtered.len() >= 4 { filtered } else { ym_tracks };
+    let mood_key = mood.clone().unwrap_or_else(|| "default".to_string());
+    {
+        let mut last_mood = state.last_ym_wave_mood.lock().unwrap();
+        if last_mood.as_deref() != Some(mood_key.as_str()) {
+            *last_mood = Some(mood_key.clone());
+            *state.last_ym_wave_id.lock().unwrap() = None;
         }
     }
 
-    // 2. Профиль вкуса (лайки + недавние треки используются ТОЛЬКО как seed и фильтр уже слышанного)
+    let recent_wave_seen: HashSet<String> = {
+        state.wave_seen_ids.lock().unwrap().iter().cloned().collect()
+    };
+
+    // Build taste seeds upfront & shuffle BEFORE .take(...) so every refresh explores fresh artists
     fn push_query(queries: &mut Vec<String>, q: String) {
         let trimmed = q.trim().to_string();
         if !trimmed.is_empty() && !queries.iter().any(|x| x.eq_ignore_ascii_case(&trimmed)) {
             queries.push(trimmed);
         }
     }
-    let mut queries: Vec<String> = Vec::new();
-    let mut exclude_ids: HashSet<String> = ym_pool.iter().map(|t| t.id.clone()).collect();
-    let mut seed_sc_track_ids: Vec<String> = Vec::new();
-    let mut seed_sp_artist_ids: Vec<String> = Vec::new();
 
-    for t in &ym_pool {
-        if let Some(a) = t.artists.first() {
-            push_query(&mut queries, a.name.clone());
-            if queries.len() >= 3 {
-                break;
-            }
-        }
-    }
+    let mut base_queries: Vec<String> = Vec::new();
+    let mut base_exclude_ids: HashSet<String> = HashSet::new();
+    let mut base_sc_seeds: Vec<String> = Vec::new();
+    let mut base_sp_artist_seeds: Vec<String> = Vec::new();
 
-    for t in state.db.get_recent_tracks(25) {
-        exclude_ids.insert(t.id.clone());
+    for t in state.db.get_recent_tracks(30) {
+        base_exclude_ids.insert(t.id.clone());
         if t.source == TrackSource::Soundcloud {
-            seed_sc_track_ids.push(t.id.clone());
+            base_sc_seeds.push(t.id.clone());
         } else if t.source == TrackSource::Spotify {
             if let Some(a) = t.artists.first() {
                 if !a.id.is_empty() && !a.id.chars().all(|c| c.is_ascii_digit()) {
-                    seed_sp_artist_ids.push(a.id.clone());
+                    base_sp_artist_seeds.push(a.id.clone());
                 }
             }
         }
         if let Some(a) = t.artists.first() {
-            push_query(&mut queries, a.name.clone());
+            push_query(&mut base_queries, a.name.clone());
         }
     }
 
@@ -233,170 +211,191 @@ async fn get_wave_tracks(
         Some("sad") => "sad indie acoustic",
         _ => "indie electronic alternative",
     };
-    push_query(&mut queries, mood_seed.to_string());
+    push_query(&mut base_queries, mood_seed.to_string());
 
-    let mut seen_ids: HashSet<String> = exclude_ids.clone();
-    seen_ids.extend(recent_wave_seen.iter().cloned());
-    let mut seen_norm: HashSet<String> = ym_pool
-        .iter()
-        .map(|t| {
-            format!(
-                "{}|{}",
-                t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
-                t.title.to_lowercase()
-            )
-        })
-        .collect();
+    shuffle_slice(&mut base_queries, 0xA1_0001);
+    shuffle_slice(&mut base_sc_seeds, 0xA1_0002);
+    shuffle_slice(&mut base_sp_artist_seeds, 0xA1_0003);
 
-    // 3. SoundCloud Discovery пул (related tracks от вкуса + поиск по настроению/артистам)
-    let mut sc_pool: Vec<Track> = Vec::new();
-    if should_mix_sc {
-        let sc_c = state.sc_client.lock().unwrap().clone();
-        if settings.soundcloud_client_id.is_empty() {
-            if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
-                settings.soundcloud_client_id = cid.clone();
-                let mut s = state.settings.lock().unwrap();
-                s.soundcloud_client_id = cid;
-                let _ = state.db.save_settings(&s);
-            }
+    let sc_c = state.sc_client.lock().unwrap().clone();
+    let sp_c = state.sp_client.lock().unwrap().clone();
+    let last_ym_id = state.last_ym_wave_id.lock().unwrap().clone();
+    let cached_sc_uid = *state.sc_user_id.lock().unwrap();
+
+    // 1. Яндекс Музыка (concurrent)
+    let ym_fut = async {
+        if !should_mix_ym || settings.yandex_token.is_empty() {
+            return Vec::new();
         }
-        if !settings.soundcloud_client_id.is_empty() {
-            // Pull 1-2 SC track IDs from likes strictly as seeds (NOT added to wave!)
-            if seed_sc_track_ids.is_empty() && !settings.soundcloud_oauth_token.trim().is_empty() {
-                let cached_sc_uid = *state.sc_user_id.lock().unwrap();
-                let sc_uid = match cached_sc_uid {
-                    Some(id) => Some(id),
-                    None => soundcloud::verify_token(
-                        &sc_c,
-                        &settings.soundcloud_client_id,
-                        &settings.soundcloud_oauth_token,
-                    )
-                    .await
-                    .ok()
-                    .map(|info| {
-                        *state.sc_user_id.lock().unwrap() = Some(info.id);
-                        info.id
-                    }),
-                };
-                if let Some(uid) = sc_uid {
-                    if let Ok(liked) = soundcloud::get_liked_tracks(
-                        &sc_c,
-                        &settings.soundcloud_client_id,
-                        &settings.soundcloud_oauth_token,
-                        uid,
+        let mut collected: Vec<Track> = Vec::new();
+        if let Ok(ym_tracks) = yandex::get_wave_tracks(
+            &state.ym_client,
+            &settings.yandex_token,
+            mood.as_deref(),
+            last_ym_id.as_deref(),
+        )
+        .await
+        {
+            let next_cursor = ym_tracks.last().map(|t| t.id.clone());
+            let unseen_count = ym_tracks
+                .iter()
+                .filter(|t| !recent_wave_seen.contains(&t.id))
+                .count();
+            collected.extend(ym_tracks);
+
+            // Chain 1 more YM rotor batch if too few unseen tracks came back
+            if unseen_count < 5 {
+                if let Some(cursor) = next_cursor.as_deref() {
+                    if let Ok(more_ym) = yandex::get_wave_tracks(
+                        &state.ym_client,
+                        &settings.yandex_token,
+                        mood.as_deref(),
+                        Some(cursor),
                     )
                     .await
                     {
-                        for t in liked.into_iter().take(15) {
-                            exclude_ids.insert(t.id.clone());
-                            seen_ids.insert(t.id.clone());
-                            if seed_sc_track_ids.len() < 3 {
-                                seed_sc_track_ids.push(t.id.clone());
-                            }
-                            if let Some(a) = t.artists.first() {
-                                push_query(&mut queries, a.name.clone());
+                        for t in more_ym {
+                            if !collected.iter().any(|x| x.id == t.id) {
+                                collected.push(t);
                             }
                         }
                     }
                 }
             }
 
-            // Related tracks discovery on SC
-            for tid in seed_sc_track_ids.iter().take(2) {
-                if let Ok(rel) = soundcloud::get_related_tracks(
-                    &sc_c,
-                    &settings.soundcloud_client_id,
-                    &settings.soundcloud_oauth_token,
-                    tid,
-                    15,
-                )
-                .await
-                {
-                    for t in rel.into_iter().filter(|t| t.available) {
-                        let k = format!(
-                            "{}|{}",
-                            t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
-                            t.title.to_lowercase()
-                        );
-                        if seen_ids.insert(t.id.clone()) && seen_norm.insert(k) {
-                            sc_pool.push(t);
-                        }
-                    }
-                }
+            enrich_tracks(&state, &settings, &mut collected).await;
+            if let Some(last) = collected.last() {
+                *state.last_ym_wave_id.lock().unwrap() = Some(last.id.clone());
             }
-
-            // Additional discovery search by mood/artist mix
-            for q in queries.iter().take(3) {
-                if sc_pool.len() >= 14 {
-                    break;
-                }
-                if let Ok(found) = soundcloud::search_tracks(
-                    &sc_c,
-                    &settings.soundcloud_client_id,
-                    &settings.soundcloud_oauth_token,
-                    q,
-                )
-                .await
-                {
-                    for t in found.into_iter().filter(|t| t.available).take(6) {
-                        let k = format!(
-                            "{}|{}",
-                            t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
-                            t.title.to_lowercase()
-                        );
-                        if seen_ids.insert(t.id.clone()) && seen_norm.insert(k) {
-                            sc_pool.push(t);
-                            if sc_pool.len() >= 14 {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            shuffle_with_time(&mut sc_pool, 0x5C_0001);
         }
-    }
+        collected
+    };
 
-    // 4. Spotify Discovery пул (related artists + top tracks, без собственных лайков)
-    let mut sp_pool: Vec<Track> = Vec::new();
-    if should_mix_sp {
-        let sp_c = state.sp_client.lock().unwrap().clone();
+    // 2. SoundCloud Discovery пул (concurrent)
+    let sc_queries = base_queries.clone();
+    let sc_fut = async {
+        let mut pool: Vec<Track> = Vec::new();
+        if !should_mix_sc {
+            return (pool, None::<String>, None::<u64>);
+        }
+        let mut cid = settings.soundcloud_client_id.clone();
+        let mut new_cid: Option<String> = None;
+        if cid.is_empty() {
+            if let Ok(found_cid) = soundcloud::discover_client_id(&sc_c).await {
+                cid = found_cid.clone();
+                new_cid = Some(found_cid);
+            }
+        }
+        if cid.is_empty() {
+            return (pool, new_cid, None);
+        }
+
+        let mut sc_seeds = base_sc_seeds.clone();
+        let mut sc_q = sc_queries;
+        let mut discovered_uid: Option<u64> = None;
+
+        if sc_seeds.len() < 2 && !settings.soundcloud_oauth_token.trim().is_empty() {
+            let sc_uid = match cached_sc_uid {
+                Some(id) => Some(id),
+                None => soundcloud::verify_token(&sc_c, &cid, &settings.soundcloud_oauth_token)
+                    .await
+                    .ok()
+                    .map(|info| {
+                        discovered_uid = Some(info.id);
+                        info.id
+                    }),
+            };
+            if let Some(uid) = sc_uid {
+                if let Ok(mut liked) = soundcloud::get_liked_tracks(
+                    &sc_c,
+                    &cid,
+                    &settings.soundcloud_oauth_token,
+                    uid,
+                )
+                .await
+                {
+                    shuffle_slice(&mut liked, 0x5C_1001);
+                    for t in liked.into_iter().take(12) {
+                        if sc_seeds.len() < 4 && !sc_seeds.contains(&t.id) {
+                            sc_seeds.push(t.id.clone());
+                        }
+                        if let Some(a) = t.artists.first() {
+                            push_query(&mut sc_q, a.name.clone());
+                        }
+                    }
+                }
+            }
+        }
+
+        shuffle_slice(&mut sc_seeds, 0x5C_2002);
+        shuffle_slice(&mut sc_q, 0x5C_3003);
+
+        for tid in sc_seeds.iter().take(2) {
+            if let Ok(rel) = soundcloud::get_related_tracks(
+                &sc_c,
+                &cid,
+                &settings.soundcloud_oauth_token,
+                tid,
+                14,
+            )
+            .await
+            {
+                pool.extend(rel.into_iter().filter(|t| t.available));
+            }
+        }
+
+        for q in sc_q.iter().take(2) {
+            if pool.len() >= 18 {
+                break;
+            }
+            if let Ok(found) =
+                soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, q).await
+            {
+                pool.extend(found.into_iter().filter(|t| t.available).take(7));
+            }
+        }
+        shuffle_slice(&mut pool, 0x5C_0001);
+        (pool, new_cid, discovered_uid)
+    };
+
+    // 3. Spotify Discovery пул (concurrent)
+    let sp_queries = base_queries.clone();
+    let sp_fut = async {
+        let mut pool: Vec<Track> = Vec::new();
+        if !should_mix_sp {
+            return pool;
+        }
         let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
-        if !sp_tok.is_empty() && seed_sp_artist_ids.is_empty() {
-            if let Ok(liked) = spotify::get_liked_tracks(&sp_c, &sp_tok).await {
-                for t in liked.into_iter().take(15) {
-                    exclude_ids.insert(t.id.clone());
-                    seen_ids.insert(t.id.clone());
+        let mut sp_seeds = base_sp_artist_seeds.clone();
+        let mut sp_q = sp_queries;
+
+        if !sp_tok.is_empty() && sp_seeds.len() < 2 {
+            if let Ok(mut liked) = spotify::get_liked_tracks(&sp_c, &sp_tok).await {
+                shuffle_slice(&mut liked, 0x59_1001);
+                for t in liked.into_iter().take(12) {
                     if let Some(a) = t.artists.first() {
-                        if !a.id.is_empty() && seed_sp_artist_ids.len() < 3 {
-                            seed_sp_artist_ids.push(a.id.clone());
+                        if !a.id.is_empty() && sp_seeds.len() < 4 && !sp_seeds.contains(&a.id) {
+                            sp_seeds.push(a.id.clone());
                         }
-                        push_query(&mut queries, a.name.clone());
+                        push_query(&mut sp_q, a.name.clone());
                     }
                 }
             }
         }
+
+        shuffle_slice(&mut sp_seeds, 0x59_2002);
+        shuffle_slice(&mut sp_q, 0x59_3003);
 
         if !sp_tok.is_empty() {
-            for aid in seed_sp_artist_ids.iter().take(2) {
+            for aid in sp_seeds.iter().take(2) {
                 if let Ok(rel) = spotify::get_related_tracks_for_artist(&sp_c, &sp_tok, aid).await {
-                    for t in rel.into_iter().filter(|t| t.available) {
-                        let k = format!(
-                            "{}|{}",
-                            t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
-                            t.title.to_lowercase()
-                        );
-                        if seen_ids.insert(t.id.clone()) && seen_norm.insert(k) {
-                            sp_pool.push(t);
-                        }
-                    }
+                    pool.extend(rel.into_iter().filter(|t| t.available));
                 }
             }
         }
 
-        // Related artists discovery via Deezer/Spotify search fallback
-        for q in queries.iter().take(3) {
-            if sp_pool.len() >= 14 {
+        for q in sp_q.iter().take(2) {
+            if pool.len() >= 18 {
                 break;
             }
             let disc = spotify::get_deezer_discovery(&sp_c, q, 8)
@@ -415,22 +414,62 @@ async fn get_wave_tracks(
             } else {
                 disc
             };
-            for t in extra.into_iter().filter(|t| t.available) {
-                let k = format!(
-                    "{}|{}",
-                    t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(),
-                    t.title.to_lowercase()
-                );
-                if seen_ids.insert(t.id.clone()) && seen_norm.insert(k) {
-                    sp_pool.push(t);
-                    if sp_pool.len() >= 14 {
-                        break;
-                    }
-                }
+            pool.extend(extra.into_iter().filter(|t| t.available));
+        }
+        shuffle_slice(&mut pool, 0x59_0002);
+        pool
+    };
+
+    let (ym_raw, (sc_raw, new_sc_cid, new_sc_uid), sp_raw) = tokio::join!(ym_fut, sc_fut, sp_fut);
+
+    if let Some(cid) = new_sc_cid {
+        settings.soundcloud_client_id = cid.clone();
+        let mut s = state.settings.lock().unwrap();
+        s.soundcloud_client_id = cid;
+        let _ = state.db.save_settings(&s);
+    }
+    if let Some(uid) = new_sc_uid {
+        *state.sc_user_id.lock().unwrap() = Some(uid);
+    }
+
+    // Deduplicate across all pools, preferring unseen tracks first with graceful fallback
+    let dedup_pool = |raw: Vec<Track>,
+                      seen_ids: &mut HashSet<String>,
+                      seen_norm: &mut HashSet<String>|
+     -> Vec<Track> {
+        let mut fresh = Vec::new();
+        let mut fallback = Vec::new();
+        for t in raw {
+            let k = format!(
+                "{}|{}",
+                t.artists
+                    .first()
+                    .map(|a| a.name.to_lowercase())
+                    .unwrap_or_default(),
+                t.title.to_lowercase()
+            );
+            if !seen_ids.insert(t.id.clone()) || !seen_norm.insert(k) {
+                continue;
+            }
+            if !recent_wave_seen.contains(&t.id) {
+                fresh.push(t);
+            } else {
+                fallback.push(t);
             }
         }
-        shuffle_with_time(&mut sp_pool, 0x59_0002);
-    }
+        if fresh.len() >= 4 {
+            fresh
+        } else {
+            fresh.extend(fallback);
+            fresh
+        }
+    };
+
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_norm: HashSet<String> = HashSet::new();
+    let ym_pool = dedup_pool(ym_raw, &mut seen_ids, &mut seen_norm);
+    let sc_pool = dedup_pool(sc_raw, &mut seen_ids, &mut seen_norm);
+    let sp_pool = dedup_pool(sp_raw, &mut seen_ids, &mut seen_norm);
 
     // 5. Равное перемешивание (1:1:1 / 1:1 / 100%) строго из включённых источников
     let mut queues: Vec<VecDeque<Track>> = Vec::new();
@@ -470,7 +509,7 @@ async fn get_wave_tracks(
         for t in &mixed {
             guard.push_back(t.id.clone());
         }
-        while guard.len() > 60 {
+        while guard.len() > 200 {
             guard.pop_front();
         }
     }
@@ -2971,6 +3010,7 @@ pub fn run() {
                 play_seq: Arc::new(AtomicU64::new(0)),
                 audio_cache: Mutex::new(Vec::new()),
                 last_ym_wave_id: Mutex::new(None),
+                last_ym_wave_mood: Mutex::new(None),
                 wave_seen_ids: Mutex::new(std::collections::VecDeque::new()),
             });
 

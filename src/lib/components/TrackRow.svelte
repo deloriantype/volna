@@ -5,7 +5,12 @@
   import { player, formatTime, type Track } from '../stores/player.svelte';
   import LikeButton from './LikeButton.svelte';
 
-  let { track, index, list }: { track: Track; index: number; list: Track[] } = $props();
+  let {
+    track,
+    index,
+    list,
+    fromWave = false,
+  }: { track: Track; index: number; list: Track[]; fromWave?: boolean } = $props();
 
   const isActive = $derived(player.currentTrack?.id === track.id);
   const slopless = $derived(track.slopless ?? player.sloplessMap[track.id]);
@@ -57,8 +62,8 @@
   class:unavailable={!track.available}
   role="button"
   tabindex="0"
-  onclick={() => player.playTrack(track, list, index)}
-  onkeydown={(e) => e.key === 'Enter' && player.playTrack(track, list, index)}
+  onclick={() => player.playTrack(track, list, index, fromWave)}
+  onkeydown={(e) => e.key === 'Enter' && player.playTrack(track, list, index, fromWave)}
 >
   <div class="idx">
     {#if isActive && player.isPlaying}
