@@ -33,9 +33,9 @@
   async function refreshFckCensor() {
     try {
       const count = await invoke<number>('refresh_fckcensor_list');
-      player.showToast(`FckCensor: загружено ${count} правил`);
+      player.showToast(`Каталог: загружено ${count} правил`);
     } catch (e) {
-      player.showToast(`Ошибка FckCensor: ${e}`);
+      player.showToast(`Ошибка обновления каталога: ${e}`);
     }
   }
 
@@ -59,10 +59,10 @@
   <div class="ps-left">
     <div class="ps-search">
       <Search size={14} />
-      <input bind:value={search} placeholder="Поиск аддона..." />
+      <input bind:value={search} placeholder="Поиск модуля..." />
     </div>
 
-    <div class="ps-cat-label">Аддоны ({filteredAddons.length})</div>
+    <div class="ps-cat-label">Модули Volna ({filteredAddons.length})</div>
 
     <div class="ps-list">
       {#each filteredAddons as addon}

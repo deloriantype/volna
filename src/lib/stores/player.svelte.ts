@@ -143,6 +143,7 @@ export interface AppSettings {
   soundcloud_oauth_token: string;
   soundcloud_proxy: string;
   spotify_access_token: string;
+  spotify_refresh_token: string;
   spotify_sp_dc: string;
   spotify_client_id: string;
   spotify_client_secret: string;

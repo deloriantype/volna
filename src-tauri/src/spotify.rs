@@ -103,6 +103,125 @@ pub async fn get_client_credentials_token(
         .ok_or_else(|| anyhow!("Missing access_token in client_credentials"))
 }
 
+pub async fn exchange_pkce_code(
+    client: &reqwest::Client,
+    client_id: &str,
+    code: &str,
+    code_verifier: &str,
+    redirect_uri: &str,
+) -> Result<(String, Option<String>)> {
+    let resp = client
+        .post("https://accounts.spotify.com/api/token")
+        .form(&[
+            ("client_id", client_id.trim()),
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", redirect_uri),
+            ("code_verifier", code_verifier),
+        ])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(anyhow!("Spotify PKCE exchange status {status}: {body}"));
+    }
+    let json: Value = resp.json().await?;
+    let access = json
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| anyhow!("Missing access_token in PKCE response"))?;
+    let refresh = json
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    Ok((access, refresh))
+}
+
+pub async fn refresh_pkce_token(
+    client: &reqwest::Client,
+    client_id: &str,
+    refresh_token: &str,
+) -> Result<String> {
+    let resp = client
+        .post("https://accounts.spotify.com/api/token")
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token.trim()),
+            ("client_id", client_id.trim()),
+        ])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Spotify refresh status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    json.get("access_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| anyhow!("Missing access_token in refresh response"))
+}
+
+pub async fn get_track_canvas(
+    client: &reqwest::Client,
+    access_token: &str,
+    track_id: &str,
+) -> Option<String> {
+    if access_token.trim().is_empty() {
+        return None;
+    }
+    let clean_id = track_id.strip_prefix("sp:").unwrap_or(track_id);
+    if clean_id.is_empty() || clean_id.chars().all(|c| c.is_ascii_digit()) {
+        // Numeric IDs are Deezer fallback tracks, not Spotify base62 URIs
+        return None;
+    }
+    let body = serde_json::json!({
+        "variables": { "trackUri": format!("spotify:track:{clean_id}") },
+        "operationName": "canvas",
+        "extensions": {
+            "persistedQuery": {
+                "version": 1,
+                "sha256Hash": "575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a51"
+            }
+        }
+    });
+    let resp = client
+        .post("https://api-partner.spotify.com/pathfinder/v1/query")
+        .bearer_auth(access_token.trim())
+        .json(&body)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let json: Value = resp.json().await.ok()?;
+    find_mp4_url(&json)
+}
+
+fn find_mp4_url(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => {
+            if s.starts_with("http") && (s.contains(".mp4") || s.contains("canvaz.scdn.co")) {
+                Some(s.clone())
+            } else {
+                None
+            }
+        }
+        Value::Array(arr) => arr.iter().find_map(find_mp4_url),
+        Value::Object(map) => {
+            if let Some(u) = map.get("canvasUrl").or_else(|| map.get("url")).and_then(|x| x.as_str()) {
+                if u.starts_with("http") && (u.contains(".mp4") || u.contains("canvaz.scdn.co")) {
+                    return Some(u.to_string());
+                }
+            }
+            map.values().find_map(find_mp4_url)
+        }
+        _ => None,
+    }
+}
+
 pub async fn search_tracks_fallback(
     client: &reqwest::Client,
     query: &str,

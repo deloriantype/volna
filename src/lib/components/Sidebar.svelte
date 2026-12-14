@@ -11,7 +11,7 @@
         ? 'MIDNIGHT VELVET'
         : player.skin === 'persona-light'
           ? 'SHIBUYA ZINE'
-          : 'DRAINWAVE'
+          : 'VOLNA STUDIO'
   );
 </script>
 

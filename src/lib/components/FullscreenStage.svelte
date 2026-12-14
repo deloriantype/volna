@@ -18,6 +18,7 @@
     Download,
     ArrowDownToLine,
     Info,
+    Volume2,
   } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
   import { startWindowDrag } from '../utils/windowDrag';
@@ -605,6 +606,19 @@
           <SkipForward size={21} fill="currentColor" />
         </button>
         <LikeButton {track} size={18} />
+      </div>
+
+      <div class="fs-am-vol" role="presentation" onclick={(e) => e.stopPropagation()}>
+        <Volume2 size={14} />
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value={player.settings?.volume ?? 0.8}
+          oninput={(e) => player.setVolume(Number((e.target as HTMLInputElement).value))}
+          aria-label="Громкость"
+        />
       </div>
     </div>
 
@@ -1197,6 +1211,26 @@
   .am-play:hover {
     background: rgba(255, 255, 255, 0.28);
     transform: scale(1.08);
+  }
+
+  .fs-am-vol {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: min(220px, var(--poster-size));
+    margin-top: 12px;
+    color: rgba(255, 255, 255, 0.6);
+    opacity: 0.72;
+    transition: opacity 0.2s ease;
+  }
+  .fs-am-vol:hover {
+    opacity: 1;
+  }
+  .fs-am-vol input[type='range'] {
+    flex: 1;
+    height: 4px;
+    accent-color: #fff;
+    cursor: pointer;
   }
 
   /* ── Дополнительная панель (Текст / Очередь) ── */

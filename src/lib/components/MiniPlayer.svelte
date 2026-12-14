@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { Play, Pause, SkipBack, SkipForward, Maximize2, X } from 'lucide-svelte';
+  import { Play, Pause, SkipBack, SkipForward, Maximize2, Sparkles, X } from 'lucide-svelte';
   import { player } from '../stores/player.svelte';
   import { startWindowDrag } from '../utils/windowDrag';
   import LikeButton from './LikeButton.svelte';
@@ -22,6 +22,9 @@
 </script>
 
 <div class="mini-shell liquid-glass" data-tauri-drag-region role="presentation">
+  {#if track?.cover_url}
+    <div class="mini-bg-art" style="background-image: url('{track.cover_url}');"></div>
+  {/if}
   <div class="mini-cover" style="transform: scale({1 + bass * 0.05});">
     {#if track?.cover_url}
       <img src={track.cover_url} alt={track.title} />
@@ -41,6 +44,16 @@
         </div>
       </div>
       <div class="mini-win">
+        <button
+          class="btn-ghost mbtn"
+          title="Stage"
+          onclick={async () => {
+            await player.toggleMiniMode(false);
+            if (track) player.stageOpen = true;
+          }}
+        >
+          <Sparkles size={13} />
+        </button>
         <button class="btn-ghost mbtn" title="Развернуть Volna" onclick={() => player.toggleMiniMode(false)}>
           <Maximize2 size={14} />
         </button>
@@ -107,6 +120,23 @@
     gap: 12px;
     overflow: hidden;
     z-index: 600;
+  }
+
+  .mini-bg-art {
+    position: absolute;
+    inset: -20%;
+    background-size: cover;
+    background-position: center;
+    filter: blur(28px) saturate(1.85) brightness(0.45);
+    opacity: 0.42;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .mini-cover,
+  .mini-main {
+    position: relative;
+    z-index: 1;
   }
 
   .mini-cover {

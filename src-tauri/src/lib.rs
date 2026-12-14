@@ -587,6 +587,12 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
             }
         }
         TrackSource::Spotify => {
+            let sp_c = state.sp_client.lock().unwrap().clone();
+            let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
+            if track.background_video_url.is_none() && !sp_tok.is_empty() {
+                track.background_video_url = spotify::get_track_canvas(&sp_c, &sp_tok, &track.id).await;
+            }
+
             let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
             let q = format!("{artist_q} {}", track.title).trim().to_string();
             let mut resolved_bytes: Option<Vec<u8>> = None;
@@ -1423,6 +1429,17 @@ async fn get_soundcloud_liked_tracks(state: State<'_, AppState>) -> Result<Vec<T
     Ok(merged)
 }
 
+fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
 #[tauri::command]
 async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("spotify-auth") {
@@ -1430,16 +1447,119 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         return Ok(());
     }
 
+    let s_snap = state.settings.lock().unwrap().clone();
+    let proxy_str = if !s_snap.spotify_proxy.trim().is_empty() {
+        s_snap.spotify_proxy.clone()
+    } else {
+        s_snap.soundcloud_proxy.clone()
+    };
+
+    if !s_snap.spotify_client_id.trim().is_empty() {
+        use base64::Engine;
+        use sha2::{Digest, Sha256};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let client_id = s_snap.spotify_client_id.trim().to_string();
+        let redirect_uri = "http://127.0.0.1:18888/callback";
+        let seed = format!(
+            "volna-pkce-{}-{}",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(1),
+            std::process::id()
+        );
+        let verifier = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(seed.as_bytes()));
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let scope = "user-read-private user-read-email user-library-read user-library-modify playlist-read-private";
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:18888")
+            .await
+            .map_err(|e| format!("Порт 18888 занят: {e}"))?;
+
+        let auth_url_str = format!(
+            "https://accounts.spotify.com/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}&code_challenge_method=S256&code_challenge={}",
+            url_encode(&client_id),
+            url_encode(redirect_uri),
+            url_encode(scope),
+            url_encode(&challenge)
+        );
+        let auth_url: tauri::Url = auth_url_str.parse().map_err(|e| format!("{e}"))?;
+
+        let mut builder = WebviewWindowBuilder::new(&app, "spotify-auth", WebviewUrl::External(auth_url))
+            .title("Вход в Spotify (OAuth)")
+            .inner_size(500.0, 720.0)
+            .center();
+
+        if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
+            if !proxy_str.trim().is_empty() {
+                builder = builder.proxy_url(proxy_url);
+            }
+        }
+        builder.build().map_err(|e| e.to_string())?;
+
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(Ok((mut socket, _))) = tokio::time::timeout(
+                std::time::Duration::from_secs(180),
+                listener.accept(),
+            )
+            .await
+            {
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let path = first_line.split_whitespace().nth(1).unwrap_or("");
+                let mut code: Option<String> = None;
+                if let Some(q) = path.split('?').nth(1) {
+                    for pair in q.split('&') {
+                        if let Some(val) = pair.strip_prefix("code=") {
+                            code = Some(val.to_string());
+                            break;
+                        }
+                    }
+                }
+                let html = "<html><body style='background:#0b0b12;color:#fff;font-family:sans-serif;text-align:center;padding-top:80px'><h2>Вход в Spotify выполнен</h2><p>Окно можно закрыть.</p></body></html>";
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}", html.len(), html);
+                let _ = socket.write_all(resp.as_bytes()).await;
+
+                if let Some(c) = code {
+                    let st = app_c.state::<AppState>();
+                    let sp_c = st.sp_client.lock().unwrap().clone();
+                    match spotify::exchange_pkce_code(&sp_c, &client_id, &c, &verifier, redirect_uri).await {
+                        Ok((tok, ref_tok)) => match spotify::verify_token(&sp_c, &tok).await {
+                            Ok(account) => {
+                                {
+                                    let mut s = st.settings.lock().unwrap();
+                                    s.spotify_access_token = tok.clone();
+                                    if let Some(rt) = ref_tok {
+                                        s.spotify_refresh_token = rt;
+                                    }
+                                    let _ = st.db.save_settings(&s);
+                                }
+                                let _ = app_c.emit("spotify-auth-success", serde_json::json!({ "token": tok, "account": account }));
+                            }
+                            Err(e) => {
+                                let _ = app_c.emit("spotify-auth-error", e.to_string());
+                            }
+                        },
+                        Err(e) => {
+                            let _ = app_c.emit("spotify-auth-error", e.to_string());
+                        }
+                    }
+                } else {
+                    let _ = app_c.emit("spotify-auth-error", "Авторизация отменена");
+                }
+            }
+            if let Some(w) = app_c.get_webview_window("spotify-auth") {
+                let _ = w.close();
+            }
+        });
+
+        return Ok(());
+    }
+
     let auth_url: tauri::Url = "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
         .parse()
         .map_err(|e| format!("{e}"))?;
-
-    let s_snap = state.settings.lock().unwrap().clone();
-    let proxy_str = if !s_snap.spotify_proxy.trim().is_empty() {
-        s_snap.spotify_proxy
-    } else {
-        s_snap.soundcloud_proxy
-    };
 
     let handled = Arc::new(AtomicBool::new(false));
     let app_handle = app.clone();
@@ -1495,7 +1615,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
             }
             setInterval(function() {
                 grabSession();
-                if (window.__volnaSpToken) {
+                if (window.__volnaSpToken && location.hostname === 'open.spotify.com') {
                     location.replace('https://volna.local/sp-callback?token=' + encodeURIComponent(window.__volnaSpToken));
                 }
             }, 350);
@@ -1648,6 +1768,20 @@ async fn ensure_spotify_token(
 ) -> String {
     if !settings.spotify_access_token.trim().is_empty() {
         return settings.spotify_access_token.clone();
+    }
+    if !settings.spotify_client_id.trim().is_empty() && !settings.spotify_refresh_token.trim().is_empty() {
+        if let Ok(tok) = spotify::refresh_pkce_token(
+            sp_client,
+            &settings.spotify_client_id,
+            &settings.spotify_refresh_token,
+        )
+        .await
+        {
+            let mut s = state.settings.lock().unwrap();
+            s.spotify_access_token = tok.clone();
+            let _ = state.db.save_settings(&s);
+            return tok;
+        }
     }
     if !settings.spotify_client_id.trim().is_empty() && !settings.spotify_client_secret.trim().is_empty() {
         if let Ok(tok) = spotify::get_client_credentials_token(
