@@ -1612,6 +1612,16 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         &state.dpi_proxy,
     );
 
+    // Dedicated WebView2 profile for the Spotify login window. A webview launched with
+    // different browser args (--proxy-server, injected by proxy_url) MUST have its own
+    // data directory, otherwise WebView2 refuses to create the environment and the
+    // auth window never opens.
+    let auth_data_dir = dirs::data_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("Volna")
+        .join("spotify-auth-webview");
+    let _ = std::fs::create_dir_all(&auth_data_dir);
+
     if !s_snap.spotify_client_id.trim().is_empty() {
         use base64::Engine;
         use sha2::{Digest, Sha256};
@@ -1649,6 +1659,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
             .title("Вход в Spotify (OAuth)")
             .inner_size(500.0, 720.0)
             .center()
+            .data_directory(auth_data_dir.clone())
             .on_navigation(move |url| {
                 let host = url.host_str().unwrap_or("").to_ascii_lowercase();
                 let path = url.path().to_ascii_lowercase();
@@ -1900,6 +1911,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         .title("Вход в Spotify")
         .inner_size(500.0, 720.0)
         .center()
+        .data_directory(auth_data_dir)
         .initialization_script(init_script);
 
     if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
