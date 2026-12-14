@@ -1,0 +1,28 @@
+{
+    "id": "vibecolorizer-final-001",
+    "name": "VibeColorizer",
+    "description": "Адаптивно меняет цвет анимации «Моей волны» под обложку трека",
+    "version": "1.2.1",
+    "author": "BackUndoTap",
+    "type": "script",
+    "image": "image.jpg",
+    "banner": "banner.jpg",
+    "libraryLogo": "",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "vibe",
+        "wave",
+        "color"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://avatars.yandex.net"
+    ],
+    "supportedVersions": [],
+    "fromPext": true,
+    "installSource": "store",
+    "storeAddonId": "ef846316-aaef-401e-9cc9-0a4dfc5e9cb7",
+    "packageHash": "473cce080718866481f792f31c69dd522af41e58feeb14501822c742b3d43372"
+}

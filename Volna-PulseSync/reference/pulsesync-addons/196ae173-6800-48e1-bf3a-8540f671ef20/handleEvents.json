@@ -1,0 +1,131 @@
+{
+    "sections": [
+        {
+            "title": "Спрайт на прогресс-баре",
+            "items": [
+                {
+                    "id": "spriteSize",
+                    "name": "Размер (px)",
+                    "description": "Ширина и высота спрайта. От 1 до 320",
+                    "type": "slider",
+                    "min": 1,
+                    "max": 320,
+                    "step": 1,
+                    "value": 120,
+                    "defaultValue": 120
+                },
+                {
+                    "id": "offsetX",
+                    "name": "Смещение X: лево/право",
+                    "description": "Меньше 100 - влево, больше 100 - вправо",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 200,
+                    "step": 1,
+                    "value": 100,
+                    "defaultValue": 100
+                },
+                {
+                    "id": "offsetY",
+                    "name": "Смещение Y: вверх/вниз",
+                    "description": "Меньше 100 - вверх, больше 100 - вниз",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 200,
+                    "step": 1,
+                    "value": 100,
+                    "defaultValue": 100
+                },
+                {
+                    "id": "lerpSpeed",
+                    "name": "Плавность движения",
+                    "description": "Чем меньше тем медленнее идёт за плеером и наоборот. (Выше 10 лучше не делать)",
+                    "type": "slider",
+                    "min": 1,
+                    "max": 100,
+                    "step": 1,
+                    "value": 5,
+                    "defaultValue": 5
+                },
+                {
+                    "id": "hideInFullscreen",
+                    "name": "Скрывать в полноэкранном режиме",
+                    "description": "Скрывает спрайт когда открыт полный экран трека.",
+                    "type": "button",
+                    "value": true,
+                    "defaultValue": true
+                },
+                {
+                    "id": "pauseGif",
+                    "name": "Пауза GIF при паузе музыки",
+                    "description": "Останавливает анимацию GIF когда музыка на паузе.",
+                    "type": "button",
+                    "value": true,
+                    "defaultValue": false
+                },
+                {
+                    "id": "mirrorStatic",
+                    "name": "Отзеркалить",
+                    "description": "Постоянно отзеркаливает спрайт по горизонтали.",
+                    "type": "button",
+                    "value": false,
+                    "defaultValue": false
+                },
+                {
+                    "id": "mirrorByDirection",
+                    "name": "Зеркалить по направлению",
+                    "description": "Спрайт отзеркаливается когда движется влево.",
+                    "type": "button",
+                    "value": false,
+                    "defaultValue": false
+                },
+                {
+                    "id": "randomizeOnTrackChange",
+                    "name": "Случайный спрайт при смене трека",
+                    "description": "При каждой смене трека автоматически выбирает случайный заполненный слот (не тот же что сейчас).",
+                    "type": "button",
+                    "value": false,
+                    "defaultValue": false
+                }
+            ]
+        },
+        {
+            "title": "Моя волна (Vibe)",
+            "items": [
+                {
+                    "id": "vibeSpriteSize",
+                    "name": "Размер (px)",
+                    "description": "Размер спрайта для плеера Моя волна. От 1 до 320",
+                    "type": "slider",
+                    "min": 1,
+                    "max": 320,
+                    "step": 1,
+                    "value": 120,
+                    "defaultValue": 70
+                },
+                {
+                    "id": "vibeOffsetX",
+                    "name": "Смещение X: лево/право",
+                    "description": "Меньше 100 - влево, больше 100 - вправо",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 200,
+                    "step": 1,
+                    "value": 100,
+                    "defaultValue": 100
+                },
+                {
+                    "id": "vibeOffsetY",
+                    "name": "Смещение Y: вверх/вниз",
+                    "description": "Меньше 100 - вверх, больше 100 - вниз",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 200,
+                    "step": 1,
+                    "value": 100,
+                    "defaultValue": 100
+                }
+            ]
+        }
+    ]
+}

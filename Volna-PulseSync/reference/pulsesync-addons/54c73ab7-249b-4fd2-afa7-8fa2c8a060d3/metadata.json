@@ -1,0 +1,30 @@
+{
+    "id": "267c470df67bf133c3a22a04",
+    "name": "Windows2000",
+    "description": "Windows 2000 классический стиль Windows 2000 в Яндекс Музыке",
+    "version": "1.2.0",
+    "author": [
+        "dobryjigrok",
+        "maks1mio"
+    ],
+    "type": "theme",
+    "image": "logo.svg",
+    "banner": "banner.svg",
+    "libraryLogo": "logo.svg",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "windows2000",
+        "retro",
+        "UI",
+        "theme"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [],
+    "fromPext": true,
+    "installSource": "store",
+    "storeAddonId": "54c73ab7-249b-4fd2-afa7-8fa2c8a060d3",
+    "packageHash": "260cc92250c0d0648634da4b7a39470d13b4666908f6401fa4ebce3cfccfab92"
+}

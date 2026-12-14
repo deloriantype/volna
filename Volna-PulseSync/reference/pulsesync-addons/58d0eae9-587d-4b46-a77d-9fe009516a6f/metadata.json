@@ -1,0 +1,138 @@
+{
+    "id": "53a5ab330f89df3ced0497c8",
+    "name": "YM Old Home UI",
+    "description": "Возвращает старый интерфейс Моей волны на главной странице Яндекс Музыки и позволяет настроить её анимацию.",
+    "version": "1.5.2",
+    "author": [
+        "desaichk",
+        "thekingoftime"
+    ],
+    "type": "web-addon",
+    "image": "orig.png",
+    "banner": "1.png",
+    "preview": "",
+    "libraryLogo": "orig.png",
+    "css": "script.css",
+    "script": "script.js",
+    "tags": [
+        "Старый интерфейс",
+        "Оформление",
+        "Без новой Волны"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [
+        ">=5.90.0"
+    ],
+    "settings": {
+        "sections": [
+            {
+                "title": "Старый интерфейс Моей волны",
+                "items": [
+                    {
+                        "id": "enabled",
+                        "name": "Включить старый блок Моей волны",
+                        "description": "Показывать старый блок Моей волны на главной странице.",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "hideVibeAnimation",
+                        "name": "Скрыть анимацию Моей волны",
+                        "description": "Скрывать анимацию Моей волны.",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "newHomeUiVariant",
+                        "name": "Колесо волны",
+                        "description": "Выбор варианта оформления колеса волны.",
+                        "value": "old",
+                        "defaultValue": "old",
+                        "type": "selector",
+                        "options": {
+                            "[\"string\",\"old\"]": {
+                                "event": "old",
+                                "name": "Старый",
+                                "value": "old"
+                            },
+                            "[\"string\",\"customWaveWheel\"]": {
+                                "event": "customWaveWheel",
+                                "name": "Альтернативный",
+                                "value": "customWaveWheel"
+                            },
+                            "[\"string\",\"new\"]": {
+                                "event": "new",
+                                "name": "Новый",
+                                "value": "new"
+                            }
+                        }
+                    },
+                    {
+                        "id": "canvasBlur",
+                        "name": "Размытие",
+                        "description": "Размытие анимации в пикселях. При использовании ChromaSync отключите пользовательский цвет Волны или оставьте фильтры по умолчанию.",
+                        "value": 0,
+                        "defaultValue": 0,
+                        "type": "slider",
+                        "min": 0,
+                        "max": 20,
+                        "step": 1
+                    },
+                    {
+                        "id": "canvasSaturate",
+                        "name": "Насыщенность",
+                        "description": "Насыщенность цветов анимации Моей волны.",
+                        "value": 1,
+                        "defaultValue": 1,
+                        "type": "slider",
+                        "min": 0,
+                        "max": 5,
+                        "step": 0.1
+                    },
+                    {
+                        "id": "canvasContrast",
+                        "name": "Контраст",
+                        "description": "Контрастность анимации Моей волны.",
+                        "value": 1,
+                        "defaultValue": 1,
+                        "type": "slider",
+                        "min": 0,
+                        "max": 5,
+                        "step": 0.1
+                    },
+                    {
+                        "id": "canvasBrightness",
+                        "name": "Яркость",
+                        "description": "Яркость анимации Моей волны.",
+                        "value": 1,
+                        "defaultValue": 1,
+                        "type": "slider",
+                        "min": 0,
+                        "max": 3,
+                        "step": 0.1
+                    },
+                    {
+                        "id": "canvasScale",
+                        "name": "Размер",
+                        "description": "Масштаб анимации Моей волны.",
+                        "value": 1.2,
+                        "defaultValue": 1.2,
+                        "type": "slider",
+                        "min": 0.5,
+                        "max": 2,
+                        "step": 0.05
+                    }
+                ]
+            }
+        ]
+    },
+    "fromPext": true,
+    "installSource": "store",
+    "storeReleaseChannel": "stable",
+    "storeAddonId": "58d0eae9-587d-4b46-a77d-9fe009516a6f",
+    "packageHash": "3e85a65330cbc4142a468deaf804490b78eeac113810bca80d2f2db30e23ffc9"
+}

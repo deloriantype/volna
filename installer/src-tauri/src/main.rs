@@ -1,0 +1,348 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde::Serialize;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::process::Command;
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+use tauri::Manager;
+
+const VOLNA_EXE: &[u8] = include_bytes!("../../../src-tauri/target/release/volna.exe");
+const GITHUB_RELEASE_API: &str = "https://api.github.com/repos/deloriantype/volna/releases/latest";
+
+#[derive(Serialize)]
+struct InstallStatus {
+    installed: bool,
+    install_dir: String,
+    installed_version: Option<String>,
+}
+
+fn default_dir() -> PathBuf {
+    let mut base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("C:\\Program Files"));
+    base.push("Programs");
+    base.push("Volna");
+    base
+}
+
+#[cfg(target_os = "windows")]
+fn read_reg_str(value_name: &str) -> Option<String> {
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let reg_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Volna";
+    let out = Command::new("reg")
+        .args(["query", reg_key, "/v", value_name])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        if line.contains(value_name) {
+            if let Some(pos) = line.find("REG_SZ") {
+                let val = line[pos + 6..].trim().to_string();
+                if !val.is_empty() {
+                    return Some(val);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn get_default_install_dir() -> String {
+    default_dir().to_string_lossy().to_string()
+}
+
+#[tauri::command]
+fn get_install_status() -> InstallStatus {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(loc) = read_reg_str("InstallLocation") {
+            let p = PathBuf::from(&loc);
+            if p.join("volna.exe").exists() {
+                return InstallStatus {
+                    installed: true,
+                    install_dir: loc,
+                    installed_version: read_reg_str("DisplayVersion"),
+                };
+            }
+        }
+    }
+    let def = default_dir();
+    let installed = def.join("volna.exe").exists();
+    InstallStatus {
+        installed,
+        install_dir: def.to_string_lossy().to_string(),
+        installed_version: if installed { Some("0.1.0".to_string()) } else { None },
+    }
+}
+
+#[tauri::command]
+async fn pick_install_dir(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let folder = app.dialog().file().blocking_pick_folder();
+    folder.map(|p| p.to_string())
+}
+
+fn kill_volna() {
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let _ = Command::new("taskkill")
+            .args(["/F", "/IM", "volna.exe"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        std::thread::sleep(std::time::Duration::from_millis(260));
+    }
+}
+
+fn write_registry(dir_str: &str, exe_str: &str, setup_str: &str, version: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let reg_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Volna";
+        let pairs = [
+            ("DisplayName", "Volna"),
+            ("DisplayVersion", version),
+            ("Publisher", "Volna"),
+            ("InstallLocation", dir_str),
+            ("DisplayIcon", exe_str),
+            ("UninstallString", setup_str),
+        ];
+        for (k, v) in pairs {
+            let _ = Command::new("reg")
+                .args(["add", reg_key, "/v", k, "/t", "REG_SZ", "/d", v, "/f"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+    }
+}
+
+#[tauri::command]
+async fn run_install(
+    install_dir: String,
+    desktop_shortcut: bool,
+    start_menu_shortcut: bool,
+    launch_after: bool,
+) -> Result<String, String> {
+    let dir = PathBuf::from(install_dir.trim());
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Не удалось создать папку: {e}"))?;
+    let exe_path = dir.join("volna.exe");
+    let setup_copy = dir.join("Volna-Setup.exe");
+
+    kill_volna();
+
+    std::fs::write(&exe_path, VOLNA_EXE)
+        .map_err(|e| format!("Не удалось записать volna.exe (закройте Volna и повторите): {e}"))?;
+
+    if let Ok(cur_exe) = std::env::current_exe() {
+        if cur_exe != setup_copy {
+            let _ = std::fs::copy(&cur_exe, &setup_copy);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let exe_str = exe_path.to_string_lossy().to_string();
+        let dir_str = dir.to_string_lossy().to_string();
+        let setup_str = setup_copy.to_string_lossy().to_string();
+
+        if desktop_shortcut {
+            if let Some(desktop) = dirs::desktop_dir() {
+                let lnk = desktop.join("Volna.lnk");
+                create_shortcut(&lnk.to_string_lossy(), &exe_str, &dir_str, CREATE_NO_WINDOW);
+            }
+        }
+        if start_menu_shortcut {
+            if let Some(mut start) = dirs::data_dir() {
+                start.push("Microsoft");
+                start.push("Windows");
+                start.push("Start Menu");
+                start.push("Programs");
+                let _ = std::fs::create_dir_all(&start);
+                let lnk = start.join("Volna.lnk");
+                create_shortcut(&lnk.to_string_lossy(), &exe_str, &dir_str, CREATE_NO_WINDOW);
+            }
+        }
+
+        write_registry(&dir_str, &exe_str, &setup_str, "0.1.0");
+    }
+
+    if launch_after {
+        let _ = Command::new(&exe_path).spawn();
+    }
+
+    Ok(exe_path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn update_from_github(install_dir: String, launch_after: bool) -> Result<String, String> {
+    let dir = PathBuf::from(install_dir.trim());
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Не удалось открыть папку: {e}"))?;
+    let exe_path = dir.join("volna.exe");
+    let setup_copy = dir.join("Volna-Setup.exe");
+
+    let client = reqwest::Client::builder()
+        .user_agent("Volna-Setup/0.1.0")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let mut remote_bytes: Option<Vec<u8>> = None;
+    let mut remote_tag = String::from("0.1.0");
+
+    if let Ok(resp) = client.get(GITHUB_RELEASE_API).send().await {
+        if resp.status().is_success() {
+            if let Ok(json) = resp.json::<Value>().await {
+                if let Some(tag) = json.get("tag_name").and_then(|t| t.as_str()) {
+                    remote_tag = tag.trim_start_matches('v').to_string();
+                }
+                if let Some(assets) = json.get("assets").and_then(|a| a.as_array()) {
+                    let asset_url = assets.iter().find_map(|a| {
+                        let name = a.get("name")?.as_str()?.to_lowercase();
+                        if name == "volna.exe" || (name.contains("volna") && name.ends_with(".exe") && !name.contains("setup")) {
+                            a.get("browser_download_url")?.as_str().map(|s| s.to_string())
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(dl_url) = asset_url {
+                        if let Ok(bin_resp) = client.get(&dl_url).send().await {
+                            if bin_resp.status().is_success() {
+                                if let Ok(bytes) = bin_resp.bytes().await {
+                                    if bytes.len() > 100_000 {
+                                        remote_bytes = Some(bytes.to_vec());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    kill_volna();
+
+    let status_msg = if let Some(bytes) = remote_bytes {
+        std::fs::write(&exe_path, bytes).map_err(|e| format!("Ошибка записи: {e}"))?;
+        format!("Обновлено с GitHub (v{remote_tag}): {}", exe_path.display())
+    } else {
+        std::fs::write(&exe_path, VOLNA_EXE).map_err(|e| format!("Ошибка записи: {e}"))?;
+        format!("Релиз GitHub ещё не найден — обновлено из локального пакета: {}", exe_path.display())
+    };
+
+    write_registry(
+        &dir.to_string_lossy(),
+        &exe_path.to_string_lossy(),
+        &setup_copy.to_string_lossy(),
+        &remote_tag,
+    );
+
+    if launch_after {
+        let _ = Command::new(&exe_path).spawn();
+    }
+
+    Ok(status_msg)
+}
+
+#[tauri::command]
+async fn uninstall_app(install_dir: String, remove_data: bool) -> Result<(), String> {
+    kill_volna();
+
+    let dir = PathBuf::from(install_dir.trim());
+    let exe_path = dir.join("volna.exe");
+    if exe_path.exists() {
+        std::fs::remove_file(&exe_path).map_err(|e| format!("Не удалось удалить volna.exe: {e}"))?;
+    }
+
+    let cur_exe = std::env::current_exe().ok();
+    let setup_copy = dir.join("Volna-Setup.exe");
+    if setup_copy.exists() && cur_exe.as_ref() != Some(&setup_copy) {
+        let _ = std::fs::remove_file(&setup_copy);
+    }
+
+    // Try removing install dir if empty
+    let _ = std::fs::remove_dir(&dir);
+
+    if let Some(desktop) = dirs::desktop_dir() {
+        let _ = std::fs::remove_file(desktop.join("Volna.lnk"));
+    }
+    if let Some(mut start) = dirs::data_dir() {
+        start.push("Microsoft");
+        start.push("Windows");
+        start.push("Start Menu");
+        start.push("Programs");
+        let _ = std::fs::remove_file(start.join("Volna.lnk"));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let _ = Command::new("reg")
+            .args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Volna", "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+
+    if remove_data {
+        if let Some(mut appdata) = dirs::data_dir() {
+            appdata.push("Volna");
+            if appdata.exists() {
+                let _ = std::fs::remove_dir_all(&appdata);
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn create_shortcut(lnk_path: &str, target_exe: &str, work_dir: &str, flags: u32) {
+    let ps = format!(
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.WorkingDirectory='{}';$s.IconLocation='{},0';$s.Save()",
+        lnk_path.replace('\'', "''"),
+        target_exe.replace('\'', "''"),
+        work_dir.replace('\'', "''"),
+        target_exe.replace('\'', "''")
+    );
+    let _ = Command::new("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+        .creation_flags(flags)
+        .output();
+}
+
+#[tauri::command]
+fn launch_installed(exe_path: String) {
+    let _ = Command::new(exe_path).spawn();
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "windows")]
+                {
+                    if window_vibrancy::apply_mica(&window, Some(true)).is_err() {
+                        let _ = window_vibrancy::apply_acrylic(&window, Some((14, 14, 22, 195)));
+                    }
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_default_install_dir,
+            get_install_status,
+            pick_install_dir,
+            run_install,
+            update_from_github,
+            uninstall_app,
+            launch_installed
+        ])
+        .run(tauri::generate_context!())
+        .expect("error running Volna Setup");
+}

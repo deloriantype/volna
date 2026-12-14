@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 250" width="250" height="250">
+  <!-- Фон -->
+  <rect width="250" height="250" rx="40" fill="#1a1a1a"/>
+
+  <!-- Windows 2000: 4 цветные панели с перспективным наклоном -->
+  <!-- Красная (верхний левый) -->
+  <polygon points="40,68 118,58 118,128 40,138" fill="#e8534a"/>
+  <!-- Зелёная (верхний правый) -->
+  <polygon points="124,57 202,47 202,118 124,128" fill="#5cb85c"/>
+  <!-- Синяя (нижний левый) -->
+  <polygon points="40,144 118,134 118,204 40,214" fill="#4a90d9"/>
+  <!-- Жёлтая (нижний правый) -->
+  <polygon points="124,133 202,123 202,194 124,204" fill="#f0c040"/>
+
+  <!-- Надпись 2000 -->
+  <text x="125" y="238" font-family="'Arial', sans-serif" font-size="32" font-weight="700"
+        fill="#ffffff" text-anchor="middle" letter-spacing="3">2000</text>
+</svg>

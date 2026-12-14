@@ -1,0 +1,27 @@
+{
+    "id": "1018aecf67e2b479ae45bddb",
+    "name": "CoverDownloader",
+    "description": "Скачивание обложек треков",
+    "version": "2.2.0",
+    "author": "dobryjigrok",
+    "type": "script",
+    "image": "logo.png",
+    "banner": "banner.png",
+    "libraryLogo": "logo.png",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "script",
+        "cover",
+        "download",
+        "utility"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [],
+    "fromPext": true,
+    "installSource": "store",
+    "storeAddonId": "3c4e5e35-3d29-4d0a-b9f4-12a358c15efb",
+    "packageHash": "7f785cf6da0a7d34caa26c9959c56090009c59a6a4e34262bc1dcef0f12d7537"
+}

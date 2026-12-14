@@ -1,0 +1,82 @@
+{
+    "sections": [
+        {
+            "title": "Позиционирование",
+            "items": [
+
+                {
+                    "id": "hideBanner",
+                    "name": "Скрыть «Моя волна обновилась»",
+                    "description": "Убирает баннер «Моя волна обновилась» в правом верхнем углу",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+
+                {
+                    "id": "hideVersion",
+                    "name": "Скрыть версию",
+                    "description": "Полностью скрыть номер версии",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                },
+
+                {
+                    "id": "verticalPosition",
+                    "name": "Вертикальное положение",
+                    "description": "Положение кнопки версии по вертикали",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "top",
+                            "name": "Вверху"
+                        },
+                        "2": {
+                            "event": "center",
+                            "name": "По центру"
+                        },
+                        "3": {
+                            "event": "bottom",
+                            "name": "Внизу"
+                        }
+                    },
+                    "defaultParameter": 1
+                }
+            ]
+        },
+        {
+            "title": "Внешний вид",
+            "items": [
+                {
+                    "id": "customBackground",
+                    "name": "Пользовательский фон",
+                    "description": "Изменить цвет фона кнопки версии",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                },
+                {
+                    "id": "backgroundColor",
+                    "name": "Цвет фона",
+                    "description": "Цвет фона кнопки версии",
+                    "type": "color",
+                    "input": "#1A1A1AFF",
+                    "defaultParameter": "#1a1a1a"
+                },
+                {
+                    "id": "opacity",
+                    "name": "Прозрачность (%)",
+                    "description": "Прозрачность кнопки версии (минимум 10% для видимости)",
+                    "type": "slider",
+                    "min": 10,
+                    "max": 100,
+                    "step": 5,
+                    "value": 100,
+                    "defaultParameter": 100
+                }
+            ]
+        }
+    ]
+}

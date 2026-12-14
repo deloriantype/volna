@@ -1,0 +1,141 @@
+{
+    "id": "betterplayer",
+    "name": "BetterPlayer",
+    "description": "Кастомизация для стандартного полноэкранного плеера",
+    "version": "2.0.1",
+    "author": [
+        "WolfySoCute",
+        "forea.adoxid"
+    ],
+    "type": "web-addon",
+    "image": "image.png",
+    "banner": "banner.png",
+    "preview": "",
+    "libraryLogo": "",
+    "css": "script.css",
+    "script": "script.js",
+    "tags": [
+        "customization",
+        "player"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://i.ibb.co/",
+        "https://i.postimg.cc/",
+        "https://files.catbox.moe/"
+    ],
+    "supportedVersions": [
+        ">=5.123.4"
+    ],
+    "settings": {
+        "sections": [
+            {
+                "title": "Управление",
+                "items": [
+                    {
+                        "id": "controlsEnabled",
+                        "name": "Новый вид управления плеером",
+                        "description": "Включить измененный вид панели управления плеером",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "controlsContentBackgroundStyle",
+                        "name": "Стиль фона элементов управления плеером",
+                        "value": 2,
+                        "defaultValue": 2,
+                        "type": "selector",
+                        "options": {
+                            "[\"number\",1]": {
+                                "event": "1",
+                                "name": "Отсутствует",
+                                "value": 1
+                            },
+                            "[\"number\",2]": {
+                                "event": "2",
+                                "name": "Темный с размытием",
+                                "value": 2
+                            },
+                            "[\"number\",3]": {
+                                "event": "3",
+                                "name": "Инвертированный",
+                                "value": 3
+                            }
+                        }
+                    }
+                ]
+            },
+            {
+                "title": "Фон",
+                "items": [
+                    {
+                        "id": "backgroundCover",
+                        "name": "Обложка на фон",
+                        "description": "Заменить фон плеера на обложку трека",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "backgroundImage",
+                        "name": "Своё фоновое изображение",
+                        "description": "Установить своё изображение для полноэкранного плеера",
+                        "value": "",
+                        "defaultValue": "",
+                        "type": "text"
+                    },
+                    {
+                        "id": "backgroundBrightness",
+                        "name": "Яркость (%)",
+                        "description": "Яркость фона полноэкранного плеера",
+                        "value": 100,
+                        "defaultValue": 100,
+                        "type": "slider",
+                        "min": 0,
+                        "max": 100,
+                        "step": 1
+                    },
+                    {
+                        "id": "backgroundBrightnessCorrection",
+                        "name": "Нормализация яркости",
+                        "description": "Автоматическое затемнение яркости фона плеера",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "backgroundBlur",
+                        "name": "Блюр (px)",
+                        "description": "Блюр фона полноэкранного плеера",
+                        "value": 8,
+                        "defaultValue": 8,
+                        "type": "slider",
+                        "min": 0,
+                        "max": 30,
+                        "step": 1
+                    }
+                ]
+            },
+            {
+                "title": "Дополнительное",
+                "items": [
+                    {
+                        "id": "debugMode",
+                        "name": "Debug режим",
+                        "description": "Включает debug логирование в консоли",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    }
+                ]
+            }
+        ]
+    },
+    "fromPext": true,
+    "installSource": "store",
+    "storeReleaseChannel": "stable",
+    "storeAddonId": "0c8fa44f-e4e9-480b-a55f-24d27f42677b",
+    "packageHash": "91f2ad954676e9e11b84bd7c9a9157a6314db7aea757c83d2b323e65fe9927f2"
+}

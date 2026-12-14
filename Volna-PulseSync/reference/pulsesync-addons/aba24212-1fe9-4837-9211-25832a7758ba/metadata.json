@@ -1,0 +1,66 @@
+{
+    "id": "yakubovich",
+    "name": "Yakubovich",
+    "description": "Добавляет кнопку вращения барабана в плеер Моей Волны для случайного выбора.",
+    "version": "2.0.0",
+    "author": "Xrisofor",
+    "type": "web-addon",
+    "image": "image.png",
+    "banner": "banner.png",
+    "preview": "preview.png",
+    "libraryLogo": "",
+    "css": "",
+    "script": "script.js",
+    "tags": [
+        "script",
+        "vibe",
+        "fun"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://www.myinstants.com/"
+    ],
+    "supportedVersions": [],
+    "settings": {
+        "sections": [
+            {
+                "title": "Барабан Якубовича",
+                "items": [
+                    {
+                        "id": "playMusic",
+                        "name": "Звуковое сопровождение",
+                        "description": "Воспроизводить звук крутящегося барабана. Длительность спина автоматически подстроится под длину аудиофайла.",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "audioFile",
+                        "name": "Кастомный звук",
+                        "description": "Вставьте прямую ссылку на аудиофайл из myinstants.com. По умолчанию используется классический звук вращения.",
+                        "value": "https://www.myinstants.com/media/sounds/vrashchaite-baraban-p-ch.mp3",
+                        "defaultValue": "https://www.myinstants.com/media/sounds/vrashchaite-baraban-p-ch.mp3",
+                        "type": "text"
+                    },
+                    {
+                        "id": "spinDuration",
+                        "name": "Длительность вращения (сек)",
+                        "description": "Используется, если звук выключен или ссылка недоступна.",
+                        "value": 5,
+                        "defaultValue": 5,
+                        "type": "slider",
+                        "min": 1,
+                        "max": 60,
+                        "step": 1
+                    }
+                ]
+            }
+        ]
+    },
+    "fromPext": true,
+    "installSource": "store",
+    "storeReleaseChannel": "stable",
+    "storeAddonId": "aba24212-1fe9-4837-9211-25832a7758ba",
+    "packageHash": "d8b50d747e31508590cc609a43d6ba1c79b5b1180cac624e2ae81169968aab92"
+}

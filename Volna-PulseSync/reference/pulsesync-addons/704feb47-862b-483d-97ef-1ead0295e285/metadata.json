@@ -1,0 +1,26 @@
+{
+    "id": "704feb47-862b-483d-97ef-1ead0295e285",
+    "name": "HideYandexLogo",
+    "description": "Скрывает лого Яндекс Музыки",
+    "version": "1.0.4",
+    "author": "dobryjigrok",
+    "type": "script",
+    "image": "logo.png",
+    "banner": "banner.png",
+    "libraryLogo": "logo.png",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "script",
+        "logo",
+        "hide"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [],
+    "fromPext": true,
+    "installSource": "store",
+    "storeAddonId": "704feb47-862b-483d-97ef-1ead0295e285",
+    "packageHash": "ded78b407da8ccd08147f1e13310ef925ce4c38f1b1d153d90796e2080ccfc81"
+}

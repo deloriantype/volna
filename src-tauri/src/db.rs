@@ -1,0 +1,375 @@
+use crate::models::{AppSettings, CustomPlaylist, FckCensorOverride, ListeningStats, Track, TrackSource};
+use anyhow::Result;
+use chrono::Local;
+use rusqlite::{params, Connection};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+pub struct Database {
+    conn: Mutex<Connection>,
+}
+
+impl Database {
+    pub fn open() -> Result<Self> {
+        let mut dir = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
+        dir.push("Volna");
+        std::fs::create_dir_all(&dir)?;
+        let db_path = dir.join("volna.db");
+        let conn = Connection::open(db_path)?;
+
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS listening_time (
+                date TEXT PRIMARY KEY,
+                seconds INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS slopless_cache (
+                cache_key TEXT PRIMARY KEY,
+                json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS fckcensor_overrides (
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                json TEXT NOT NULL,
+                PRIMARY KEY (entity_type, entity_id)
+            );
+            CREATE TABLE IF NOT EXISTS recent_tracks (
+                track_id TEXT PRIMARY KEY,
+                json TEXT NOT NULL,
+                played_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS custom_playlists (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                tracks_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS local_liked_tracks (
+                track_key TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                track_json TEXT NOT NULL,
+                liked_at INTEGER NOT NULL
+            );
+            ",
+        )?;
+
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn load_settings(&self) -> AppSettings {
+        let conn = self.conn.lock().unwrap();
+        let res: rusqlite::Result<String> = conn.query_row(
+            "SELECT value FROM settings WHERE key = 'app_settings'",
+            [],
+            |row| row.get(0),
+        );
+        match res {
+            Ok(json) => serde_json::from_str(&json).unwrap_or_default(),
+            Err(_) => AppSettings::default(),
+        }
+    }
+
+    pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
+        let json = serde_json::to_string(settings)?;
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('app_settings', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![json],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_listening_seconds(&self, seconds: u64) -> Result<()> {
+        if seconds == 0 {
+            return Ok(());
+        }
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO listening_time (date, seconds) VALUES (?1, ?2)
+             ON CONFLICT(date) DO UPDATE SET seconds = seconds + excluded.seconds",
+            params![today, seconds as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_listening_stats(&self) -> ListeningStats {
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let conn = self.conn.lock().unwrap();
+        let today_seconds: i64 = conn
+            .query_row(
+                "SELECT seconds FROM listening_time WHERE date = ?1",
+                params![today],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let total_seconds: i64 = conn
+            .query_row(
+                "SELECT COALESCE(SUM(seconds), 0) FROM listening_time",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+
+        ListeningStats {
+            today_seconds: today_seconds.max(0) as u64,
+            total_seconds: total_seconds.max(0) as u64,
+        }
+    }
+
+    pub fn get_slopless_cache(&self, key: &str, max_age_secs: i64) -> Option<String> {
+        let now = chrono::Utc::now().timestamp();
+        let conn = self.conn.lock().unwrap();
+        let res: rusqlite::Result<(String, i64)> = conn.query_row(
+            "SELECT json, updated_at FROM slopless_cache WHERE cache_key = ?1",
+            params![key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        );
+        if let Ok((json, updated_at)) = res {
+            if now - updated_at < max_age_secs {
+                return Some(json);
+            }
+        }
+        None
+    }
+
+    pub fn set_slopless_cache(&self, key: &str, json: &str) {
+        let now = chrono::Utc::now().timestamp();
+        let conn = self.conn.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO slopless_cache (cache_key, json, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(cache_key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
+            params![key, json, now],
+        );
+    }
+
+    pub fn save_fckcensor_override(&self, ov: &FckCensorOverride) -> Result<()> {
+        let json = serde_json::to_string(ov)?;
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO fckcensor_overrides (entity_type, entity_id, json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(entity_type, entity_id) DO UPDATE SET json = excluded.json",
+            params![ov.entity_type, ov.entity_id, json],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_fckcensor_override(&self, entity_type: &str, entity_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM fckcensor_overrides WHERE entity_type = ?1 AND entity_id = ?2",
+            params![entity_type, entity_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn load_fckcensor_overrides(&self) -> Vec<FckCensorOverride> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = match conn.prepare("SELECT json FROM fckcensor_overrides") {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        let rows = match stmt.query_map([], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return vec![],
+        };
+        rows.filter_map(|r| r.ok())
+            .filter_map(|j| serde_json::from_str::<FckCensorOverride>(&j).ok())
+            .collect()
+    }
+
+    pub fn record_recent_track(&self, track: &Track) {
+        let now = chrono::Utc::now().timestamp();
+        let Ok(json) = serde_json::to_string(track) else {
+            return;
+        };
+        let conn = self.conn.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT INTO recent_tracks (track_id, json, played_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(track_id) DO UPDATE SET json = excluded.json, played_at = excluded.played_at",
+            params![track.id, json, now],
+        );
+    }
+
+    pub fn get_recent_tracks(&self, limit: usize) -> Vec<Track> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = match conn.prepare(
+            "SELECT json FROM recent_tracks ORDER BY played_at DESC LIMIT ?1",
+        ) {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        let rows = match stmt.query_map(params![limit as i64], |r| r.get::<_, String>(0)) {
+            Ok(r) => r,
+            Err(_) => return vec![],
+        };
+        rows.filter_map(|r| r.ok())
+            .filter_map(|j| serde_json::from_str::<Track>(&j).ok())
+            .collect()
+    }
+
+    pub fn list_custom_playlists(&self) -> Vec<CustomPlaylist> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = match conn.prepare(
+            "SELECT id, title, tracks_json FROM custom_playlists ORDER BY created_at DESC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        let rows = match stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        }) {
+            Ok(r) => r,
+            Err(_) => return vec![],
+        };
+        rows.filter_map(|r| r.ok())
+            .map(|(id, title, tracks_json)| CustomPlaylist {
+                id,
+                title,
+                tracks: serde_json::from_str(&tracks_json).unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    pub fn create_custom_playlist(&self, title: &str) -> Result<CustomPlaylist> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let id = format!("cp_{now}");
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO custom_playlists (id, title, tracks_json, created_at) VALUES (?1, ?2, '[]', ?3)",
+            params![id, title, now],
+        )?;
+        Ok(CustomPlaylist {
+            id,
+            title: title.to_string(),
+            tracks: vec![],
+        })
+    }
+
+    pub fn add_track_to_custom_playlist(&self, playlist_id: &str, track: &Track) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let raw: String = conn.query_row(
+            "SELECT tracks_json FROM custom_playlists WHERE id = ?1",
+            params![playlist_id],
+            |r| r.get(0),
+        )?;
+        let mut tracks: Vec<Track> = serde_json::from_str(&raw).unwrap_or_default();
+        if !tracks.iter().any(|t| t.id == track.id) {
+            tracks.push(track.clone());
+        }
+        let updated = serde_json::to_string(&tracks)?;
+        conn.execute(
+            "UPDATE custom_playlists SET tracks_json = ?1 WHERE id = ?2",
+            params![updated, playlist_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_track_from_custom_playlist(&self, playlist_id: &str, track_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let raw: String = conn.query_row(
+            "SELECT tracks_json FROM custom_playlists WHERE id = ?1",
+            params![playlist_id],
+            |r| r.get(0),
+        )?;
+        let mut tracks: Vec<Track> = serde_json::from_str(&raw).unwrap_or_default();
+        tracks.retain(|t| t.id != track_id);
+        let updated = serde_json::to_string(&tracks)?;
+        conn.execute(
+            "UPDATE custom_playlists SET tracks_json = ?1 WHERE id = ?2",
+            params![updated, playlist_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_custom_playlist(&self, playlist_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM custom_playlists WHERE id = ?1", params![playlist_id])?;
+        Ok(())
+    }
+
+    pub fn save_local_liked_track(&self, track: &Track) -> Result<()> {
+        let src = match track.source {
+            TrackSource::Yandex => "yandex",
+            TrackSource::Soundcloud => "soundcloud",
+            #[allow(unreachable_patterns)]
+            _ => "spotify",
+        };
+        let key = format!("{src}:{}", track.id);
+        let json = serde_json::to_string(track)?;
+        let now = chrono::Utc::now().timestamp_millis();
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO local_liked_tracks (track_key, source, track_json, liked_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(track_key) DO UPDATE SET track_json = excluded.track_json, liked_at = excluded.liked_at",
+            params![key, src, json, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_local_liked_track(&self, source: &str, track_id: &str) -> Result<()> {
+        let key = format!("{source}:{track_id}");
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM local_liked_tracks WHERE track_key = ?1",
+            params![key],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_local_liked_tracks(&self, source: Option<&str>) -> Vec<Track> {
+        let conn = self.conn.lock().unwrap();
+        let query = match source {
+            Some(_) => "SELECT track_json FROM local_liked_tracks WHERE source = ?1 ORDER BY liked_at DESC",
+            None => "SELECT track_json FROM local_liked_tracks ORDER BY liked_at DESC",
+        };
+        let mut stmt = match conn.prepare(query) {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        let out: Vec<Track> = if let Some(src) = source {
+            stmt.query_map(params![src], |r| r.get::<_, String>(0))
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.ok())
+                .filter_map(|j| serde_json::from_str::<Track>(&j).ok())
+                .collect()
+        } else {
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.ok())
+                .filter_map(|j| serde_json::from_str::<Track>(&j).ok())
+                .collect()
+        };
+        out
+    }
+
+    pub fn get_local_liked_keys(&self) -> Vec<String> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = match conn.prepare("SELECT track_key FROM local_liked_tracks") {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        stmt.query_map([], |r| r.get::<_, String>(0))
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.ok())
+            .collect()
+    }
+}

@@ -1,0 +1,28 @@
+Copyright (c) 2026 Desai0. All rights reserved.
+
+END USER LICENSE AGREEMENT (EULA)
+
+This software, including its associated client modules, cloud APIs, and synchronized data payloads (collectively, the "Software and API"), is strictly proprietary. Access to the cloud-based functionalities is granted exclusively via an authorized API token. By accessing or using this Software, you agree to the following absolute terms:
+
+1. Grant of License: 
+You are granted a limited, personal, non-exclusive, non-transferable, and fully revocable license to use the Software and connect to its cloud infrastructure solely for your personal, non-commercial purposes. 
+
+2. Strict Prohibitions: 
+Under no circumstances are you permitted to:
+   - Reverse engineer, decompile, disassemble, deobfuscate, decrypt, or attempt to extract the source code or underlying server logic of the Software.
+   - Circumvent, bypass, spoof, or disable any security features, API rate-limits, DRM, or device fingerprinting integrated into the ecosystem.
+   - Redistribute, leak, resell, rent, or publicly share any client files, API tokens, or server payloads.
+   - Modify, copy, or create derivative works based on any part of the Software or its API responses.
+
+3. Token Security & Fair Use: 
+Your API token is strictly personal and intended to authenticate your specific devices with the cloud infrastructure. Account sharing or simultaneous usage across unauthorized or excessive devices is forbidden. The author utilizes automated systems (including device fingerprinting and request analysis) to maintain server stability and prevent API abuse. Any detected sharing, spoofing, or unauthorized access will result in immediate permanent suspension of your API token without a refund or prior notice.
+
+4. No Warranty: 
+The Software and its cloud features are provided "as is", without warranty of any kind, express or implied. The author shall not be held liable for any claims, damages, service interruptions, or other liabilities arising from the use of this software or its reliance on external servers.
+
+5. Third-Party Integrations: 
+This Project is an independent, third-party software ecosystem that interacts with external streaming platforms (including, but not limited to, Yandex Music). This Project is not affiliated with, endorsed, or sponsored by Yandex or any other streaming provider. Use of this Project may be subject to the Terms of Service of those respective platforms. It is your sole responsibility to ensure that your use of this software complies with the policies of any third-party services you interact with.
+
+Any violation of these terms automatically and immediately terminates your license and all associated access rights to the cloud infrastructure.
+
+By installing, accessing, or using this addon (software), you expressly agree to be bound by the terms of the [Public Offer (Terms of Use)](https://telegra.ph/POLZOVATELSKOE-SOGLASHENIE-PUBLICHNAYA-OFERTA-05-29-2) and the [Privacy Policy](https://telegra.ph/POLITIKA-KONFIDENCIALNOSTI-I-OBRABOTKI-OBEZLICHENNYH-DANNYH-05-29). If you do not agree to these terms, do not install or use this software.

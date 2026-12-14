@@ -1,0 +1,29 @@
+{
+    "id": "b4e504572ff41522f8fa96df",
+    "name": "HideVibeWheel",
+    "description": "Скрывает колесо «Моей волны» и центрирует Мою волну",
+    "version": "1.0.3",
+    "author": [
+        "dobryjigrok",
+        "dieugh"
+    ],
+    "type": "script",
+    "image": "logo.png",
+    "banner": "banner.png",
+    "libraryLogo": "logo.png",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "script",
+        "vibe",
+        "clean"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [],
+    "fromPext": true,
+    "installSource": "store",
+    "storeAddonId": "20c3f22e-f7b6-4aeb-b2a1-b43253c61816",
+    "packageHash": "40bc6f19658ba5c67f7eb6480d58e987ab622a34ee5b18c2acf8113b574526ce"
+}

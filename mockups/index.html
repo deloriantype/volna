@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ru" data-style="apple" data-mode="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Volna — дизайн-макет v3</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&family=Oswald:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div id="p5-decor" aria-hidden="true">
+    <div class="p5-slash s1"></div>
+    <div class="p5-slash s2"></div>
+    <div class="p5-slash s3"></div>
+    <div class="p5-halftone"></div>
+    <div class="p5-grunge"></div>
+    <!-- Subtle comic ink stars & jazz shards -->
+    <svg class="p5-ink-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+      <polygon class="ink-shard a" points="1180,-40 1640,120 1560,340 1090,140"/>
+      <polygon class="ink-shard b" points="-60,640 420,760 360,960 -100,920"/>
+      <g class="ink-star" transform="translate(1410,165) rotate(-14)">
+        <polygon points="0,-62 15,-18 62,-16 24,12 38,58 0,30 -38,58 -24,12 -62,-16 -15,-18"/>
+      </g>
+      <g class="ink-star sm" transform="translate(1285,255) rotate(19)">
+        <polygon points="0,-28 7,-8 28,-7 11,5 17,26 0,14 -17,26 -11,5 -28,-7 -7,-8"/>
+      </g>
+    </svg>
+  </div>
+  <div id="edge-flash" aria-hidden="true"></div>
+
+  <!-- Skin change transition overlay -->
+  <div id="wipe" class="wipe" aria-hidden="true">
+    <div class="wipe-bars"><i></i><i></i><i></i></div>
+    <div class="wipe-text" id="wipe-text">TAKE YOUR HEART</div>
+  </div>
+
+  <!-- Frameless titlebar: только кнопки окна справа, без логотипа -->
+  <header class="titlebar">
+    <div class="tb-drag"></div>
+    <div class="tb-win auto-hide" id="tb-win">
+      <button class="tb-btn" onclick="showToast('Свернуть окно')">─</button>
+      <button class="tb-btn" onclick="document.documentElement.requestFullscreen?.().catch(()=>{})">□</button>
+      <button class="tb-btn close" onclick="showToast('Закрыть окно')">✕</button>
+    </div>
+  </header>
+
+  <div class="shell" id="shell">
+    <div class="main-row">
+
+      <!-- RAIL / SIDEBAR -->
+      <div class="rail-wrap">
+        <aside class="rail panel" id="rail">
+          <div class="brand">
+            <div class="logo-box" id="logo-box">
+              <!-- Apple / DrainWave logo: живая волна внутри стеклянного квадрата -->
+              <svg class="logo logo-apple" viewBox="0 0 40 40" aria-label="Volna">
+                <defs>
+                  <linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" style="stop-color: rgb(var(--dw-b))"/>
+                    <stop offset="1" style="stop-color: rgb(var(--dw-c))"/>
+                  </linearGradient>
+                  <clipPath id="lclip"><rect x="2" y="2" width="36" height="36" rx="11"/></clipPath>
+                </defs>
+                <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#lg1)"/>
+                <g clip-path="url(#lclip)">
+                  <path class="lw lw1" d="M-12 24 C-6 12 0 12 6 24 S18 36 24 24 S36 12 42 24 S54 36 60 24"/>
+                  <path class="lw lw2" d="M-12 19 C-6 8 0 8 6 19 S18 30 24 19 S36 8 42 19 S54 30 60 19"/>
+                  <path class="lw lw3" d="M-12 29 C-6 18 0 18 6 29 S18 40 24 29 S36 18 42 29 S54 40 60 29"/>
+                </g>
+                <rect x="2" y="2" width="36" height="36" rx="11" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1"/>
+              </svg>
+              <!-- Persona logo: sharp cobalt/crimson ink shard + V -->
+              <svg class="logo logo-p5" viewBox="0 0 40 40" aria-label="Volna">
+                <polygon points="4,7 37,2 35,34 6,38" fill="var(--p-acc2)"/>
+                <polygon points="2,4 35,5 38,32 5,36" fill="#0d0e15" stroke="var(--p-ink-line)" stroke-width="1.5"/>
+                <polygon points="10,11 16,11 20,24 24,11 30,11 22.5,31 17.5,31" fill="var(--p-acc1)"/>
+                <polygon points="11.5,11 16,11 20,24 24,11 28.5,11 22,29 18,29" fill="#f5f2eb"/>
+              </svg>
+            </div>
+            <div class="brand-copy">
+              <span class="brand-name">Volna</span>
+              <span class="brand-sub" id="brand-sub">DRAINWAVE</span>
+            </div>
+          </div>
+
+          <nav class="nav" id="nav">
+            <i class="nav-ind" id="nav-ind"></i>
+            <button class="nav-btn active" data-tab="wave"><span class="nav-ico">◉</span><span class="nav-lbl">Главная</span></button>
+            <button class="nav-btn" data-tab="search"><span class="nav-ico">⌕</span><span class="nav-lbl">Поиск</span></button>
+            <button class="nav-btn" data-tab="liked"><span class="nav-ico">♥</span><span class="nav-lbl">Любимые</span><span class="nav-pill" id="liked-badge">0</span></button>
+            <button class="nav-btn" data-tab="playlists"><span class="nav-ico">☰</span><span class="nav-lbl">Плейлисты</span></button>
+          </nav>
+
+          <div class="rail-foot">
+            <div class="time-card" title="YandexMusicTime">
+              <div class="tc-top"><span>⏱ Сегодня</span><b id="stat-today">2ч 48м</b></div>
+              <div class="tc-sub">Всего: <span id="stat-total">192ч 15м</span></div>
+            </div>
+            <div class="acc-pill" id="acc-pill" title="Аккаунты">
+              <span class="dot ym"></span><span class="acc-name">papadrain • Плюс</span><span class="dot sc"></span>
+            </div>
+            <button class="nav-btn set-btn" id="btn-settings"><span class="nav-ico">⚙</span><span class="nav-lbl">Настройки</span></button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- CONTENT -->
+      <main class="content panel" id="content">
+        <!-- WAVE -->
+        <section class="view active" id="view-wave">
+          <div class="hero" id="wave-hero">
+            <canvas id="wave-canvas" class="wave-canvas" aria-hidden="true"></canvas>
+            <div class="hero-bg"><img id="hero-bg-img" alt="" /></div>
+            <div class="hero-grunge" aria-hidden="true"></div>
+
+            <div class="hero-text">
+              <div class="hero-top-meta">
+                <div class="hero-kicker" id="hero-kicker">✦ ПЕРСОНАЛЬНЫЙ ПОТОК</div>
+                <span class="hero-live"><i class="live-dot"></i> LIVE FFT · 122 BPM</span>
+              </div>
+
+              <h1 class="hero-h1" id="hero-title">
+                <span class="apple-title">Моя волна</span>
+                <span class="p5-ransom" aria-label="Моя волна">
+                  <b class="rc r1">М</b><b class="rc r2">О</b><b class="rc r3">Я</b><span class="rsp"></span><b class="rc r4">В</b><b class="rc r5">О</b><b class="rc r2">Л</b><b class="rc r1">Н</b><b class="rc r6">А</b>
+                </span>
+              </h1>
+              <p class="hero-sub" id="hero-sub">Бесконечный поток ЯМ + SoundCloud, который дышит в такт твоему басу</p>
+
+              <div class="seg" id="mood-seg">
+                <i class="seg-thumb" id="seg-thumb"></i>
+                <button class="seg-btn active" data-mood="default">Моя волна</button>
+                <button class="seg-btn" data-mood="energetic">Бодрая</button>
+                <button class="seg-btn" data-mood="calm">Спокойная</button>
+                <button class="seg-btn" data-mood="happy">Весёлая</button>
+                <button class="seg-btn" data-mood="sad">Грустная</button>
+              </div>
+
+              <div class="hero-actions">
+                <button class="cta" id="btn-launch" data-ripple>▶ Слушать волну</button>
+                <button class="ghost-circle" id="btn-refresh" title="Перемешать поток">↻</button>
+                <span class="hero-hint" id="hero-next-hint">Далее: Beneath the Mask</span>
+              </div>
+            </div>
+
+            <div class="hero-stack" id="hero-stack" title="Кликни, чтобы запустить следующий трек волны">
+              <div class="stack-card sc3"><img id="stack-img-3" alt="" /></div>
+              <div class="stack-card sc2"><img id="stack-img-2" alt="" /></div>
+              <div class="stack-card sc1"><img id="stack-img-1" alt="" /><span class="stack-play">▶</span></div>
+              <div class="stack-badge" id="stack-badge">ON AIR</div>
+            </div>
+          </div>
+
+          <div class="sec"><div class="sec-head"><h2>Недавно слушали</h2></div><div class="recent-grid" id="recent-grid"></div></div>
+          <div class="sec"><div class="sec-head"><h2>Для вас</h2><span class="sec-sub">Персональные подборки</span></div><div class="h-scroll" id="foryou-row"></div></div>
+          <div class="sec"><div class="sec-head"><h2>Новые релизы</h2><span class="sec-sub">Клик открывает альбом</span></div><div class="h-scroll" id="releases-row"></div></div>
+          <div class="sec"><div class="sec-head"><h2>Чарт Яндекс Музыки</h2></div><div class="track-list" id="chart-list"></div></div>
+          <div class="sec"><div class="sec-head"><h2>Треки Моей волны</h2><span class="sec-sub" id="mood-label">Настроение: Моя волна</span></div><div class="track-list" id="wave-list"></div></div>
+        </section>
+
+        <!-- SEARCH -->
+        <section class="view" id="view-search">
+          <div class="search-wrap">
+            <div class="search-box"><span>⌕</span><input id="search-input" type="text" placeholder="Треки и артисты в Яндекс Музыке и SoundCloud…" /></div>
+            <div class="seg" id="src-seg"><i class="seg-thumb"></i>
+              <button class="seg-btn active" data-src="all">Всё</button>
+              <button class="seg-btn" data-src="yandex">Яндекс</button>
+              <button class="seg-btn" data-src="soundcloud">SoundCloud</button>
+            </div>
+          </div>
+          <div class="sec-head"><h2>Результаты</h2><span class="sec-sub" id="search-meta"></span></div>
+          <div class="track-list" id="search-list"></div>
+        </section>
+
+        <!-- LIKED -->
+        <section class="view" id="view-liked">
+          <div class="lib-head">
+            <h2>Любимые треки</h2>
+            <div class="seg" id="liked-seg"><i class="seg-thumb"></i>
+              <button class="seg-btn active" data-liked="yandex">Яндекс Музыка</button>
+              <button class="seg-btn" data-liked="soundcloud">SoundCloud</button>
+            </div>
+            <input class="filter-inp" id="liked-filter" type="text" placeholder="Фильтр по названию или артисту…" />
+          </div>
+          <div class="track-list" id="liked-list"></div>
+        </section>
+
+        <!-- PLAYLISTS -->
+        <section class="view" id="view-playlists">
+          <div class="lib-head"><button class="ghost-circle hidden" id="btn-pl-back">←</button><h2 id="pl-title">Плейлисты</h2></div>
+          <div class="pl-grid" id="pl-grid"></div>
+          <div class="track-list hidden" id="pl-tracks"></div>
+        </section>
+
+        <!-- ALBUM -->
+        <section class="view" id="view-album">
+          <button class="back-pill" id="btn-album-back">← Назад</button>
+          <div class="album-hero" id="album-hero"></div>
+          <div class="track-list" id="album-tracks"></div>
+        </section>
+      </main>
+    </div>
+
+    <!-- PLAYER -->
+    <footer class="player panel" id="player">
+      <div class="bg-prog" id="bg-prog"></div>
+      <div class="pl-left">
+        <button class="cover" id="pb-cover" title="Сцена DrainWave (F)"><img id="pb-cover-img" alt="" /></button>
+        <div class="pl-meta">
+          <div class="pl-title-row">
+            <span class="pl-title" id="pb-title">—</span>
+            <span class="badge ym" id="pb-src">YM</span>
+            <span class="badge fck hidden" id="pb-fck">FCK</span>
+            <span class="badge ai hidden" id="pb-ai">ИИ</span>
+          </div>
+          <div class="pl-artist" id="pb-artist">—</div>
+        </div>
+        <div class="pl-quick">
+          <button class="ib like-btn" id="btn-like" title="Нравится"><svg class="heart" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>
+          <button class="ib" id="btn-copy" title="CopyTrackName"><span class="ib-ico">⧉</span></button>
+          <button class="ib" id="btn-dl" title="CoverDownloader"><span class="ib-ico">↓</span></button>
+          <button class="ib" id="btn-info" title="BetterInfo & FckCensor"><span class="ib-ico">ⓘ</span></button>
+        </div>
+      </div>
+
+      <div class="pl-center">
+        <div class="transport">
+          <button class="ib" id="btn-shuffle" title="Перемешать"><span class="ib-ico">⇄</span></button>
+          <button class="ib" id="btn-prev"><span class="ib-ico">⏮</span></button>
+          <button class="play" id="btn-play" data-ripple>▶</button>
+          <button class="ib" id="btn-next"><span class="ib-ico">⏭</span></button>
+          <button class="ib" id="btn-repeat" title="Повтор"><span class="ib-ico">↻</span></button>
+        </div>
+        <div class="seek">
+          <span class="tl" id="t-cur">0:00</span>
+          <input type="range" id="seek-bar" min="0" max="100" step="0.2" value="0" />
+          <span class="tl" id="t-dur">0:00</span>
+        </div>
+      </div>
+
+      <div class="pl-right">
+        <button class="ib" id="btn-synth" title="Демо-бит WebAudio"><span class="ib-ico">♪</span></button>
+        <input type="range" id="vol-bar" min="0" max="1" step="0.01" value="0.8" />
+        <button class="ib" id="btn-queue" title="Очередь"><span class="ib-ico">☰</span></button>
+        <button class="ib" id="btn-stage" title="Сцена DrainWave (F)"><span class="ib-ico">⤢</span></button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- QUEUE / INFO DRAWERS -->
+  <aside class="drawer panel hidden" id="queue-drawer">
+    <div class="drawer-head"><h3 id="queue-title">Очередь</h3><button class="ib" id="btn-close-queue"><span class="ib-ico">✕</span></button></div>
+    <div class="drawer-list" id="queue-list"></div>
+  </aside>
+  <aside class="drawer panel hidden" id="info-drawer">
+    <div class="drawer-head"><h3>BetterInfo & FckCensor</h3><button class="ib" id="btn-close-info"><span class="ib-ico">✕</span></button></div>
+    <div class="kv-list" id="kv-list"></div>
+    <div class="fck-ed">
+      <h4>Ручная подмена (FckCensor)</h4>
+      <label>Название<input id="fck-title" type="text" /></label>
+      <label>Исполнитель<input id="fck-artist" type="text" /></label>
+      <div class="fck-row"><button class="cta sm" id="btn-fck-save" data-ripple>Сохранить</button><button class="ib" id="btn-fck-clear" title="Сбросить"><span class="ib-ico">🗑</span></button></div>
+    </div>
+  </aside>
+
+  <!-- STAGE (без винила) -->
+  <div class="stage hidden layout-cover3d" id="stage">
+    <div class="vhs-scan"></div><div class="vhs-band"></div>
+    <div class="cinema top"></div><div class="cinema bottom"></div>
+    <div class="stage-top">
+      <div class="pills" id="layout-pills">
+        <button class="pill active" data-layout="cover3d">▣ 3D Обложка</button>
+        <button class="pill" data-layout="tiktok">▤ TikTok Edit</button>
+        <button class="pill" data-layout="vhs">▥ Cyber VHS</button>
+        <button class="pill" data-layout="zen">✦ Zen</button>
+      </div>
+      <div class="pills" id="lyric-pills">
+        <button class="pill active" data-ls="gradient">Градиент</button>
+        <button class="pill" data-ls="apple">Apple</button>
+        <button class="pill" data-ls="neon">Неон</button>
+        <button class="pill" data-ls="chrome">Хром</button>
+        <button class="pill" data-ls="highlight">Плашка</button>
+      </div>
+      <button class="ghost-circle" id="btn-close-stage">✕</button>
+    </div>
+    <div class="stage-body">
+      <div class="stage-left">
+        <div class="art" id="stage-art"><img id="stage-art-img" alt="" /></div>
+        <div class="st-meta"><h2 id="st-title">—</h2><p id="st-artist">—</p></div>
+        <div class="spectrum" id="spectrum"></div>
+        <div class="st-ctl">
+          <button class="ghost-circle" id="st-prev">⏮</button>
+          <button class="play lg" id="st-play" data-ripple>⏸</button>
+          <button class="ghost-circle" id="st-next">⏭</button>
+        </div>
+      </div>
+      <div class="lyrics style-gradient" id="lyrics"></div>
+    </div>
+    <div class="st-prog">
+      <span id="st-cur">0:00</span>
+      <div class="prog-hit" id="prog-hit"><div class="prog-trk"><div class="prog-fill" id="prog-fill"></div></div></div>
+      <span id="st-dur">0:00</span>
+    </div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div class="backdrop hidden" id="settings">
+    <div class="modal panel">
+      <div class="drawer-head"><h2>Настройки Volna</h2><button class="ib" id="btn-close-settings"><span class="ib-ico">✕</span></button></div>
+      <div class="seg wide" id="set-seg"><i class="seg-thumb"></i>
+        <button class="seg-btn active" data-pane="skins">Оформление</button>
+        <button class="seg-btn" data-pane="accounts">Аккаунты</button>
+        <button class="seg-btn" data-pane="visuals">DrainWave</button>
+        <button class="seg-btn" data-pane="modules">Модули</button>
+      </div>
+
+      <div class="pane active" id="pane-skins">
+        <p class="hint">Скин меняется с анимацией. Тёмная и светлая версии есть у обоих стилей.</p>
+        <div class="skin-grid" id="skin-grid">
+          <button class="skin-card active" data-preset="apple-dark"><div class="sk-prev sk-ad"><i></i><i></i><i></i></div><b>Apple × DrainWave</b><span>Dark · Aurora Glass</span></button>
+          <button class="skin-card" data-preset="apple-light"><div class="sk-prev sk-al"><i></i><i></i><i></i></div><b>Apple × DrainWave</b><span>Light · Pearl Glass</span></button>
+          <button class="skin-card" data-preset="persona-dark"><div class="sk-prev sk-pd"><i></i><i></i><i></i></div><b>Persona Jazz</b><span>Dark · Midnight Velvet</span></button>
+          <button class="skin-card" data-preset="persona-light"><div class="sk-prev sk-pl"><i></i><i></i><i></i></div><b>Persona Jazz</b><span>Light · Shibuya Zine</span></button>
+        </div>
+        <label class="chk"><input type="checkbox" id="opt-anim" checked /> Анимации интерфейса и смены скина</label>
+      </div>
+
+      <div class="pane" id="pane-accounts">
+        <div class="auth"><span class="dot ym"></span><div><b>papadrain</b><div class="hint">Яндекс Плюс · вход в 1 клик через Яндекс ID</div></div><button class="ym-btn" onclick="showToast('Окно Яндекс ID')">Переподключить</button></div>
+        <div class="auth"><span class="dot sc"></span><div><b>drain_sc</b><div class="hint">SoundCloud OAuth подключён</div></div><button class="sc-btn" onclick="showToast('Окно SoundCloud')">SoundCloud</button></div>
+        <label class="inp-l">Прокси только для SoundCloud<input type="text" value="socks5://127.0.0.1:10808" /></label>
+      </div>
+
+      <div class="pane" id="pane-visuals">
+        <label class="chk"><input type="checkbox" id="opt-quake" checked /> Удар баса (Bass Quake)</label>
+        <label class="chk"><input type="checkbox" id="opt-progbg" checked /> Фоновая полоса прогресса в плеере</label>
+        <label class="chk"><input type="checkbox" id="opt-glow" checked /> Свечение и акцентная обводка панелей</label>
+        <label class="chk"><input type="checkbox" id="opt-blur" checked /> Блюр-фокус на неактивных строках лирики</label>
+        <label class="chk"><input type="checkbox" id="opt-hidetb" checked /> Hide TitleBar Buttons</label>
+      </div>
+
+      <div class="pane" id="pane-modules">
+        <label class="chk"><input type="checkbox" id="opt-fck" checked /> <b>FckCensor</b> — автоподмена и ручные подмены</label>
+        <label class="chk"><input type="checkbox" id="opt-slop" checked /> <b>Slopless</b> — маркировка ИИ-музыки</label>
+        <div class="auth"><div><b>Volna v0.1.0</b><div class="hint">Автообновления из GitHub Releases</div></div><button class="seg-btn plain" onclick="showToast('Установлена актуальная версия 0.1.0')">Проверить</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast panel hidden"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

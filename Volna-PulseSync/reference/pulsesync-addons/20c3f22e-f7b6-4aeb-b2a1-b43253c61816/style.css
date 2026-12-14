@@ -1,0 +1,116 @@
+/* HideVibeWheel */
+
+/* Hide wheel — slides out from behind the navbar */
+.swiper.VibePage_wheel__E_p8_,
+.swiper[class*="VibePage_wheel"] {
+    position: fixed !important;
+    top: 0 !important;
+    left: var(--ps-navbar-width, 60px) !important;
+    width: 320px !important;
+    height: 100% !important;
+    transform: translateX(calc(-100% - var(--ps-navbar-width, 60px))) !important;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    z-index: 100 !important;
+}
+
+.swiper.VibePage_wheel__E_p8_:not(.ps-swiper-hidden-left),
+.swiper[class*="VibePage_wheel"]:not(.ps-swiper-hidden-left) {
+    transform: translateX(0) !important;
+}
+
+/* Clip hidden wheel behind navbar */
+[class*="VibePage_root"] {
+    position: relative !important;
+}
+
+.swiper.VibePage_wheel__E_p8_.ps-swiper-hidden-left,
+.swiper[class*="VibePage_wheel"].ps-swiper-hidden-left {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+
+/* Smooth meta shift */
+[class*="VibePage_meta"] {
+    transition: margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+/* Center layout */
+div:has(> .VibePage_meta__kWwRE) {
+    display: flex !important;
+    justify-content: center !important;
+}
+
+.VibePage_meta__kWwRE {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    max-width: 700px !important;
+    width: 100% !important;
+}
+
+.VibePage_context__CoYut {
+    align-self: center !important;
+}
+
+.VibePage_entityMeta__dhDch {
+    width: 100% !important;
+    display: flex !important;
+    justify-content: center !important;
+}
+
+.VibePage_textContainer__odK0M {
+    text-align: center !important;
+}
+
+.VibePage_playerBlock__b6ZRu {
+    width: 100% !important;
+}
+
+.VibePage_words__39Mii {
+    display: flex !important;
+    justify-content: center !important;
+    width: 100% !important;
+}
+
+/* Hide artist cover image, show text name */
+.VibeArtistCover_cover__AEtTV {
+    display: none !important;
+}
+
+.VibeDynamicArtists_root__Wbigy {
+    --dynamic-font-size: 96px !important;
+    --dynamic-line-height: 1.1 !important;
+    min-height: 200px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin-top: 5px !important;
+}
+
+.VibeDynamicArtists_root__Wbigy .VibePage_text__sPFhf,
+.VibeDynamicArtists_root__Wbigy span,
+.VibeDynamicArtists_root__Wbigy a {
+    font-size: var(--dynamic-font-size) !important;
+    line-height: var(--dynamic-line-height) !important;
+    text-align: center !important;
+}
+
+.SeparatedArtists_root_variant_breakWord__1sziE {
+    text-align: center !important;
+    justify-content: center !important;
+}
+
+/* Settings button - fixed at the same vertical level as the profile avatar */
+#ps-custom-settings-btn {
+    display: flex !important;
+    position: fixed !important;
+    bottom: var(--ps-btn-bottom, 16px) !important;
+    left: calc(51.5% + var(--ps-btn-offset, 0px)) !important;
+    transform: translateX(-50%) !important;
+    cursor: pointer !important;
+    z-index: 200 !important;
+    margin: 0 !important;
+    transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}

@@ -1,0 +1,55 @@
+{
+    "id": "dbcc49253774bd2d29f760e1",
+    "name": "FckCensor",
+    "description": "Автоматически убирает цензуру и позволяет делать это вручную.",
+    "version": "2.1.2",
+    "author": [
+        "Hazzz895",
+        "forea.adoxid"
+    ],
+    "type": "web-addon",
+    "image": "image.png",
+    "banner": "banner.png",
+    "preview": "preview.png",
+    "libraryLogo": "",
+    "css": "script.css",
+    "script": "script.js",
+    "tags": [
+        "Info",
+        "Script",
+        "Tools"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://github.com/",
+        "https://raw.githubusercontent.com/",
+        "https://pzomqvgckpgkshxhpite.supabase.co/",
+        "https://t2.genius.com/unsafe/",
+        "https://genius.com/",
+        "https://lrclib.net/"
+    ],
+    "supportedVersions": [],
+    "settings": {
+        "sections": [
+            {
+                "title": "Упрощённый режим",
+                "items": [
+                    {
+                        "id": "liteMode",
+                        "name": "Упрощённый режим",
+                        "description": "Переключает состояние Упрощённого Режима. Когда включено, подмениваются только аудиопотоки треков. Свойства сущностей (названия, обложки и др.) перестают подмениваться аддоном. Включите это если приложение не запускается или сильно нагружается. Подробнее читайте в FAQ.",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    }
+                ]
+            }
+        ]
+    },
+    "fromPext": true,
+    "installSource": "store",
+    "storeReleaseChannel": "stable",
+    "storeAddonId": "78d083c5-0510-4c41-b3de-41aab30a9fc5",
+    "packageHash": "8847bc01a43275d3174114c5b17c0e0c018d61536612710d10478bfd0dfa6538"
+}

@@ -1,0 +1,23 @@
+{
+    "id": "bassquake-stage",
+    "name": "BassQuake Stage",
+    "description": "Надстройка над сценой BassQuake: кнопки на обложке, свой генеративный фон для каждого трека и текст песни по словам с анимациями",
+    "version": "0.1.0",
+    "author": "deloriantype",
+    "type": "script",
+    "image": "image.png",
+    "banner": "banner.png",
+    "libraryLogo": "",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "visualizer",
+        "lyrics",
+        "bass"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [],
+    "installSource": "local"
+}

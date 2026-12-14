@@ -1,0 +1,196 @@
+{
+    "sections": [
+        {
+            "title": "Общее",
+            "items": [
+                {
+                    "id": "enabled",
+                    "name": "Включить BassQuake Stage",
+                    "description": "Работает внутри сцены BassQuake (кнопка справа внизу или Ctrl+Shift+B). Нужен включённый BassQuake",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "controls",
+                    "name": "Кнопки на обложке",
+                    "description": "Назад, пауза, вперёд и «нравится» появляются при наведении на обложку. Также ← → и пробел",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                }
+            ]
+        },
+        {
+            "title": "Фон",
+            "items": [
+                {
+                    "id": "bg",
+                    "name": "Генеративный фон",
+                    "description": "Свой фон для каждого трека: стиль и узор выбираются по треку, цвета — из обложки",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "bgStyle",
+                    "name": "Стиль фона",
+                    "description": "«По треку» — у каждого трека свой стиль",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "auto",
+                            "name": "По треку"
+                        },
+                        "2": {
+                            "event": "nebula",
+                            "name": "Туманность"
+                        },
+                        "3": {
+                            "event": "aurora",
+                            "name": "Сияние"
+                        },
+                        "4": {
+                            "event": "tunnel",
+                            "name": "Тоннель"
+                        },
+                        "5": {
+                            "event": "terrain",
+                            "name": "Горы спектра"
+                        },
+                        "6": {
+                            "event": "warp",
+                            "name": "Гиперпрыжок"
+                        },
+                        "7": {
+                            "event": "synth",
+                            "name": "Ретро-закат"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "bgIntensity",
+                    "name": "Яркость фона (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 10,
+                    "max": 100,
+                    "step": 5,
+                    "value": 85,
+                    "defaultParameter": 85
+                }
+            ]
+        },
+        {
+            "title": "Текст песни",
+            "items": [
+                {
+                    "id": "lyrics",
+                    "name": "Показывать текст",
+                    "description": "Берётся из синхронного текста Яндекс Музыки, если он есть у трека",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "lyricsMode",
+                    "name": "Как появляется",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "words",
+                            "name": "По словам"
+                        },
+                        "2": {
+                            "event": "line",
+                            "name": "Строкой"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "lyricsAnim",
+                    "name": "Анимация слов",
+                    "description": "«Микс» — у каждой строки своя",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "mix",
+                            "name": "Микс"
+                        },
+                        "2": {
+                            "event": "rise",
+                            "name": "Всплытие"
+                        },
+                        "3": {
+                            "event": "pop",
+                            "name": "Хлопок"
+                        },
+                        "4": {
+                            "event": "glitch",
+                            "name": "Глитч"
+                        },
+                        "5": {
+                            "event": "stretch",
+                            "name": "Растяжение"
+                        },
+                        "6": {
+                            "event": "drop",
+                            "name": "Падение"
+                        },
+                        "7": {
+                            "event": "flare",
+                            "name": "Вспышка"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "lyricsSize",
+                    "name": "Размер текста (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 50,
+                    "max": 200,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "ghostWord",
+                    "name": "Эхо слова",
+                    "description": "Текущее слово огромным полупрозрачным шрифтом на фоне",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "autoOpenLyrics",
+                    "name": "Открывать текст автоматически",
+                    "description": "Сам открывает панель синхронного текста, когда вы входите в сцену, и закрывает при выходе",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                }
+            ]
+        },
+        {
+            "title": "Отладка",
+            "items": [
+                {
+                    "id": "debug",
+                    "name": "Диагностика",
+                    "description": "Показывает стиль фона, найден ли текст и как определяется активная строка",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,262 @@
+{
+    "sections": [
+        {
+            "title": "Визуализация",
+            "items": [
+                {
+                    "id": "enabled",
+                    "name": "Включить BassQuake",
+                    "description": "Главный выключатель всех эффектов",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "vizMode",
+                    "name": "Режим",
+                    "description": "Что рисовать поверх интерфейса. В «Сцене» (Ctrl+Shift+B) выключенный режим заменяется сабвуфером",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "sub",
+                            "name": "Сабвуфер"
+                        },
+                        "2": {
+                            "event": "bars",
+                            "name": "Столбики"
+                        },
+                        "3": {
+                            "event": "scope",
+                            "name": "Кольцо-осциллограф"
+                        },
+                        "4": {
+                            "event": "off",
+                            "name": "Выключен"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "vizOpacity",
+                    "name": "Яркость визуализации (%)",
+                    "description": "Насколько заметна визуализация поверх интерфейса",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 100,
+                    "step": 5,
+                    "value": 35,
+                    "defaultParameter": 35
+                },
+                {
+                    "id": "vizSize",
+                    "name": "Размер (%)",
+                    "description": "Размер динамика / высота столбиков",
+                    "type": "slider",
+                    "min": 40,
+                    "max": 220,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "particles",
+                    "name": "Частицы",
+                    "description": "Пыль, которую разносит ударами баса",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "particleDensity",
+                    "name": "Количество частиц",
+                    "description": "",
+                    "type": "slider",
+                    "min": 10,
+                    "max": 150,
+                    "step": 10,
+                    "value": 50,
+                    "defaultParameter": 50
+                }
+            ]
+        },
+        {
+            "title": "Удар баса",
+            "items": [
+                {
+                    "id": "quake",
+                    "name": "Качать интерфейс",
+                    "description": "Весь интерфейс слегка увеличивается в такт басу",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "quakeAmp",
+                    "name": "Сила удара (%)",
+                    "description": "Общая амплитуда качания, тряски и пульсации обложки",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 300,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "shake",
+                    "name": "Тряска на ударах",
+                    "description": "Короткая дрожь на сильных ударах бочки",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "coverPulse",
+                    "name": "Пульсация обложки",
+                    "description": "Обложка в плеере качается вместе с басом",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "edgeFlash",
+                    "name": "Вспышка по краям",
+                    "description": "Свечение по краям окна на ударах",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "sensitivity",
+                    "name": "Чувствительность (%)",
+                    "description": "Выше — срабатывает на более слабые удары",
+                    "type": "slider",
+                    "min": 50,
+                    "max": 200,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "smoothing",
+                    "name": "Сглаживание",
+                    "description": "Выше — плавнее затухание, ниже — резче",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 90,
+                    "step": 5,
+                    "value": 40,
+                    "defaultParameter": 40
+                }
+            ]
+        },
+        {
+            "title": "Цвета",
+            "items": [
+                {
+                    "id": "colorSource",
+                    "name": "Источник цвета",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "cover",
+                            "name": "Обложка трека"
+                        },
+                        "2": {
+                            "event": "custom",
+                            "name": "Свой цвет"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "customColor",
+                    "name": "Свой цвет",
+                    "description": "Используется, если выбран «Свой цвет» или обложка чёрно-белая",
+                    "type": "color",
+                    "input": "#8a63b3",
+                    "defaultParameter": "#8a63b3"
+                },
+                {
+                    "id": "aura",
+                    "name": "Аура",
+                    "description": "Цветное свечение по углам окна, дышит вместе с музыкой",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "playerGlow",
+                    "name": "Свечение плеера",
+                    "description": "Подсветка панели плеера цветом обложки",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                }
+            ]
+        },
+        {
+            "title": "Сцена и производительность",
+            "items": [
+                {
+                    "id": "showButton",
+                    "name": "Кнопка «Сцена»",
+                    "description": "Круглая кнопка справа внизу. Сцена также открывается по Ctrl+Shift+B, закрывается по Esc",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "fps",
+                    "name": "Частота кадров",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "60",
+                            "name": "Как у монитора"
+                        },
+                        "2": {
+                            "event": "30",
+                            "name": "30 кадров/с"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "quality",
+                    "name": "Качество",
+                    "description": "Ниже — меньше нагрузка на видеокарту",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "high",
+                            "name": "Высокое"
+                        },
+                        "2": {
+                            "event": "mid",
+                            "name": "Среднее"
+                        },
+                        "3": {
+                            "event": "low",
+                            "name": "Низкое"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "debugHud",
+                    "name": "Диагностика",
+                    "description": "Показывает, откуда берётся звук, уровень баса и fps",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                }
+            ]
+        }
+    ]
+}

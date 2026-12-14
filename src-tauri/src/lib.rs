@@ -1,0 +1,1913 @@
+mod audio;
+mod cover;
+mod db;
+mod fckcensor;
+mod models;
+mod slopless;
+mod soundcloud;
+mod spotify;
+mod yandex;
+
+use audio::AudioEngine;
+use db::Database;
+use fckcensor::FckCensorEngine;
+use models::{
+    AlbumDetail, AppSettings, Artist, ArtistDetail, CustomPlaylist, DominantColors,
+    FckCensorOverride, HotkeysConfig, LandingData, ListeningStats, LyricsData, Playlist,
+    SearchResults, SoundCloudAccountInfo, SpotifyAccountInfo, Track, TrackSource, YandexAccountInfo,
+};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+pub struct AppState {
+    pub db: Arc<Database>,
+    pub settings: Mutex<AppSettings>,
+    pub ym_client: reqwest::Client,
+    pub sc_client: Mutex<reqwest::Client>,
+    pub sp_client: Mutex<reqwest::Client>,
+    pub fckcensor: Arc<FckCensorEngine>,
+    pub audio: AudioEngine,
+    pub uid: Mutex<Option<i64>>,
+    pub sc_user_id: Mutex<Option<u64>>,
+    pub prev_window_size: Mutex<Option<(u32, u32)>>,
+}
+
+#[tauri::command]
+async fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    Ok(state.settings.lock().unwrap().clone())
+}
+
+#[tauri::command]
+async fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<(), String> {
+    state.db.save_settings(&settings).map_err(|e| e.to_string())?;
+    state.audio.set_volume(settings.volume);
+    state.audio.set_eq(settings.eq_enabled, settings.eq_bands);
+    if let Ok(new_sc) = soundcloud::build_soundcloud_client(&settings.soundcloud_proxy) {
+        *state.sc_client.lock().unwrap() = new_sc;
+    }
+    if let Ok(new_sp) = spotify::build_spotify_client(&settings.spotify_proxy, &settings.soundcloud_proxy) {
+        *state.sp_client.lock().unwrap() = new_sp;
+    }
+    apply_global_hotkeys(&app, &settings.hotkeys);
+    *state.settings.lock().unwrap() = settings;
+    Ok(())
+}
+
+#[tauri::command]
+async fn verify_yandex_token(
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<YandexAccountInfo, String> {
+    let info = yandex::verify_token(&state.ym_client, &token)
+        .await
+        .map_err(|e| e.to_string())?;
+    *state.uid.lock().unwrap() = Some(info.uid);
+    Ok(info)
+}
+
+#[tauri::command]
+async fn get_wave_tracks(
+    state: State<'_, AppState>,
+    mood: Option<String>,
+    mix_soundcloud: Option<bool>,
+    mix_spotify: Option<bool>,
+) -> Result<Vec<Track>, String> {
+    let mut settings = state.settings.lock().unwrap().clone();
+    if settings.yandex_token.is_empty() {
+        return Err("Токен Яндекс Музыки не задан".into());
+    }
+    let mut tracks = yandex::get_wave_tracks(&state.ym_client, &settings.yandex_token, mood.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    enrich_tracks(&state, &settings, &mut tracks).await;
+
+    let mut queries: Vec<String> = Vec::new();
+    for t in &tracks {
+        if let Some(a) = t.artists.first() {
+            if !a.name.is_empty() && !queries.contains(&a.name) {
+                queries.push(a.name.clone());
+                if queries.len() >= 2 {
+                    break;
+                }
+            }
+        }
+    }
+
+    let should_mix_sc = mix_soundcloud.unwrap_or(settings.wave_mix_soundcloud);
+    let mut sc_pool: Vec<Track> = Vec::new();
+    if should_mix_sc && !tracks.is_empty() {
+        let sc_c = state.sc_client.lock().unwrap().clone();
+        if settings.soundcloud_client_id.is_empty() {
+            if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
+                settings.soundcloud_client_id = cid.clone();
+                let mut s = state.settings.lock().unwrap();
+                s.soundcloud_client_id = cid;
+                let _ = state.db.save_settings(&s);
+            }
+        }
+        if !settings.soundcloud_client_id.is_empty() {
+            for q in &queries {
+                if let Ok(found) = soundcloud::search_tracks(
+                    &sc_c,
+                    &settings.soundcloud_client_id,
+                    &settings.soundcloud_oauth_token,
+                    q,
+                )
+                .await
+                {
+                    sc_pool.extend(found.into_iter().filter(|t| t.available).take(3));
+                }
+            }
+        }
+    }
+
+    let should_mix_sp = mix_spotify.unwrap_or(settings.wave_mix_spotify);
+    let mut sp_pool: Vec<Track> = Vec::new();
+    if should_mix_sp && !tracks.is_empty() {
+        let sp_c = state.sp_client.lock().unwrap().clone();
+        let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
+        if !sp_tok.is_empty() {
+            let mut seen_norm: std::collections::HashSet<String> = tracks
+                .iter()
+                .map(|t| format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase()))
+                .collect();
+            for q in &queries {
+                if let Ok(found) = spotify::search_tracks(&sp_c, &sp_tok, q, 6).await {
+                    for t in found {
+                        let k = format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase());
+                        if seen_norm.insert(k) {
+                            sp_pool.push(t);
+                            if sp_pool.len() >= 6 {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if sp_pool.len() >= 6 {
+                    break;
+                }
+            }
+        }
+    }
+
+    if !sc_pool.is_empty() || !sp_pool.is_empty() {
+        let mut mixed = Vec::with_capacity(tracks.len() + sc_pool.len() + sp_pool.len());
+        let mut sc_iter = sc_pool.into_iter();
+        let mut sp_iter = sp_pool.into_iter();
+        for (i, t) in tracks.into_iter().enumerate() {
+            mixed.push(t);
+            if (i + 1) % 3 == 0 {
+                if let Some(sc_t) = sc_iter.next() {
+                    mixed.push(sc_t);
+                }
+            }
+            if (i + 1) % 4 == 1 {
+                if let Some(sp_t) = sp_iter.next() {
+                    mixed.push(sp_t);
+                }
+            }
+        }
+        tracks = mixed;
+    }
+
+    Ok(tracks)
+}
+
+#[tauri::command]
+async fn get_landing(state: State<'_, AppState>) -> Result<LandingData, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    if settings.yandex_token.is_empty() {
+        return Err("Токен Яндекс Музыки не задан".into());
+    }
+    let mut landing = yandex::get_landing(&state.ym_client, &settings.yandex_token)
+        .await
+        .map_err(|e| e.to_string())?;
+    enrich_tracks(&state, &settings, &mut landing.chart_tracks).await;
+    Ok(landing)
+}
+
+#[tauri::command]
+async fn get_album_detail(
+    state: State<'_, AppState>,
+    album_id: String,
+) -> Result<AlbumDetail, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let mut detail = match yandex::get_album_tracks(&state.ym_client, &settings.yandex_token, &album_id).await {
+        Ok(d) => d,
+        Err(e) => {
+            if settings.fckcensor_enabled {
+                if let Some(rebuilt) = state.fckcensor.build_album_detail_from_remote(&album_id) {
+                    rebuilt
+                } else {
+                    return Err(e.to_string());
+                }
+            } else {
+                return Err(e.to_string());
+            }
+        }
+    };
+
+    if settings.fckcensor_enabled {
+        let existing_ids: std::collections::HashSet<String> =
+            detail.tracks.iter().map(|t| t.id.clone()).collect();
+        let missing_ids = state
+            .fckcensor
+            .get_album_missing_track_ids(&album_id, &existing_ids);
+        let fetched_missing = if !missing_ids.is_empty() && !settings.yandex_token.is_empty() {
+            yandex::get_tracks_meta(&state.ym_client, &settings.yandex_token, &missing_ids)
+                .await
+                .unwrap_or_default()
+        } else {
+            vec![]
+        };
+        state.fckcensor.apply_to_album_detail(&mut detail, fetched_missing);
+    }
+
+    enrich_tracks(&state, &settings, &mut detail.tracks).await;
+    Ok(detail)
+}
+
+#[tauri::command]
+async fn get_recent_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    Ok(state.db.get_recent_tracks(12))
+}
+
+#[tauri::command]
+async fn get_artist_detail(
+    state: State<'_, AppState>,
+    source: TrackSource,
+    artist_id: String,
+) -> Result<ArtistDetail, String> {
+    let mut settings = state.settings.lock().unwrap().clone();
+    match source {
+        TrackSource::Yandex => {
+            let mut detail =
+                yandex::get_artist_detail(&state.ym_client, &settings.yandex_token, &artist_id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            enrich_tracks(&state, &settings, &mut detail.top_tracks).await;
+            Ok(detail)
+        }
+        TrackSource::Soundcloud => {
+            let sc_c = state.sc_client.lock().unwrap().clone();
+            if settings.soundcloud_client_id.is_empty() {
+                if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
+                    settings.soundcloud_client_id = cid.clone();
+                    let mut s = state.settings.lock().unwrap();
+                    s.soundcloud_client_id = cid;
+                    let _ = state.db.save_settings(&s);
+                }
+            }
+            soundcloud::get_artist_detail(
+                &sc_c,
+                &settings.soundcloud_client_id,
+                &settings.soundcloud_oauth_token,
+                &artist_id,
+            )
+            .await
+            .map_err(|e| e.to_string())
+        }
+        TrackSource::Spotify => {
+            let sp_c = state.sp_client.lock().unwrap().clone();
+            let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
+            if sp_tok.is_empty() {
+                return Err("Не удалось получить токен Spotify".into());
+            }
+            spotify::get_artist_detail(&sp_c, &sp_tok, &artist_id)
+                .await
+                .map_err(|e| e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+async fn dislike_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
+    let token = state.settings.lock().unwrap().yandex_token.clone();
+    let uid = ensure_uid(&state, &token).await?;
+    yandex::dislike_track(&state.ym_client, &token, uid, &track_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_custom_playlists(state: State<'_, AppState>) -> Result<Vec<CustomPlaylist>, String> {
+    Ok(state.db.list_custom_playlists())
+}
+
+#[tauri::command]
+async fn create_custom_playlist(
+    state: State<'_, AppState>,
+    title: String,
+) -> Result<CustomPlaylist, String> {
+    state
+        .db
+        .create_custom_playlist(&title)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn add_track_to_custom_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    track: Track,
+) -> Result<(), String> {
+    state
+        .db
+        .add_track_to_custom_playlist(&playlist_id, &track)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn remove_track_from_custom_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    track_id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .remove_track_from_custom_playlist(&playlist_id, &track_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_custom_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .delete_custom_playlist(&playlist_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let local_ym = state.db.get_local_liked_tracks(Some("yandex"));
+    let mut tracks = if !settings.yandex_token.is_empty() {
+        let uid = ensure_uid(&state, &settings.yandex_token).await?;
+        yandex::get_liked_tracks(&state.ym_client, &settings.yandex_token, uid)
+            .await
+            .unwrap_or_default()
+    } else {
+        vec![]
+    };
+
+    let mut seen: std::collections::HashSet<String> = tracks.iter().map(|t| t.id.clone()).collect();
+    let mut merged = Vec::with_capacity(local_ym.len() + tracks.len());
+    for lt in local_ym {
+        if seen.insert(lt.id.clone()) {
+            merged.push(lt);
+        }
+    }
+    merged.extend(tracks.drain(..));
+    enrich_tracks(&state, &settings, &mut merged).await;
+    Ok(merged)
+}
+
+#[tauri::command]
+async fn get_playlists(state: State<'_, AppState>) -> Result<Vec<Playlist>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    if settings.yandex_token.is_empty() {
+        return Ok(vec![]);
+    }
+    let uid = ensure_uid(&state, &settings.yandex_token).await?;
+    yandex::get_playlists(&state.ym_client, &settings.yandex_token, uid)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_pinned_artists(state: State<'_, AppState>) -> Result<Vec<Artist>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    if settings.yandex_token.is_empty() {
+        return Ok(vec![]);
+    }
+    let uid = ensure_uid(&state, &settings.yandex_token).await?;
+    yandex::get_liked_artists(&state.ym_client, &settings.yandex_token, uid)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_playlist_tracks(
+    state: State<'_, AppState>,
+    uid: i64,
+    kind: i64,
+) -> Result<Vec<Track>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let mut tracks = yandex::get_playlist_tracks(&state.ym_client, &settings.yandex_token, uid, kind)
+        .await
+        .map_err(|e| e.to_string())?;
+    enrich_tracks(&state, &settings, &mut tracks).await;
+    Ok(tracks)
+}
+
+#[tauri::command]
+async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchResults, String> {
+    let mut settings = state.settings.lock().unwrap().clone();
+    let sc_client = state.sc_client.lock().unwrap().clone();
+    let sp_client = state.sp_client.lock().unwrap().clone();
+
+    if settings.soundcloud_client_id.is_empty() {
+        if let Ok(cid) = soundcloud::discover_client_id(&sc_client).await {
+            settings.soundcloud_client_id = cid.clone();
+            *state.settings.lock().unwrap() = settings.clone();
+            let _ = state.db.save_settings(&settings);
+        }
+    }
+
+    let sp_tok = ensure_spotify_token(&state, &sp_client, &settings).await;
+
+    let ym_fut = yandex::search(&state.ym_client, &settings.yandex_token, &query);
+    let sc_fut = soundcloud::search_tracks(
+        &sc_client,
+        &settings.soundcloud_client_id,
+        &settings.soundcloud_oauth_token,
+        &query,
+    );
+    let sp_fut = async {
+        if sp_tok.is_empty() {
+            Ok(vec![])
+        } else {
+            spotify::search_tracks(&sp_client, &sp_tok, &query, 20).await
+        }
+    };
+
+    let (ym_res, sc_res, sp_res) = tokio::join!(ym_fut, sc_fut, sp_fut);
+    let mut yandex_tracks = ym_res.unwrap_or_default();
+    let soundcloud_tracks = sc_res.unwrap_or_default();
+    let spotify_tracks = sp_res.unwrap_or_default();
+
+    enrich_tracks(&state, &settings, &mut yandex_tracks).await;
+
+    Ok(SearchResults {
+        yandex_tracks,
+        soundcloud_tracks,
+        spotify_tracks,
+    })
+}
+
+#[tauri::command]
+async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track) -> Result<Track, String> {
+    let settings = state.settings.lock().unwrap().clone();
+
+    // Apply FckCensor metadata & audio overrides
+    if settings.fckcensor_enabled {
+        state.fckcensor.apply_to_track(&mut track);
+    }
+
+    // Check Slopless if enabled
+    if settings.slopless_enabled && track.source == TrackSource::Yandex && track.slopless.is_none() {
+        let a_ids: Vec<String> = track.artists.iter().map(|a| a.id.clone()).collect();
+        track.slopless = slopless::check_track(
+            &state.ym_client,
+            &state.db,
+            &track.id,
+            &a_ids,
+            settings.slopless_threshold,
+        )
+        .await;
+    }
+
+    if settings.slopless_enabled
+        && track.slopless.as_ref().map(|s| s.is_ai).unwrap_or(false)
+        && (settings.slopless_behavior == "skip" || settings.slopless_behavior == "dislike")
+    {
+        if settings.slopless_behavior == "dislike" && !settings.yandex_token.is_empty() {
+            if let Ok(uid) = ensure_uid(&state, &settings.yandex_token).await {
+                let _ = yandex::dislike_track(&state.ym_client, &settings.yandex_token, uid, &track.id).await;
+            }
+        }
+        let _ = app.emit("slopless-skipped", &track);
+        return Err("SLOPLESS_SKIP".into());
+    }
+
+    // Fetch audio bytes and start native CPAL playback
+    let bytes = match track.source {
+        TrackSource::Soundcloud => {
+            let sc_c = state.sc_client.lock().unwrap().clone();
+            let mut cid = settings.soundcloud_client_id.clone();
+            if cid.is_empty() {
+                if let Ok(discovered) = soundcloud::discover_client_id(&sc_c).await {
+                    cid = discovered.clone();
+                    let mut s = state.settings.lock().unwrap();
+                    s.soundcloud_client_id = discovered;
+                    let _ = state.db.save_settings(&s);
+                }
+            }
+            let (sc_bytes, sc_codec) = soundcloud::fetch_track_audio_bytes(
+                &sc_c,
+                &cid,
+                &settings.soundcloud_oauth_token,
+                &track.id,
+                track.stream_url.as_deref(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            track.codec = Some(sc_codec);
+            sc_bytes
+        }
+        TrackSource::Yandex => {
+            let (stream_url, client_to_use) =
+                if settings.fckcensor_enabled {
+                    if let Some(override_url) = state.fckcensor.get_audio_replacement(&track.id) {
+                        let sc_c = state.sc_client.lock().unwrap().clone();
+                        (override_url, sc_c)
+                    } else {
+                        let (url, bitrate, codec) =
+                            yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &track.id, &settings.audio_quality)
+                                .await
+                                .map_err(|e| e.to_string())?;
+                        track.bitrate = Some(bitrate);
+                        track.codec = Some(codec);
+                        (url, state.ym_client.clone())
+                    }
+                } else {
+                    let (url, bitrate, codec) =
+                        yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &track.id, &settings.audio_quality)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    track.bitrate = Some(bitrate);
+                    track.codec = Some(codec);
+                    (url, state.ym_client.clone())
+                };
+
+            client_to_use
+                .get(&stream_url)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?
+                .bytes()
+                .await
+                .map_err(|e| e.to_string())?
+                .to_vec()
+        }
+        TrackSource::Spotify => {
+            let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+            let q = format!("{artist_q} {}", track.title).trim().to_string();
+            let mut resolved_bytes: Option<Vec<u8>> = None;
+
+            if !settings.yandex_token.is_empty() && !q.is_empty() {
+                if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
+                    if let Some(best) = found.into_iter().find(|t| t.available) {
+                        if let Ok((url, bitrate, codec)) =
+                            yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &best.id, &settings.audio_quality).await
+                        {
+                            if let Ok(resp) = state.ym_client.get(&url).send().await {
+                                if let Ok(b) = resp.bytes().await {
+                                    track.bitrate = Some(bitrate);
+                                    track.codec = Some(codec);
+                                    if track.background_video_url.is_none() {
+                                        track.background_video_url = best.background_video_url;
+                                    }
+                                    resolved_bytes = Some(b.to_vec());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if resolved_bytes.is_none() && !q.is_empty() {
+                let sc_c = state.sc_client.lock().unwrap().clone();
+                let mut cid = settings.soundcloud_client_id.clone();
+                if cid.is_empty() {
+                    if let Ok(discovered) = soundcloud::discover_client_id(&sc_c).await {
+                        cid = discovered;
+                    }
+                }
+                if !cid.is_empty() {
+                    if let Ok(found) = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await {
+                        if let Some(best) = found.into_iter().find(|t| t.available) {
+                            if let Ok((sc_b, sc_c_codec)) = soundcloud::fetch_track_audio_bytes(
+                                &sc_c,
+                                &cid,
+                                &settings.soundcloud_oauth_token,
+                                &best.id,
+                                best.stream_url.as_deref(),
+                            )
+                            .await
+                            {
+                                track.codec = Some(sc_c_codec);
+                                track.bitrate = Some(128);
+                                resolved_bytes = Some(sc_b);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(bytes) = resolved_bytes {
+                bytes
+            } else if let Some(preview_url) = &track.stream_url {
+                let sp_c = state.sp_client.lock().unwrap().clone();
+                track.codec = Some("mp3".to_string());
+                sp_c.get(preview_url)
+                    .send()
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .bytes()
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .to_vec()
+            } else {
+                return Err("Не удалось найти аудиопоток для трека Spotify".into());
+            }
+        }
+    };
+
+    state
+        .audio
+        .play_bytes(bytes, track.duration_ms, track.codec.clone())
+        .map_err(|e| e.to_string())?;
+
+    state.db.record_recent_track(&track);
+
+    if let Some(tray) = app.tray_by_id("volna-tray") {
+        let artist = track
+            .artists
+            .first()
+            .map(|a| a.name.as_str())
+            .unwrap_or("Volna");
+        let _ = tray.set_tooltip(Some(format!("Volna — {} — {}", artist, track.title)));
+    }
+
+    // Extract dominant colors asynchronously
+    if let Some(cover_url) = track.cover_url.clone() {
+        let app_clone = app.clone();
+        let c = state.ym_client.clone();
+        tauri::async_runtime::spawn(async move {
+            let colors: DominantColors = cover::extract_dominant_colors(&c, &cover_url).await;
+            let _ = app_clone.emit("dominant-colors", colors);
+        });
+    }
+
+    Ok(track)
+}
+
+#[tauri::command]
+async fn set_eq(
+    state: State<'_, AppState>,
+    enabled: bool,
+    bands: [f32; 5],
+    preset: String,
+) -> Result<(), String> {
+    state.audio.set_eq(enabled, bands);
+    let mut s = state.settings.lock().unwrap();
+    s.eq_enabled = enabled;
+    s.eq_bands = bands;
+    s.eq_preset = preset;
+    state.db.save_settings(&s).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn download_track(
+    state: State<'_, AppState>,
+    mut track: Track,
+) -> Result<String, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    if settings.fckcensor_enabled {
+        state.fckcensor.apply_to_track(&mut track);
+    }
+
+    let (bytes, ext) = match track.source {
+        TrackSource::Soundcloud => {
+            let sc_c = state.sc_client.lock().unwrap().clone();
+            let mut cid = settings.soundcloud_client_id.clone();
+            if cid.is_empty() {
+                if let Ok(discovered) = soundcloud::discover_client_id(&sc_c).await {
+                    cid = discovered;
+                }
+            }
+            soundcloud::fetch_track_audio_bytes(
+                &sc_c,
+                &cid,
+                &settings.soundcloud_oauth_token,
+                &track.id,
+                track.stream_url.as_deref(),
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        TrackSource::Yandex => {
+            let (stream_url, client_to_use, codec) = if settings.fckcensor_enabled {
+                if let Some(override_url) = state.fckcensor.get_audio_replacement(&track.id) {
+                    (override_url, state.sc_client.lock().unwrap().clone(), "mp3".to_string())
+                } else {
+                    let (url, _, codec) =
+                        yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &track.id, &settings.audio_quality)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    (url, state.ym_client.clone(), codec)
+                }
+            } else {
+                let (url, _, codec) =
+                    yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &track.id, &settings.audio_quality)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                (url, state.ym_client.clone(), codec)
+            };
+            let b = client_to_use
+                .get(&stream_url)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?
+                .bytes()
+                .await
+                .map_err(|e| e.to_string())?
+                .to_vec();
+            (b, codec)
+        }
+        TrackSource::Spotify => {
+            let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+            let q = format!("{artist_q} {}", track.title).trim().to_string();
+            let mut found_bytes: Option<(Vec<u8>, String)> = None;
+            if !settings.yandex_token.is_empty() && !q.is_empty() {
+                if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
+                    if let Some(best) = found.into_iter().find(|t| t.available) {
+                        if let Ok((url, _, codec)) =
+                            yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &best.id, &settings.audio_quality).await
+                        {
+                            if let Ok(resp) = state.ym_client.get(&url).send().await {
+                                if let Ok(b) = resp.bytes().await {
+                                    found_bytes = Some((b.to_vec(), codec));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if found_bytes.is_none() && !q.is_empty() {
+                let sc_c = state.sc_client.lock().unwrap().clone();
+                let mut cid = settings.soundcloud_client_id.clone();
+                if cid.is_empty() {
+                    if let Ok(discovered) = soundcloud::discover_client_id(&sc_c).await {
+                        cid = discovered;
+                    }
+                }
+                if !cid.is_empty() {
+                    if let Ok(found) = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await {
+                        if let Some(best) = found.into_iter().find(|t| t.available) {
+                            if let Ok((sc_b, sc_c_codec)) = soundcloud::fetch_track_audio_bytes(
+                                &sc_c,
+                                &cid,
+                                &settings.soundcloud_oauth_token,
+                                &best.id,
+                                best.stream_url.as_deref(),
+                            )
+                            .await
+                            {
+                                found_bytes = Some((sc_b, sc_c_codec));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(res) = found_bytes {
+                res
+            } else if let Some(preview) = &track.stream_url {
+                let sp_c = state.sp_client.lock().unwrap().clone();
+                let b = sp_c.get(preview).send().await.map_err(|e| e.to_string())?.bytes().await.map_err(|e| e.to_string())?.to_vec();
+                (b, "mp3".to_string())
+            } else {
+                return Err("Не удалось скачать трек Spotify".into());
+            }
+        }
+    };
+
+    let clean_ext = match ext.as_str() {
+        "aac" | "he-aac" => "m4a",
+        other => other,
+    };
+    let artist_str = track
+        .artists
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let raw_name = if artist_str.is_empty() {
+        track.title.clone()
+    } else {
+        format!("{artist_str} - {}", track.title)
+    };
+    let safe_name: String = raw_name
+        .chars()
+        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '_' } else { c })
+        .collect();
+    let mut dir = dirs::download_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+    dir.push("Volna");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{safe_name}.{clean_ext}"));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn set_mini_player(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    let Some(win) = app.get_webview_window("main") else {
+        return Err("Окно main не найдено".into());
+    };
+    if enabled {
+        if let Ok(sz) = win.inner_size() {
+            let sf = win.scale_factor().unwrap_or(1.0);
+            let lw = (sz.width as f64 / sf).round() as u32;
+            let lh = (sz.height as f64 / sf).round() as u32;
+            if lw >= 640 && lh >= 400 {
+                *state.prev_window_size.lock().unwrap() = Some((lw, lh));
+            }
+        }
+        if win.is_maximized().unwrap_or(false) {
+            let _ = win.unmaximize();
+        }
+        let _ = win.set_min_size(Some(tauri::LogicalSize::new(340.0, 124.0)));
+        let _ = win.set_size(tauri::LogicalSize::new(388.0, 134.0));
+        let _ = win.set_always_on_top(true);
+    } else {
+        let _ = win.set_always_on_top(false);
+        let _ = win.set_min_size(Some(tauri::LogicalSize::new(960.0, 640.0)));
+        let (w, h) = state.prev_window_size.lock().unwrap().unwrap_or((1280, 820));
+        let _ = win.set_size(tauri::LogicalSize::new(w as f64, h as f64));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn audio_pause(state: State<'_, AppState>) -> Result<(), String> {
+    state.audio.pause();
+    Ok(())
+}
+
+#[tauri::command]
+async fn audio_resume(state: State<'_, AppState>) -> Result<(), String> {
+    state.audio.resume();
+    Ok(())
+}
+
+#[tauri::command]
+async fn audio_seek(state: State<'_, AppState>, position_ms: u64) -> Result<(), String> {
+    state.audio.seek(position_ms);
+    Ok(())
+}
+
+#[tauri::command]
+async fn audio_volume(state: State<'_, AppState>, volume: f32) -> Result<(), String> {
+    state.audio.set_volume(volume);
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_lyrics(
+    state: State<'_, AppState>,
+    track_id: String,
+    title: String,
+    artist: String,
+) -> Result<Option<LyricsData>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let sc_c = state.sc_client.lock().unwrap().clone();
+
+    if let Some(found) = yandex::get_lyrics(
+        &state.ym_client,
+        &sc_c,
+        &settings.yandex_token,
+        &track_id,
+        &title,
+        &artist,
+    )
+    .await
+    {
+        return Ok(Some(found));
+    }
+
+    if track_id.starts_with("sc:") && !settings.soundcloud_client_id.is_empty() {
+        if let Some(desc) = soundcloud::get_track_description(
+            &sc_c,
+            &settings.soundcloud_client_id,
+            &settings.soundcloud_oauth_token,
+            &track_id,
+        )
+        .await
+        {
+            return Ok(Some(LyricsData {
+                synced: false,
+                lines: vec![],
+                plain: Some(desc),
+                source: "soundcloud-description".to_string(),
+            }));
+        }
+    }
+
+    Ok(None)
+}
+
+#[tauri::command]
+async fn like_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
+    let token = state.settings.lock().unwrap().yandex_token.clone();
+    let uid = ensure_uid(&state, &token).await?;
+    yandex::like_track(&state.ym_client, &token, uid, &track_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn unlike_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
+    let token = state.settings.lock().unwrap().yandex_token.clone();
+    let uid = ensure_uid(&state, &token).await?;
+    yandex::unlike_track(&state.ym_client, &token, uid, &track_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_liked_track_ids(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let mut keys: Vec<String> = state.db.get_local_liked_keys();
+    let token = state.settings.lock().unwrap().yandex_token.clone();
+    if !token.is_empty() {
+        if let Ok(uid) = ensure_uid(&state, &token).await {
+            if let Ok(ym_ids) = yandex::get_liked_track_ids(&state.ym_client, &token, uid).await {
+                for id in ym_ids {
+                    let k = format!("yandex:{id}");
+                    if !keys.contains(&k) {
+                        keys.push(k);
+                    }
+                }
+            }
+        }
+    }
+    Ok(keys)
+}
+
+#[tauri::command]
+async fn toggle_like_track(
+    state: State<'_, AppState>,
+    track: Track,
+    liked: bool,
+) -> Result<(), String> {
+    let settings = state.settings.lock().unwrap().clone();
+    match track.source {
+        TrackSource::Yandex => {
+            if liked {
+                let _ = state.db.save_local_liked_track(&track);
+                if !settings.yandex_token.is_empty() {
+                    if let Ok(uid) = ensure_uid(&state, &settings.yandex_token).await {
+                        let _ = yandex::like_track(&state.ym_client, &settings.yandex_token, uid, &track.id).await;
+                    }
+                }
+            } else {
+                let _ = state.db.remove_local_liked_track("yandex", &track.id);
+                if !settings.yandex_token.is_empty() {
+                    if let Ok(uid) = ensure_uid(&state, &settings.yandex_token).await {
+                        let _ = yandex::unlike_track(&state.ym_client, &settings.yandex_token, uid, &track.id).await;
+                    }
+                }
+            }
+        }
+        TrackSource::Soundcloud => {
+            if liked {
+                state.db.save_local_liked_track(&track).map_err(|e| e.to_string())?;
+            } else {
+                state.db.remove_local_liked_track("soundcloud", &track.id).map_err(|e| e.to_string())?;
+            }
+        }
+        TrackSource::Spotify => {
+            let sp_c = state.sp_client.lock().unwrap().clone();
+            if liked {
+                state.db.save_local_liked_track(&track).map_err(|e| e.to_string())?;
+                if !settings.spotify_access_token.is_empty() {
+                    let _ = spotify::like_track(&sp_c, &settings.spotify_access_token, &track.id).await;
+                }
+            } else {
+                state.db.remove_local_liked_track("spotify", &track.id).map_err(|e| e.to_string())?;
+                if !settings.spotify_access_token.is_empty() {
+                    let _ = spotify::unlike_track(&sp_c, &settings.spotify_access_token, &track.id).await;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn download_cover(
+    state: State<'_, AppState>,
+    cover_url: String,
+    file_stem: String,
+) -> Result<String, String> {
+    cover::download_cover_to_downloads(&state.ym_client, &cover_url, &file_stem)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn refresh_fckcensor_list(state: State<'_, AppState>) -> Result<usize, String> {
+    let sc_c = state.sc_client.lock().unwrap().clone();
+    match state.fckcensor.refresh_remote(&state.ym_client).await {
+        Ok(n) => Ok(n),
+        Err(_) => state
+            .fckcensor
+            .refresh_remote(&sc_c)
+            .await
+            .map_err(|e| e.to_string()),
+    }
+}
+
+#[tauri::command]
+async fn save_fckcensor_override(
+    state: State<'_, AppState>,
+    override_item: FckCensorOverride,
+) -> Result<(), String> {
+    state
+        .db
+        .save_fckcensor_override(&override_item)
+        .map_err(|e| e.to_string())?;
+    state.fckcensor.reload_local(&state.db);
+    Ok(())
+}
+
+#[tauri::command]
+async fn delete_fckcensor_override(
+    state: State<'_, AppState>,
+    entity_type: String,
+    entity_id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .delete_fckcensor_override(&entity_type, &entity_id)
+        .map_err(|e| e.to_string())?;
+    state.fckcensor.reload_local(&state.db);
+    Ok(())
+}
+
+#[tauri::command]
+async fn list_fckcensor_overrides(state: State<'_, AppState>) -> Result<Vec<FckCensorOverride>, String> {
+    Ok(state.db.load_fckcensor_overrides())
+}
+
+#[tauri::command]
+async fn get_listening_stats(state: State<'_, AppState>) -> Result<ListeningStats, String> {
+    Ok(state.db.get_listening_stats())
+}
+
+#[tauri::command]
+async fn open_yandex_auth(app: AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("yandex-auth") {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let auth_url: tauri::Url = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d"
+        .parse()
+        .map_err(|e| format!("{e}"))?;
+
+    let handled = Arc::new(AtomicBool::new(false));
+    let app_handle = app.clone();
+
+    let init_script = r#"
+        (function() {
+            function check() {
+                var m = (location.hash + '&' + location.search).match(/access_token=([^&]+)/);
+                if (m && m[1]) {
+                    location.replace('https://volna.local/oauth-callback?token=' + encodeURIComponent(m[1]));
+                }
+            }
+            check();
+            window.addEventListener('hashchange', check);
+            setInterval(check, 250);
+        })();
+    "#;
+
+    WebviewWindowBuilder::new(&app, "yandex-auth", WebviewUrl::External(auth_url))
+        .title("Вход через Яндекс ID")
+        .inner_size(480.0, 680.0)
+        .center()
+        .initialization_script(init_script)
+        .on_navigation(move |url| {
+            let mut found_token: Option<String> = None;
+
+            if url.host_str() == Some("volna.local") {
+                for (k, v) in url.query_pairs() {
+                    if k == "token" && !v.is_empty() {
+                        found_token = Some(v.into_owned());
+                        break;
+                    }
+                }
+            } else if let Some(frag) = url.fragment() {
+                for pair in frag.split('&') {
+                    if let Some(val) = pair.strip_prefix("access_token=") {
+                        if !val.is_empty() {
+                            found_token = Some(val.to_string());
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if let Some(token) = found_token {
+                if !handled.swap(true, Ordering::SeqCst) {
+                    let app_c = app_handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = app_c.state::<AppState>();
+                        match yandex::verify_token(&state.ym_client, &token).await {
+                            Ok(account) => {
+                                {
+                                    let mut s = state.settings.lock().unwrap();
+                                    s.yandex_token = token.clone();
+                                    let _ = state.db.save_settings(&s);
+                                }
+                                *state.uid.lock().unwrap() = Some(account.uid);
+                                let _ = app_c.emit(
+                                    "yandex-auth-success",
+                                    serde_json::json!({ "token": token, "account": account }),
+                                );
+                            }
+                            Err(e) => {
+                                let _ = app_c.emit("yandex-auth-error", e.to_string());
+                            }
+                        }
+                        if let Some(w) = app_c.get_webview_window("yandex-auth") {
+                            let _ = w.close();
+                        }
+                    });
+                }
+                return false;
+            }
+            true
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn logout_yandex(state: State<'_, AppState>) -> Result<(), String> {
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.yandex_token.clear();
+        state.db.save_settings(&s).map_err(|e| e.to_string())?;
+    }
+    *state.uid.lock().unwrap() = None;
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("soundcloud-auth") {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let auth_url: tauri::Url = "https://soundcloud.com/signin"
+        .parse()
+        .map_err(|e| format!("{e}"))?;
+
+    let proxy_str = state.settings.lock().unwrap().soundcloud_proxy.clone();
+    let handled = Arc::new(AtomicBool::new(false));
+    let app_handle = app.clone();
+
+    let init_script = r#"
+        (function() {
+            var origFetch = window.fetch;
+            if (origFetch) {
+                window.fetch = function(input, init) {
+                    try {
+                        var u = typeof input === 'string' ? input : (input && input.url) || '';
+                        var m = u.match(/client_id=([a-zA-Z0-9]{16,64})/);
+                        if (m && m[1]) window.__volnaScCid = m[1];
+                    } catch (_) {}
+                    return origFetch.apply(this, arguments);
+                };
+            }
+            function checkCookie() {
+                var m = document.cookie.match(/(?:^|;\s*)oauth_token=([^;]+)/);
+                if (m && m[1]) {
+                    var tok = decodeURIComponent(m[1]);
+                    var cid = window.__volnaScCid || '';
+                    location.replace('https://volna.local/sc-callback?token=' + encodeURIComponent(tok) + '&client_id=' + encodeURIComponent(cid));
+                }
+            }
+            setInterval(checkCookie, 300);
+        })();
+    "#;
+
+    let mut builder = WebviewWindowBuilder::new(&app, "soundcloud-auth", WebviewUrl::External(auth_url))
+        .title("Вход в SoundCloud")
+        .inner_size(500.0, 700.0)
+        .center()
+        .initialization_script(init_script);
+
+    if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
+        if !proxy_str.trim().is_empty() {
+            builder = builder.proxy_url(proxy_url);
+        }
+    }
+
+    builder
+        .on_navigation(move |url| {
+            if url.host_str() == Some("volna.local") {
+                let mut found_token: Option<String> = None;
+                let mut found_cid: String = String::new();
+                for (k, v) in url.query_pairs() {
+                    if k == "token" && !v.is_empty() {
+                        found_token = Some(v.into_owned());
+                    } else if k == "client_id" && !v.is_empty() {
+                        found_cid = v.into_owned();
+                    }
+                }
+
+                if let Some(token) = found_token {
+                    if !handled.swap(true, Ordering::SeqCst) {
+                        let app_c = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let state = app_c.state::<AppState>();
+                            let sc_c = state.sc_client.lock().unwrap().clone();
+                            let existing_cid = state.settings.lock().unwrap().soundcloud_client_id.clone();
+                            let cid = if !found_cid.is_empty() {
+                                found_cid
+                            } else if !existing_cid.is_empty() {
+                                existing_cid
+                            } else {
+                                soundcloud::discover_client_id(&sc_c).await.unwrap_or_default()
+                            };
+
+                            match soundcloud::verify_token(&sc_c, &cid, &token).await {
+                                Ok(account) => {
+                                    {
+                                        let mut s = state.settings.lock().unwrap();
+                                        s.soundcloud_oauth_token = token.clone();
+                                        if !cid.is_empty() {
+                                            s.soundcloud_client_id = cid.clone();
+                                        }
+                                        let _ = state.db.save_settings(&s);
+                                    }
+                                    *state.sc_user_id.lock().unwrap() = Some(account.id);
+                                    let _ = app_c.emit(
+                                        "soundcloud-auth-success",
+                                        serde_json::json!({
+                                            "token": token,
+                                            "client_id": cid,
+                                            "account": account
+                                        }),
+                                    );
+                                }
+                                Err(e) => {
+                                    let _ = app_c.emit("soundcloud-auth-error", e.to_string());
+                                }
+                            }
+                            if let Some(w) = app_c.get_webview_window("soundcloud-auth") {
+                                let _ = w.close();
+                            }
+                        });
+                    }
+                }
+                return false;
+            }
+            true
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn verify_soundcloud_token(state: State<'_, AppState>) -> Result<SoundCloudAccountInfo, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let sc_c = state.sc_client.lock().unwrap().clone();
+    let info = soundcloud::verify_token(
+        &sc_c,
+        &settings.soundcloud_client_id,
+        &settings.soundcloud_oauth_token,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    *state.sc_user_id.lock().unwrap() = Some(info.id);
+    Ok(info)
+}
+
+#[tauri::command]
+async fn logout_soundcloud(state: State<'_, AppState>) -> Result<(), String> {
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.soundcloud_oauth_token.clear();
+        state.db.save_settings(&s).map_err(|e| e.to_string())?;
+    }
+    *state.sc_user_id.lock().unwrap() = None;
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_soundcloud_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    let mut settings = state.settings.lock().unwrap().clone();
+    if settings.soundcloud_oauth_token.is_empty() {
+        return Err("Не выполнен вход в SoundCloud".into());
+    }
+    let sc_c = state.sc_client.lock().unwrap().clone();
+    if settings.soundcloud_client_id.is_empty() {
+        if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
+            settings.soundcloud_client_id = cid.clone();
+            *state.settings.lock().unwrap() = settings.clone();
+            let _ = state.db.save_settings(&settings);
+        }
+    }
+    let cached_uid = *state.sc_user_id.lock().unwrap();
+    let user_id = match cached_uid {
+        Some(id) => id,
+        None => {
+            let info = soundcloud::verify_token(
+                &sc_c,
+                &settings.soundcloud_client_id,
+                &settings.soundcloud_oauth_token,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            *state.sc_user_id.lock().unwrap() = Some(info.id);
+            info.id
+        }
+    };
+    let mut remote = soundcloud::get_liked_tracks(
+        &sc_c,
+        &settings.soundcloud_client_id,
+        &settings.soundcloud_oauth_token,
+        user_id,
+    )
+    .await
+    .unwrap_or_default();
+
+    let local_sc = state.db.get_local_liked_tracks(Some("soundcloud"));
+    let mut seen: std::collections::HashSet<String> = remote.iter().map(|t| t.id.clone()).collect();
+    let mut merged = Vec::with_capacity(local_sc.len() + remote.len());
+    for lt in local_sc {
+        if seen.insert(lt.id.clone()) {
+            merged.push(lt);
+        }
+    }
+    merged.extend(remote.drain(..));
+    Ok(merged)
+}
+
+#[tauri::command]
+async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("spotify-auth") {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let auth_url: tauri::Url = "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
+        .parse()
+        .map_err(|e| format!("{e}"))?;
+
+    let s_snap = state.settings.lock().unwrap().clone();
+    let proxy_str = if !s_snap.spotify_proxy.trim().is_empty() {
+        s_snap.spotify_proxy
+    } else {
+        s_snap.soundcloud_proxy
+    };
+
+    let handled = Arc::new(AtomicBool::new(false));
+    let app_handle = app.clone();
+
+    let init_script = r#"
+        (function() {
+            function grabSession() {
+                try {
+                    var el = document.getElementById('session');
+                    if (el && el.textContent) {
+                        var j = JSON.parse(el.textContent);
+                        if (j && j.accessToken && !j.isAnonymous) window.__volnaSpToken = j.accessToken;
+                    }
+                } catch (_) {}
+            }
+            var origFetch = window.fetch;
+            if (origFetch) {
+                window.fetch = function(input, init) {
+                    try {
+                        var h = init && init.headers;
+                        var auth = '';
+                        if (h && typeof h.get === 'function') auth = h.get('Authorization') || h.get('authorization') || '';
+                        else if (h && (h.Authorization || h.authorization)) auth = h.Authorization || h.authorization;
+                        if (auth && auth.indexOf('Bearer ') === 0) {
+                            var tok = auth.slice(7).trim();
+                            if (tok.length > 40) window.__volnaSpToken = tok;
+                        }
+                    } catch (_) {}
+                    return origFetch.apply(this, arguments).then(function(resp) {
+                        try {
+                            var u = typeof input === 'string' ? input : (input && input.url) || '';
+                            if (u.indexOf('get_access_token') !== -1) {
+                                resp.clone().json().then(function(d) {
+                                    if (d && d.accessToken && !d.isAnonymous) window.__volnaSpToken = d.accessToken;
+                                }).catch(function(){});
+                            }
+                        } catch (_) {}
+                        return resp;
+                    });
+                };
+            }
+            var origHdr = XMLHttpRequest.prototype.setRequestHeader;
+            if (origHdr) {
+                XMLHttpRequest.prototype.setRequestHeader = function(k, v) {
+                    try {
+                        if (String(k).toLowerCase() === 'authorization' && String(v).indexOf('Bearer ') === 0) {
+                            var tok = String(v).slice(7).trim();
+                            if (tok.length > 40) window.__volnaSpToken = tok;
+                        }
+                    } catch (_) {}
+                    return origHdr.apply(this, arguments);
+                };
+            }
+            setInterval(function() {
+                grabSession();
+                if (window.__volnaSpToken) {
+                    location.replace('https://volna.local/sp-callback?token=' + encodeURIComponent(window.__volnaSpToken));
+                }
+            }, 350);
+        })();
+    "#;
+
+    let mut builder = WebviewWindowBuilder::new(&app, "spotify-auth", WebviewUrl::External(auth_url))
+        .title("Вход в Spotify")
+        .inner_size(500.0, 720.0)
+        .center()
+        .initialization_script(init_script);
+
+    if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
+        if !proxy_str.trim().is_empty() {
+            builder = builder.proxy_url(proxy_url);
+        }
+    }
+
+    builder
+        .on_navigation(move |url| {
+            if url.host_str() == Some("volna.local") {
+                let mut found_token: Option<String> = None;
+                for (k, v) in url.query_pairs() {
+                    if k == "token" && !v.is_empty() {
+                        found_token = Some(v.into_owned());
+                        break;
+                    }
+                }
+                if let Some(token) = found_token {
+                    if !handled.swap(true, Ordering::SeqCst) {
+                        let app_c = app_handle.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let state = app_c.state::<AppState>();
+                            let sp_c = state.sp_client.lock().unwrap().clone();
+                            match spotify::verify_token(&sp_c, &token).await {
+                                Ok(account) => {
+                                    {
+                                        let mut s = state.settings.lock().unwrap();
+                                        s.spotify_access_token = token.clone();
+                                        let _ = state.db.save_settings(&s);
+                                    }
+                                    let _ = app_c.emit(
+                                        "spotify-auth-success",
+                                        serde_json::json!({ "token": token, "account": account }),
+                                    );
+                                }
+                                Err(e) => {
+                                    let _ = app_c.emit("spotify-auth-error", e.to_string());
+                                }
+                            }
+                            if let Some(w) = app_c.get_webview_window("spotify-auth") {
+                                let _ = w.close();
+                            }
+                        });
+                    }
+                }
+                return false;
+            }
+            true
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn verify_spotify_token(state: State<'_, AppState>) -> Result<SpotifyAccountInfo, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let sp_c = state.sp_client.lock().unwrap().clone();
+    let tok = ensure_spotify_token(&state, &sp_c, &settings).await;
+    if tok.is_empty() {
+        return Err("Spotify token is empty".into());
+    }
+    spotify::verify_token(&sp_c, &tok)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn logout_spotify(state: State<'_, AppState>) -> Result<(), String> {
+    let mut s = state.settings.lock().unwrap();
+    s.spotify_access_token.clear();
+    s.spotify_sp_dc.clear();
+    state.db.save_settings(&s).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_spotify_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let sp_c = state.sp_client.lock().unwrap().clone();
+    let mut remote = if !settings.spotify_access_token.is_empty() {
+        spotify::get_liked_tracks(&sp_c, &settings.spotify_access_token)
+            .await
+            .unwrap_or_default()
+    } else {
+        vec![]
+    };
+    let local_sp = state.db.get_local_liked_tracks(Some("spotify"));
+    let mut seen: std::collections::HashSet<String> = remote.iter().map(|t| t.id.clone()).collect();
+    let mut merged = Vec::with_capacity(local_sp.len() + remote.len());
+    for lt in local_sp {
+        if seen.insert(lt.id.clone()) {
+            merged.push(lt);
+        }
+    }
+    merged.extend(remote.drain(..));
+    Ok(merged)
+}
+
+async fn ensure_spotify_token(
+    state: &State<'_, AppState>,
+    sp_client: &reqwest::Client,
+    settings: &AppSettings,
+) -> String {
+    if !settings.spotify_access_token.trim().is_empty() {
+        return settings.spotify_access_token.clone();
+    }
+    if let Ok(tok) = spotify::get_web_access_token(sp_client, &settings.spotify_sp_dc).await {
+        let mut s = state.settings.lock().unwrap();
+        if s.spotify_access_token.is_empty() {
+            s.spotify_access_token = tok.clone();
+            let _ = state.db.save_settings(&s);
+        }
+        return tok;
+    }
+    String::new()
+}
+
+#[tauri::command]
+async fn discover_sc_client_id(state: State<'_, AppState>) -> Result<String, String> {
+    let sc_c = state.sc_client.lock().unwrap().clone();
+    let cid = soundcloud::discover_client_id(&sc_c)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut settings = state.settings.lock().unwrap();
+    settings.soundcloud_client_id = cid.clone();
+    let _ = state.db.save_settings(&settings);
+    Ok(cid)
+}
+
+async fn ensure_uid(state: &State<'_, AppState>, token: &str) -> Result<i64, String> {
+    if let Some(uid) = *state.uid.lock().unwrap() {
+        return Ok(uid);
+    }
+    let info = yandex::verify_token(&state.ym_client, token)
+        .await
+        .map_err(|e| e.to_string())?;
+    *state.uid.lock().unwrap() = Some(info.uid);
+    Ok(info.uid)
+}
+
+async fn enrich_tracks(state: &State<'_, AppState>, settings: &AppSettings, tracks: &mut [Track]) {
+    if settings.fckcensor_enabled {
+        for t in tracks.iter_mut() {
+            state.fckcensor.apply_to_track(t);
+        }
+    }
+}
+
+fn apply_global_hotkeys(app: &AppHandle, cfg: &HotkeysConfig) {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    if !cfg.enabled {
+        return;
+    }
+    let pairs: [(&str, &str); 9] = [
+        ("play_pause", &cfg.play_pause),
+        ("next_track", &cfg.next_track),
+        ("prev_track", &cfg.prev_track),
+        ("like_track", &cfg.like_track),
+        ("copy_track", &cfg.copy_track),
+        ("toggle_stage", &cfg.toggle_stage),
+        ("toggle_zen", &cfg.toggle_zen),
+        ("vol_up", &cfg.vol_up),
+        ("vol_down", &cfg.vol_down),
+    ];
+    for (action, shortcut) in pairs {
+        let trimmed = shortcut.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let action_name = action.to_string();
+        let _ = gs.on_shortcut(trimmed, move |app_h, _, event| {
+            if event.state == ShortcutState::Pressed {
+                let _ = app_h.emit("hotkey-action", action_name.clone());
+            }
+        });
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ExternalDrainWaveBundle {
+    css: String,
+    script: String,
+    schema: serde_json::Value,
+    settings: serde_json::Value,
+    path: String,
+}
+
+#[tauri::command]
+fn load_external_drainwave() -> Result<Option<ExternalDrainWaveBundle>, String> {
+    let Some(cfg) = dirs::config_dir() else {
+        return Ok(None);
+    };
+    let dw_dir = cfg.join("PulseSync").join("addons").join("drainwave");
+    let css_path = dw_dir.join("style.css");
+    let js_path = dw_dir.join("script.js");
+    if !css_path.exists() || !js_path.exists() {
+        return Ok(None);
+    }
+    let css = std::fs::read_to_string(&css_path).map_err(|e| e.to_string())?;
+    let script = std::fs::read_to_string(&js_path).map_err(|e| e.to_string())?;
+    let schema: serde_json::Value = std::fs::read_to_string(dw_dir.join("handleEvents.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({ "sections": [] }));
+    let settings: serde_json::Value =
+        std::fs::read_to_string(dw_dir.join("pulsesync.settings.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+    Ok(Some(ExternalDrainWaveBundle {
+        css,
+        script,
+        schema,
+        settings,
+        path: dw_dir.to_string_lossy().to_string(),
+    }))
+}
+
+#[tauri::command]
+fn save_external_drainwave_settings(settings: serde_json::Value) -> Result<(), String> {
+    let Some(cfg) = dirs::config_dir() else {
+        return Err("Config dir not found".into());
+    };
+    let dw_dir = cfg.join("PulseSync").join("addons").join("drainwave");
+    if !dw_dir.exists() {
+        return Err("DrainWave folder not found".into());
+    }
+    let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    std::fs::write(dw_dir.join("pulsesync.settings.json"), text).map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .setup(|app| {
+            let db = Arc::new(Database::open().expect("Failed to open SQLite DB"));
+            let settings = db.load_settings();
+            let mut ym_headers = reqwest::header::HeaderMap::new();
+            ym_headers.insert(
+                "X-Yandex-Music-Client",
+                reqwest::header::HeaderValue::from_static("YandexMusicAndroid/24023621"),
+            );
+            let ym_client = reqwest::Client::builder()
+                .user_agent("Yandex-Music-API")
+                .default_headers(ym_headers)
+                .build()
+                .expect("Failed to build YM HTTP client");
+            let sc_client = soundcloud::build_soundcloud_client(&settings.soundcloud_proxy)
+                .unwrap_or_else(|_| reqwest::Client::new());
+            let sp_client = spotify::build_spotify_client(&settings.spotify_proxy, &settings.soundcloud_proxy)
+                .unwrap_or_else(|_| reqwest::Client::new());
+            let fckcensor = Arc::new(FckCensorEngine::new(&db));
+            let audio = AudioEngine::new(app.handle().clone(), db.clone(), settings.volume);
+            audio.set_eq(settings.eq_enabled, settings.eq_bands);
+
+            // Background load FckCensor remote list
+            let fc_clone = fckcensor.clone();
+            let ym_clone = ym_client.clone();
+            let sc_clone = sc_client.clone();
+            let sp_clone = sp_client.clone();
+            tauri::async_runtime::spawn(async move {
+                if fc_clone.refresh_remote(&ym_clone).await.is_err() {
+                    if fc_clone.refresh_remote(&sc_clone).await.is_err() {
+                        let _ = fc_clone.refresh_remote(&sp_clone).await;
+                    }
+                }
+            });
+
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "windows")]
+                {
+                    if window_vibrancy::apply_mica(&window, Some(true)).is_err() {
+                        let _ = window_vibrancy::apply_acrylic(&window, Some((14, 14, 22, 190)));
+                    }
+                }
+            }
+
+            let initial_hotkeys = settings.hotkeys.clone();
+            let need_sc_cid = settings.soundcloud_client_id.is_empty();
+            let sc_bg_client = sc_client.clone();
+
+            app.manage(AppState {
+                db,
+                settings: Mutex::new(settings),
+                ym_client,
+                sc_client: Mutex::new(sc_client),
+                sp_client: Mutex::new(sp_client),
+                fckcensor,
+                audio,
+                uid: Mutex::new(None),
+                sc_user_id: Mutex::new(None),
+                prev_window_size: Mutex::new(None),
+            });
+
+            // Build system tray icon and context menu
+            {
+                use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+                use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+                let show_i = MenuItem::with_id(app, "show", "Открыть Volna", true, None::<&str>)?;
+                let mini_i = MenuItem::with_id(app, "mini", "Мини-плеер", true, None::<&str>)?;
+                let sep1 = PredefinedMenuItem::separator(app)?;
+                let play_i = MenuItem::with_id(app, "play_pause", "Пауза / Продолжить", true, None::<&str>)?;
+                let next_i = MenuItem::with_id(app, "next", "Следующий трек", true, None::<&str>)?;
+                let prev_i = MenuItem::with_id(app, "prev", "Предыдущий трек", true, None::<&str>)?;
+                let like_i = MenuItem::with_id(app, "like", "♥ Лайкнуть трек", true, None::<&str>)?;
+                let sep2 = PredefinedMenuItem::separator(app)?;
+                let quit_i = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+
+                let menu = Menu::with_items(
+                    app,
+                    &[&show_i, &mini_i, &sep1, &play_i, &next_i, &prev_i, &like_i, &sep2, &quit_i],
+                )?;
+
+                let mut tray_builder = TrayIconBuilder::with_id("volna-tray")
+                    .menu(&menu)
+                    .tooltip("Volna")
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app_h, event| match event.id.as_ref() {
+                        "show" => {
+                            if let Some(w) = app_h.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.unminimize();
+                                let _ = w.set_focus();
+                            }
+                        }
+                        "mini" => {
+                            if let Some(w) = app_h.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.unminimize();
+                                let _ = w.set_focus();
+                            }
+                            let _ = app_h.emit("tray-action", "toggle_mini");
+                        }
+                        "play_pause" => {
+                            let _ = app_h.emit("hotkey-action", "play_pause");
+                        }
+                        "next" => {
+                            let _ = app_h.emit("hotkey-action", "next_track");
+                        }
+                        "prev" => {
+                            let _ = app_h.emit("hotkey-action", "prev_track");
+                        }
+                        "like" => {
+                            let _ = app_h.emit("hotkey-action", "like_track");
+                        }
+                        "quit" => {
+                            app_h.exit(0);
+                        }
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            let app_h = tray.app_handle();
+                            if let Some(w) = app_h.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.unminimize();
+                                let _ = w.set_focus();
+                            }
+                        }
+                    });
+
+                if let Some(icon) = app.default_window_icon() {
+                    tray_builder = tray_builder.icon(icon.clone());
+                }
+                let _ = tray_builder.build(app)?;
+            }
+
+            apply_global_hotkeys(app.handle(), &initial_hotkeys);
+
+            if need_sc_cid {
+                let app_h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(cid) = soundcloud::discover_client_id(&sc_bg_client).await {
+                        let st = app_h.state::<AppState>();
+                        let mut s = st.settings.lock().unwrap();
+                        if s.soundcloud_client_id.is_empty() {
+                            s.soundcloud_client_id = cid;
+                            let _ = st.db.save_settings(&s);
+                        }
+                    }
+                });
+            }
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    let minimize = window
+                        .app_handle()
+                        .state::<AppState>()
+                        .settings
+                        .lock()
+                        .unwrap()
+                        .minimize_to_tray;
+                    if minimize {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            verify_yandex_token,
+            get_wave_tracks,
+            get_landing,
+            get_album_detail,
+            get_recent_tracks,
+            get_artist_detail,
+            dislike_track,
+            list_custom_playlists,
+            create_custom_playlist,
+            add_track_to_custom_playlist,
+            remove_track_from_custom_playlist,
+            delete_custom_playlist,
+            get_liked_tracks,
+            get_playlists,
+            get_pinned_artists,
+            get_playlist_tracks,
+            search_all,
+            play_track,
+            audio_pause,
+            audio_resume,
+            audio_seek,
+            audio_volume,
+            set_mini_player,
+            set_eq,
+            download_track,
+            get_lyrics,
+            like_track,
+            unlike_track,
+            toggle_like_track,
+            get_liked_track_ids,
+            download_cover,
+            refresh_fckcensor_list,
+            save_fckcensor_override,
+            delete_fckcensor_override,
+            list_fckcensor_overrides,
+            get_listening_stats,
+            discover_sc_client_id,
+            open_yandex_auth,
+            logout_yandex,
+            open_soundcloud_auth,
+            verify_soundcloud_token,
+            logout_soundcloud,
+            get_soundcloud_liked_tracks,
+            open_spotify_auth,
+            verify_spotify_token,
+            logout_spotify,
+            get_spotify_liked_tracks,
+            load_external_drainwave,
+            save_external_drainwave_settings,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Volna");
+}

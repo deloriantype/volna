@@ -1,0 +1,25 @@
+{
+    "id": "bassquake",
+    "name": "BassQuake",
+    "description": "Аудиовизуализация и «удар сабвуфера»: интерфейс качается под бас, цвета берутся из обложки, есть полноэкранная сцена",
+    "version": "0.1.0",
+    "author": "deloriantype",
+    "type": "script",
+    "image": "image.png",
+    "banner": "banner.png",
+    "libraryLogo": "",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "visualizer",
+        "bass",
+        "color"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://avatars.yandex.net"
+    ],
+    "supportedVersions": [],
+    "installSource": "local"
+}

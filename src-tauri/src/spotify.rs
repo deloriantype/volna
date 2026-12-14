@@ -1,0 +1,421 @@
+use crate::models::{Album, Artist, ArtistDetail, SpotifyAccountInfo, Track, TrackSource};
+use anyhow::{anyhow, Result};
+use serde_json::Value;
+
+const SP_API: &str = "https://api.spotify.com/v1";
+
+pub fn build_spotify_client(proxy_url: &str, fallback_proxy: &str) -> Result<reqwest::Client> {
+    let mut builder = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+
+    let chosen = if !proxy_url.trim().is_empty() {
+        proxy_url.trim()
+    } else {
+        fallback_proxy.trim()
+    };
+
+    if !chosen.is_empty() {
+        let proxy = reqwest::Proxy::all(chosen)?;
+        builder = builder.proxy(proxy);
+    }
+
+    Ok(builder.build()?)
+}
+
+pub async fn get_web_access_token(client: &reqwest::Client, sp_dc: &str) -> Result<String> {
+    if !sp_dc.trim().is_empty() {
+        if let Ok(resp) = client
+            .get("https://open.spotify.com/")
+            .header("Cookie", format!("sp_dc={}", sp_dc.trim()))
+            .send()
+            .await
+        {
+            if let Ok(html) = resp.text().await {
+                if let Some(tok) = extract_token_from_html(&html) {
+                    return Ok(tok);
+                }
+            }
+        }
+    }
+
+    let mut req = client
+        .get("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
+        .header("Accept", "application/json")
+        .header("App-Platform", "WebPlayer");
+
+    if !sp_dc.trim().is_empty() {
+        req = req.header("Cookie", format!("sp_dc={}", sp_dc.trim()));
+    }
+
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Spotify get_access_token status {} (нужен рабочий прокси или ручной токен)", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    let tok = json
+        .get("accessToken")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| anyhow!("Spotify не вернул accessToken (проверьте прокси или sp_dc)"))?;
+    Ok(tok)
+}
+
+fn extract_token_from_html(html: &str) -> Option<String> {
+    let marker = r#"id="session""#;
+    let pos = html.find(marker)?;
+    let after = &html[pos..];
+    let gt = after.find('>')?;
+    let end = after[gt + 1..].find("</script>")?;
+    let json_str = &after[gt + 1..gt + 1 + end];
+    let v: Value = serde_json::from_str(json_str).ok()?;
+    let tok = v.get("accessToken")?.as_str()?.trim().to_string();
+    if tok.is_empty() {
+        None
+    } else {
+        Some(tok)
+    }
+}
+
+pub async fn verify_token(
+    client: &reqwest::Client,
+    access_token: &str,
+) -> Result<SpotifyAccountInfo> {
+    if access_token.trim().is_empty() {
+        return Err(anyhow!("Spotify access_token is empty"));
+    }
+    let resp = client
+        .get(format!("{SP_API}/me"))
+        .bearer_auth(access_token.trim())
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Spotify /me status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    let id = json
+        .get("id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow!("Missing Spotify user id"))?
+        .to_string();
+    let display_name = json
+        .get("display_name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&id)
+        .to_string();
+    let email = json
+        .get("email")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let product = json
+        .get("product")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let avatar_url = json
+        .get("images")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|img| img.get("url"))
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string());
+
+    Ok(SpotifyAccountInfo {
+        id,
+        display_name,
+        email,
+        avatar_url,
+        product,
+    })
+}
+
+pub async fn search_tracks(
+    client: &reqwest::Client,
+    access_token: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Track>> {
+    if access_token.trim().is_empty() {
+        return Err(anyhow!("Spotify access_token is empty"));
+    }
+    let resp = client
+        .get(format!("{SP_API}/search"))
+        .bearer_auth(access_token.trim())
+        .query(&[
+            ("q", query),
+            ("type", "track"),
+            ("limit", &limit.min(50).to_string()),
+        ])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Spotify search status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    let mut out = Vec::new();
+    if let Some(items) = json
+        .get("tracks")
+        .and_then(|t| t.get("items"))
+        .and_then(|i| i.as_array())
+    {
+        for item in items {
+            if let Some(t) = parse_sp_track(item) {
+                out.push(t);
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub async fn get_liked_tracks(
+    client: &reqwest::Client,
+    access_token: &str,
+) -> Result<Vec<Track>> {
+    if access_token.trim().is_empty() {
+        return Err(anyhow!("Spotify access_token is empty"));
+    }
+    let resp = client
+        .get(format!("{SP_API}/me/tracks"))
+        .bearer_auth(access_token.trim())
+        .query(&[("limit", "50")])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Spotify /me/tracks status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    let mut out = Vec::new();
+    if let Some(items) = json.get("items").and_then(|i| i.as_array()) {
+        for item in items {
+            if let Some(t_val) = item.get("track") {
+                if let Some(t) = parse_sp_track(t_val) {
+                    out.push(t);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub async fn like_track(
+    client: &reqwest::Client,
+    access_token: &str,
+    raw_id: &str,
+) -> Result<()> {
+    if access_token.trim().is_empty() {
+        return Ok(());
+    }
+    let clean_id = raw_id.strip_prefix("sp:").unwrap_or(raw_id);
+    let _ = client
+        .put(format!("{SP_API}/me/tracks"))
+        .bearer_auth(access_token.trim())
+        .query(&[("ids", clean_id)])
+        .header("Content-Length", "0")
+        .send()
+        .await?;
+    Ok(())
+}
+
+pub async fn unlike_track(
+    client: &reqwest::Client,
+    access_token: &str,
+    raw_id: &str,
+) -> Result<()> {
+    if access_token.trim().is_empty() {
+        return Ok(());
+    }
+    let clean_id = raw_id.strip_prefix("sp:").unwrap_or(raw_id);
+    let _ = client
+        .delete(format!("{SP_API}/me/tracks"))
+        .bearer_auth(access_token.trim())
+        .query(&[("ids", clean_id)])
+        .send()
+        .await?;
+    Ok(())
+}
+
+pub async fn get_artist_detail(
+    client: &reqwest::Client,
+    access_token: &str,
+    artist_id: &str,
+) -> Result<ArtistDetail> {
+    if access_token.trim().is_empty() {
+        return Err(anyhow!("Spotify access_token is empty"));
+    }
+    let clean_id = artist_id.strip_prefix("sp:").unwrap_or(artist_id);
+    let art_fut = client
+        .get(format!("{SP_API}/artists/{clean_id}"))
+        .bearer_auth(access_token.trim())
+        .send();
+    let top_fut = client
+        .get(format!("{SP_API}/artists/{clean_id}/top-tracks"))
+        .bearer_auth(access_token.trim())
+        .query(&[("market", "US")])
+        .send();
+    let alb_fut = client
+        .get(format!("{SP_API}/artists/{clean_id}/albums"))
+        .bearer_auth(access_token.trim())
+        .query(&[("include_groups", "album,single"), ("limit", "20")])
+        .send();
+
+    let (art_r, top_r, alb_r) = tokio::join!(art_fut, top_fut, alb_fut);
+    let art_json: Value = art_r?.json().await?;
+    let name = art_json
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Spotify Artist")
+        .to_string();
+    let cover_url = pick_best_image(art_json.get("images"));
+    let genres: Vec<String> = art_json
+        .get("genres")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|g| g.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let followers = art_json
+        .get("followers")
+        .and_then(|f| f.get("total"))
+        .and_then(|t| t.as_u64());
+
+    let mut top_tracks = Vec::new();
+    if let Ok(tr) = top_r {
+        if let Ok(tjson) = tr.json::<Value>().await {
+            if let Some(arr) = tjson.get("tracks").and_then(|t| t.as_array()) {
+                for item in arr {
+                    if let Some(t) = parse_sp_track(item) {
+                        top_tracks.push(t);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut albums = Vec::new();
+    if let Ok(ar) = alb_r {
+        if let Ok(ajson) = ar.json::<Value>().await {
+            if let Some(arr) = ajson.get("items").and_then(|i| i.as_array()) {
+                for item in arr {
+                    if let Some(alb) = parse_sp_album(item) {
+                        albums.push(alb);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(ArtistDetail {
+        id: clean_id.to_string(),
+        source: TrackSource::Spotify,
+        name,
+        cover_url,
+        description: None,
+        genres,
+        followers,
+        likes_count: None,
+        albums_count: Some(albums.len() as u32),
+        tracks_count: Some(top_tracks.len() as u32),
+        top_tracks,
+        albums,
+    })
+}
+
+fn pick_best_image(images: Option<&Value>) -> Option<String> {
+    images
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|img| img.get("url"))
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string())
+}
+
+fn parse_sp_album(v: &Value) -> Option<Album> {
+    let id = v.get("id").and_then(|i| i.as_str())?.to_string();
+    let title = v
+        .get("name")
+        .and_then(|n| n.as_str())
+        .unwrap_or("Album")
+        .to_string();
+    let release_date = v
+        .get("release_date")
+        .and_then(|d| d.as_str())
+        .map(|s| s.to_string());
+    let year = release_date
+        .as_deref()
+        .and_then(|d| d.split('-').next())
+        .and_then(|y| y.parse::<i32>().ok());
+    let artist_name = v
+        .get("artists")
+        .and_then(|a| a.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|a| a.get("name"))
+        .and_then(|n| n.as_str())
+        .map(|s| s.to_string());
+    let cover_url = pick_best_image(v.get("images"));
+    Some(Album {
+        id: format!("sp:{id}"),
+        title,
+        artist_name,
+        year,
+        release_date,
+        genre: None,
+        cover_url,
+        label: None,
+    })
+}
+
+pub fn parse_sp_track(v: &Value) -> Option<Track> {
+    let raw_id = v.get("id").and_then(|i| i.as_str())?;
+    let title = v
+        .get("name")
+        .and_then(|t| t.as_str())
+        .unwrap_or("Untitled")
+        .to_string();
+
+    let artists: Vec<Artist> = v
+        .get("artists")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|a| {
+                    let id = a.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
+                    let name = a.get("name").and_then(|n| n.as_str())?.to_string();
+                    Some(Artist {
+                        id,
+                        name,
+                        cover_url: None,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let album = v.get("album").and_then(parse_sp_album);
+    let cover_url = album.as_ref().and_then(|a| a.cover_url.clone());
+    let duration_ms = v.get("duration_ms").and_then(|d| d.as_u64()).unwrap_or(0);
+    let explicit = v.get("explicit").and_then(|e| e.as_bool()).unwrap_or(false);
+    let preview_url = v
+        .get("preview_url")
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string());
+
+    Some(Track {
+        id: format!("sp:{raw_id}"),
+        source: TrackSource::Spotify,
+        title,
+        version: None,
+        artists,
+        album,
+        cover_url,
+        duration_ms,
+        explicit,
+        available: true,
+        bitrate: Some(320),
+        codec: Some("mp3".to_string()),
+        stream_url: preview_url,
+        background_video_url: None,
+        fckcensor_applied: false,
+        slopless: None,
+    })
+}

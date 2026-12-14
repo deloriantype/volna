@@ -1,0 +1,906 @@
+{
+  "sections": [
+    {
+      "title": "💎 Лицензия ↻ (Сверни после настройки)",
+      "items": [
+        {
+          "id": "licenseKey",
+          "name": "Ключ лицензии",
+          "description": "Вставьте ключ и нажмите Активировать Ultimate",
+          "type": "text",
+          "buttons": [
+            {
+              "name": "text",
+              "text": "Вставьте ключ и нажмите Активировать Ultimate, получить: @ChromaSyncBOT в TG",
+              "defaultParameter": "Вставьте ключ и нажмите Активировать Ultimate, получить: @ChromaSyncBOT в TG"
+            }
+          ]
+        },
+        {
+          "id": "activatePro",
+          "name": "Активировать Ultimate (ВКЛЮЧИТЬ после активации)",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "logoutPro",
+          "name": "Выйти из Ultimate (ВЫКЛЮЧИТЬ после активации)",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        }
+      ]
+    },
+    {
+      "title": "🎨 Оформление",
+      "items": [
+        {
+          "id": "themeTitleText",
+          "name": "Текст сверху",
+          "description": "Надпись сверху.",
+          "type": "text",
+          "buttons": [
+            {
+              "name": "text",
+              "text": "ChromaSync",
+              "defaultParameter": "ChromaSync"
+            }
+          ]
+        },
+        {
+          "id": "accentColorSource",
+          "name": "Источник акцентного цвета",
+          "description": "Выберите, какой тип цвета из обложки будет основным для темы. \nПожалуйста, перейдите в Wiki проекта на гитхаб, для подробных разъяснений логики работы цветов",
+          "type": "selector",
+          "selected": "0",
+          "options": [
+            {
+              "name": "Vibrant (Яркий, основной)",
+              "id": "Vibrant"
+            },
+            {
+              "name": "LightVibrant (Светлый и живой)",
+              "id": "LightVibrant"
+            },
+            {
+              "name": "DarkVibrant (Темный и глубокий)",
+              "id": "DarkVibrant"
+            },
+            {
+              "name": "Muted (Спокойный, приглушенный)",
+              "id": "Muted"
+            },
+            {
+              "name": "LightMuted (Светлый, пастельный)",
+              "id": "LightMuted"
+            },
+            {
+              "name": "DarkMuted (Темный, приглушенный)",
+              "id": "DarkMuted"
+            }
+          ],
+          "defaultParameter": "Vibrant"
+        },
+        {
+          "id": "useCustomAccentColor",
+          "name": "Использовать свой акцентный цвет",
+          "description": "Отключает автоматическое определение цвета по обложке и позволяет задать свой.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "customAccentColor",
+          "name": "Акцентный цвет",
+          "description": "Выберите свой цвет. Будет работать, только если включена опция выше.",
+          "type": "color",
+          "value": "#8a63b3",
+          "defaultParameter": "#8a63b3",
+          "input": "#00ffcc"
+        },
+        {
+          "id": "newHomeUiVariant",
+          "name": "Вариант НОВОГО интерфейса",
+          "description": "Выбор варианта оформления нового домашнего интерфейса.",
+          "type": "selector",
+          "selected": "0",
+          "options": [
+            {
+              "name": "Базовый",
+              "id": "basic"
+            },
+            {
+              "name": "Альтернативный",
+              "id": "alternative"
+            },
+            {
+              "name": "Минималистичный",
+              "id": "minimal"
+            },
+            {
+              "name": "Старый, c плеером снизу (Рекомендуется с аддоном YM Old Home UI)",
+              "id": "old-home"
+            }
+          ],
+          "defaultParameter": "basic"
+        }
+      ]
+    },
+    {
+      "title": "💎 Аудиовизуализатор 🔥",
+      "items": [
+        {
+          "id": "enableAudioSpectrum",
+          "name": "Включить Аудиовизуализатор",
+          "description": "Показывает аудиовизуализатор. Дизайн, частоты, положение и размер настраиваются в редакторе внутри ЯМы.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        }
+      ]
+    },
+    {
+      "title": "💎 Пульсация",
+      "items": [
+        {
+          "id": "enableBeatPulseEffect",
+          "name": "Включить пульсацию",
+          "description": "Включает глобальную систему пульсации фона и элементов в такт музыке 🎶",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "beatMode",
+          "name": "Алгоритм пульсации",
+          "description": "raw — прямое масштабирование по RMS; osu — триггерная пульсация; fat — аналоговый басовый фильтр (рекомендуется)",
+          "type": "selector",
+          "selected": "0",
+          "options": [
+            {
+              "name": "FAT (басовый фильтр)",
+              "id": "fat"
+            },
+            {
+              "name": "RAW (прямой RMS)",
+              "id": "raw"
+            },
+            {
+              "name": "OSU (ритм-триггеры)",
+              "id": "osu"
+            }
+          ],
+          "defaultParameter": "fat"
+        },
+        {
+          "id": "beatAmplitude",
+          "name": "Сила пульсации (%)",
+          "description": "Сила пульсации, иногда лучше меньше чем больше. 0–600%",
+          "type": "slider",
+          "min": 0,
+          "max": 600,
+          "step": 2,
+          "value": 200,
+          "defaultParameter": 200
+        },
+        {
+          "id": "beatSmoothing",
+          "name": "Сглаживание (%)",
+          "description": "Насколько сглаживать сигнал (0–95%). При 0% реакция мгновенная, при 95% — очень плавная. (Для каждого алгоритма и каждого человека этот параметр свой)",
+          "type": "slider",
+          "min": 0,
+          "max": 95,
+          "step": 1,
+          "value": 10,
+          "defaultParameter": 10
+        },
+        {
+          "id": "beatSpeedMs",
+          "name": "Скорость реакции (мс)",
+          "description": "Минимальный интервал кадров анимации.",
+          "type": "slider",
+          "min": 5,
+          "max": 100,
+          "step": 1,
+          "value": 16,
+          "defaultParameter": 16
+        },
+        {
+          "id": "lowVolumeBoost",
+          "name": "Усиление слабой пульсации при низкой громкости",
+          "description": "При громкости < 30% усиливает сигнал пульсации пропорционально, чтобы компенсировать слабый звук.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "enableFullscreenTextPulse",
+          "name": "Пульсация текста",
+          "description": "Включает эффект 'неоновой накачки' текста в такт музыке.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "enableFullscreenCoverPulse",
+          "name": "Пульсация обложки",
+          "description": "Включает ударную пульсацию обложки альбома.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "fullscreenCoverPulseFilterMode",
+          "name": "Фильтр обложки pulse",
+          "description": "Какой фильтр применять к обложке в CoverPulse: brightness (белое подсвечивание) или saturation (усиление насыщенности).",
+          "type": "selector",
+          "selected": "1",
+          "options": [
+            {
+              "name": "Brightness",
+              "id": "brightness"
+            },
+            {
+              "name": "Saturation",
+              "id": "saturation"
+            }
+          ],
+          "defaultParameter": "saturation"
+        }
+      ]
+    },
+    {
+      "title": "💎 Лирика 🔥",
+      "items": [
+        {
+          "id": "enableUltimateLyrics",
+          "name": "Караоке-лирика",
+          "description": "Плавная подсветка слов и слогов в штатном тексте ЯМы. Требуется Ultimate. Если готовой лирики ещё нет, остаётся обычная. При выключении загрузка и обработка таймингов останавливаются.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "lyricsEffectsStyle",
+          "name": "Вид эффекта лирики",
+          "description": "Вокальный след — прежний световой шлейф. Частицы-спойлер — ещё не спетая часть активной строки прикрыта лёгкой пылью, которая рассыпается при проявлении слогов. Не меняет шрифт и положение текста.",
+          "type": "selector",
+          "selected": "0",
+          "options": [
+            {
+              "name": "Вокальный след",
+              "id": "trail"
+            },
+            {
+              "name": "Частицы-спойлер",
+              "id": "spoiler"
+            },
+            {
+              "name": "Выкл",
+              "id": "off"
+            }
+          ],
+          "defaultParameter": "trail"
+        },
+        {
+          "id": "enableLyricsLetterBounce",
+          "name": "Подпрыгивание букв",
+          "description": "Буквы мягко подпрыгивают при подсветке. Работает с караоке-лирикой, отдельно или вместе с вокальным следом и частицами. При паузе движение замирает. Исходный текст и тайминги не меняются.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "lyricsEffectsMotionMode",
+          "name": "Движение эффектов лирики",
+          "description": "Движение вокального следа: по подсветке слогов, равномерно по слову или исходное без сглаживания. Частицы-спойлер всегда раскрываются по точным таймингам слогов. Текст и звук не меняет.",
+          "type": "selector",
+          "selected": "0",
+          "options": [
+            {
+              "name": "По подсветке слогов",
+              "id": "highlight"
+            },
+            {
+              "name": "Равномерно по слову",
+              "id": "word"
+            },
+            {
+              "name": "Исходный (без сглаживания)",
+              "id": "fragment"
+            }
+          ],
+          "defaultParameter": "highlight"
+        },
+        {
+          "id": "lyricsActiveOffsetMs",
+          "name": "Сдвиг активной лирики (мс)",
+          "description": "Подстраивает подсветку слов караоке-лирики под звук: плюс — подсветка опережает звук, минус — отстаёт. Время переключения строк не меняется. Работает с караоке-лирикой, значение применяется сразу.",
+          "type": "slider",
+          "min": -1000,
+          "max": 1000,
+          "step": 50,
+          "value": 0,
+          "defaultParameter": 0
+        },
+        {
+          "id": "enableMirrorLyrics",
+          "name": "Зеркальная лирика",
+          "description": "Переносит текст песен в левую часть экрана, а обложку — в правую.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        }
+      ]
+    },
+    {
+      "title": "Фон",
+      "items": [
+        {
+          "id": "backgroundScene",
+          "name": "Фон приложения 🔥",
+          "description": "Обложка сохраняет привычный фон. Цветные сцены используют всю извлечённую палитру трека: свет по краям, текучие ленты, призматические лучи или волны света. На бит меняется форма, а не яркость всего экрана. Цвета плавно переходят при смене трека.",
+          "type": "selector",
+          "selected": "0",
+          "options": [
+            {
+              "name": "Обложка",
+              "id": "cover"
+            },
+            {
+              "name": "Акценты · Световые кромки",
+              "id": "edges"
+            },
+            {
+              "name": "Акценты · Шёлк",
+              "id": "silk"
+            },
+            {
+              "name": "Акценты · Призма",
+              "id": "glass"
+            },
+            {
+              "name": "Акценты · Объёмное свечение",
+              "id": "horizon"
+            }
+          ],
+          "defaultParameter": "cover"
+        },
+        {
+          "id": "backgroundBrightness",
+          "name": "Яркость фона",
+          "description": "Яркость фоновой обложки или цветной сцены",
+          "type": "slider",
+          "min": 0,
+          "max": 1,
+          "step": 0.05,
+          "value": 0.5,
+          "defaultParameter": 0.5
+        },
+        {
+          "id": "backgroundTrackTransitionMode",
+          "name": "Анимация смены фона (трек)",
+          "description": "Эффект переключения фоновой обложки при смене трека: fade (плавная подмена) или slide (старая уезжает влево, новая въезжает справа).",
+          "type": "selector",
+          "selected": "1",
+          "options": [
+            {
+              "name": "Fade (по умолчанию)",
+              "id": "fade"
+            },
+            {
+              "name": "Slide (слева/справа)",
+              "id": "slide-horizontal"
+            }
+          ],
+          "defaultParameter": "slide-horizontal"
+        },
+        {
+          "id": "accentBackgroundPulse",
+          "name": "💎 Цветной фон: реакция на пульс",
+          "description": "Мягко меняет форму света в такт включённой пульсации, без вспышек на весь экран. У каждого фона своя реакция. Если пульсация недоступна или выключена, остаётся спокойное фоновое движение.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "enableParallax",
+          "name": "Включить Параллакс 🔴",
+          "description": "Обложка плавно смещается за мышью. Акцентные фоны реагируют по-своему: изгибают шелк, смещают свет, направляют лучи или закручивают объемный поток.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        }
+      ]
+    },
+    {
+      "title": "Интерфейс и обводки",
+      "items": [
+        {
+          "id": "borderRadius",
+          "name": "Скругление границ",
+          "description": "Регулирует закругление углов у плеера и основных блоков",
+          "type": "slider",
+          "min": 0,
+          "max": 50,
+          "step": 1,
+          "value": 20,
+          "defaultParameter": 20
+        },
+        {
+          "id": "enableGlobalBorderRadius",
+          "name": "Использовать кастомное скругление UI",
+          "description": "Переопределяет скругление мелких элементов интерфейса (аватарки, кнопки, табы) на ваше.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "globalBorderRadius",
+          "name": "Глобальное скругление",
+          "description": "Скругляет мелкие элементы: аватарки, кнопки и переключатели",
+          "type": "slider",
+          "min": 0,
+          "max": 30,
+          "step": 1,
+          "value": 6,
+          "defaultParameter": 6
+        },
+        {
+          "id": "toggleMainBorders",
+          "name": "Обводка основных блоков",
+          "description": "Включает или выключает цветную обводку и у навигации, плеера и основного контента.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "togglePlayerBorder",
+          "name": "Обводка плеера",
+          "description": "Включает или выключает цветную обводку и у плеера.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "toggleAdaptiveBorders",
+          "name": "🎨 Хамелеон-обводка (Градиент) 🔴",
+          "description": "Обводка переливается между акцентными цветами текущего трека (перекрывает основные настройки обводки).",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "toggleRainbowBorders",
+          "name": "🌈 RGB Радужная обводка 🔴",
+          "description": "Включает цикличную переливающуюся радужную обводку (перекрывает основные настройки обводки).",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "enableCoverGradientBorder",
+          "name": "Градиентная рамка обложки 🔥",
+          "description": "Анимированная внешняя рамка в цветах обложки в фуллскрине. Поддерживает квадратную и круглую форму. В редакторе визуализатора есть локальный переключатель; изменение здесь переопределяет его.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "trackListSleeves",
+          "name": "Обложки в списке треков 🔥",
+          "description": "Строки треков получают размытый фон из обложки, а сама обложка выглядит как конверт пластинки. Обычные кнопки и прокрутка списка остаются на месте.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "mainElementsBlur",
+          "name": "Размытие блоков",
+          "description": "Регулирует размытие фона у плеера, контента и навигации. По умолчанию: 70.",
+          "type": "slider",
+          "min": 0,
+          "max": 60,
+          "step": 1,
+          "value": 10,
+          "defaultParameter": 10
+        },
+        {
+          "id": "mainElementsBrightness",
+          "name": "Яркость блоков",
+          "description": "Регулирует яркость фона у плеера, контента и навигации. По умолчанию: 1.5.",
+          "type": "slider",
+          "min": 0,
+          "max": 3,
+          "step": 0.1,
+          "value": 1.5,
+          "defaultParameter": 1.5
+        },
+        {
+          "id": "mainElementsNoise",
+          "name": "Эффект шума (зерно %) ↻",
+          "description": "Добавляет текстуру 'шума' на фон блоков",
+          "type": "slider",
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "value": 0,
+          "defaultParameter": 0
+        },
+        {
+          "id": "mainElementsPixelate",
+          "name": "Пикселизация (px) ↻",
+          "description": "Эффект мозаики для фона плеера и навигации. 0 - выкл, >0 - размер пикселя.",
+          "type": "slider",
+          "min": 0,
+          "max": 30,
+          "step": 1,
+          "value": 0,
+          "defaultParameter": 0
+        },
+        {
+          "id": "mainElementsGlitch",
+          "name": "Глитч: The Wired (Lain) 🔴🔴 ↻",
+          "description": "Цифровая паранойя: горизонтальные разрывы, RGB-сдвиг и помехи. 0 - выкл, 100 - максимальный хаос.",
+          "type": "slider",
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "value": 0,
+          "defaultParameter": 0
+        },
+        {
+          "id": "cover3dEffect",
+          "name": "Cover 3D эффект 🟢",
+          "description": "Добавляет 3D-наклон обложек при наведении курсора.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        }
+      ]
+    },
+    {
+      "title": "Частицы",
+      "items": [
+        {
+          "id": "fallingParticlesType",
+          "name": "Тип частиц",
+          "description": "Визуальный стиль эффекта падающих частиц.",
+          "type": "selector",
+          "selected": "0",
+          "options": [
+            {
+              "name": "Снег",
+              "id": "snow"
+            },
+            {
+              "name": "Лепестки",
+              "id": "petals"
+            },
+            {
+              "name": "Искры",
+              "id": "sparks"
+            },
+            {
+              "name": "Энергосферы",
+              "id": "spheres"
+            },
+            {
+              "name": "Выкл",
+              "id": "off"
+            }
+          ],
+          "defaultParameter": "snow"
+        },
+        {
+          "id": "autoFallingParticlesType",
+          "name": "Автовыбор частиц 🔥",
+          "description": "Выбирает тип по палитре обложки. Если совпадений недостаточно — используется ручной тип ниже.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "fallingParticlesDensity",
+          "name": "Плотность частиц (%)",
+          "description": "Количество частиц на экране. Выше 100% количество увеличивается пропорционально: при 300% частиц втрое больше, чем при 100%. Высокая плотность увеличивает нагрузку.",
+          "type": "slider",
+          "min": 0,
+          "max": 300,
+          "step": 1,
+          "value": 100,
+          "defaultParameter": 100
+        },
+        {
+          "id": "fallingParticlesFps",
+          "name": "FPS частиц",
+          "description": "Ограничение FPS частиц от 12 до 144 (ниже = легче для CPU/GPU). Режимы оптимизации могут дополнительно ограничивать FPS; для 144 FPS отключите оптимизацию. Частота монитора также ограничивает обновление.",
+          "type": "slider",
+          "min": 12,
+          "max": 144,
+          "step": 1,
+          "value": 60,
+          "defaultParameter": 60
+        },
+        {
+          "id": "fallingParticlesRepulsion",
+          "name": "Взаимодействие: разлёт от курсора мыши",
+          "description": "Частицы плавно огибают курсор мыши и разлетаются в стороны при наведении.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "fallingParticlesBeatCenterBlast",
+          "name": "💎 Реакция на бит: разлёт от центра 🔥",
+          "description": "Удар создаёт разлёт в уменьшенной области. Отток воздуха вызывает разрежение и обратный подсос; частицы реагируют с собственной инерцией, без возврата по записанной траектории.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "fallingParticlesBeatUpdraftDrop",
+          "name": "💎 Реакция на бит: антигравитация + обвал 🔥",
+          "description": "Бит толкает поток вниз; накопленное сжатие воздуха разворачивает его вверх. Частицы подхватывают движение с разной инерцией, сохраняя собственный полёт и не возвращаясь в закреплённую точку.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "fallingParticlesBeatFlowSurge",
+          "name": "💎 Порыв потока 🔥",
+          "description": "На сильном ударе поток частиц получает короткий направленный порыв, который затем затухает. Требуется платный аудиоанализ, как для других реакций на бит. Можно сочетать с любыми другими реакциями.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "fallingParticlesBeatVortices",
+          "name": "💎 Завихрения 🔥",
+          "description": "На сильном ударе возникают короткие локальные завихрения частиц, которые затем затухают. Требуется платный аудиоанализ, как для других реакций на бит. Можно сочетать с любыми другими реакциями.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        }
+      ]
+    },
+    {
+      "title": "Полноэкранный режим",
+      "items": [
+        {
+          "id": "enableFullscreenCoverFocus",
+          "name": "Обложка в центре фуллскрина 🔥",
+          "description": "Увеличивает и размещает обложку по центру, а элементы управления ниже, когда лирика и очередь скрыты. При открытии лирики или очереди возвращает обычное расположение.",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "globalSaturate",
+          "name": "Насыщенность (%)",
+          "description": "Насыщенность цветов в полноэкранном режиме.",
+          "type": "slider",
+          "min": 0,
+          "max": 500,
+          "step": 5,
+          "value": 200,
+          "defaultParameter": 200
+        },
+        {
+          "id": "globalBlur",
+          "name": "Размытие фона",
+          "description": "Сила размытия фона в полноэкранном режиме.",
+          "type": "slider",
+          "min": 0,
+          "max": 5,
+          "step": 0.0625,
+          "value": 0.9375,
+          "defaultParameter": 0.9375
+        },
+        {
+          "id": "globalBrightness",
+          "name": "Яркость fullscreen интерфейса",
+          "description": "Яркость UI в полноэкранном режиме.",
+          "type": "slider",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "value": 0.5,
+          "defaultParameter": 0.5
+        }
+      ]
+    },
+    {
+      "title": "Моя волна",
+      "items": [
+        {
+          "id": "vibeWaveColorizer",
+          "name": "Кастомный цвет Моей Волны 🟡 (Конфликтует с фильтрами волны из YM Old Home UI)",
+          "description": "Перекрашивает анимацию волны Яндекса в выбранный цвет (Если эта и функция выше одинаковы то интерфейс может сливаться)",
+          "type": "selector",
+          "selected": "0",
+          "options": [
+            {
+              "name": "Отключено",
+              "id": "off"
+            },
+            {
+              "name": "Vibrant (Яркий, основной)",
+              "id": "Vibrant"
+            },
+            {
+              "name": "LightVibrant (Светлый и живой)",
+              "id": "LightVibrant"
+            },
+            {
+              "name": "DarkVibrant (Тёмный и глубокий)",
+              "id": "DarkVibrant"
+            },
+            {
+              "name": "Muted (Нежный, спокойный)",
+              "id": "Muted"
+            },
+            {
+              "name": "LightMuted (Светлый, пастельный)",
+              "id": "LightMuted"
+            },
+            {
+              "name": "DarkMuted (Тёмный, приглушённый)",
+              "id": "DarkMuted"
+            }
+          ],
+          "defaultParameter": "off"
+        },
+        {
+          "id": "enableMyWaveIntegration",
+          "name": "💎 Включить интеграцию",
+          "description": "Разрешает встраивать ваши локальные треки в поток 'Моей волны'.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "enableMyWaveTitleSubstitute",
+          "name": "💎 Подмена по названию",
+          "description": "В ответах ротора ищет совпадение по названию и подменяет донорский трек на локальный (отдельно от периодической вставки).",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "myWaveInjectionFrequency",
+          "name": "💎 Частота вставки (1/N)",
+          "description": "Вставлять один локальный трек примерно каждые N запросов 'Моей волны'. Меньше - чаще. (1-10)",
+          "type": "slider",
+          "min": 1,
+          "max": 10,
+          "step": 1,
+          "value": 5,
+          "defaultParameter": 5
+        }
+      ]
+    },
+    {
+      "title": "Производительность ↻",
+      "items": [
+        {
+          "id": "optimizationMode",
+          "name": "Оптимизация",
+          "description": "Режим оптимизации.\nПри СВОРАЧИВАНИИ окна всегда отключается всё (эффекты/наблюдатели).\n\nДемонстрация — максимально быстро обновляет цвета трека и ускоряет цветовые переходы для показа.\nNone — максимум качества, без доп. ограничений.\nBalancing — при неактивном окне ставит на паузу параллакс и анимации бордеров; в fullscreen облегчает TextPulse/CoverPulse (реже heavy FX), сильнее троттлит параллакс и часть анимаций границ.\nAggressive — в fullscreen ещё сильнее снижает частоты обновления, троттлит параллакс и тени/фильтры у TextPulse/CoverPulse (оставляет scale), принудительно включает альтернативный блюр и ограничивает частицы, апдейты фоновой пульсации/циклов для высоких герцовок.",
+          "type": "selector",
+          "selected": "2",
+          "options": [
+            {
+              "name": "Демонстрация 🔴 (Тоже что и None, быстрее анимирует акцентные цвета)",
+              "id": "demo"
+            },
+            {
+              "name": "None 🔴 (+30% потребления; Хамелеон цвета всегда анимируются, повышен FPS пульсации и микроулучшения)",
+              "id": "none"
+            },
+            {
+              "name": "Balancing 🟡 (Самый сбалансированный режим; Оптимизации находятся на том уровне чтобы быть незаметными глазу по сравнению с None пресетом)",
+              "id": "balancing"
+            },
+            {
+              "name": "Aggressive 🟢 (-30% потребления; Оптимизированная система фоновой обложки (менее качественно), отключены тени у текста и обложки при пульсации, срезан FPS пульсации)",
+              "id": "aggressive"
+            }
+          ],
+          "defaultParameter": "balancing"
+        },
+        {
+          "id": "ultimateEffectsFps",
+          "name": "FPS визуализатора, лирики и цветных фонов",
+          "description": "Общий лимит для аудиовизуализатора, частиц активной строки, вокального следа и цветных фонов. 0 — частота монитора. Для цветных фонов Balancing ограничивает частоту до 60 FPS, Aggressive — до 30. Неактивные строки частиц остаются на 30 FPS; текст и прокрутка не ограничиваются.",
+          "type": "slider",
+          "min": 0,
+          "max": 120,
+          "step": 1,
+          "value": 0,
+          "defaultParameter": 0
+        },
+        {
+          "id": "enableGpuBlur",
+          "name": "Аппаратное размытие фона 🟢 ↻",
+          "description": "Обложка размывается масштабированием. Акцентные фоны рисуются в половинном разрешении по каждой стороне и плавно масштабируются: меньше работы GPU, немного мягче мелкие детали. Выигрыш зависит от фона и видеокарты.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "enableFullscreenAutoZen",
+          "name": "Автоматический Zen Mode в фуллскрине 🟢🟢",
+          "description": "~-30%; Автоматически включает Zen Mode (скрывает лишние элементы) при переходе в полноэкранный режим, и отключает его при выходе из полноэкранного режима. Часто выглядит уютно",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        }
+      ]
+    },
+    {
+      "title": "💎 Скрыть лишнее (Сверни после настройки)",
+      "items": [
+        {
+          "id": "blockDonation",
+          "name": "Скрыть: Донаты",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "blockConcerts",
+          "name": "Скрыть: Концерты и Встречали в МВ",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "blockNeuromusic",
+          "name": "Скрыть: Нейромузыка и Больше открытий",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "blockMixesWaves",
+          "name": "Скрыть: Свели в AI сет и Исследуйте жанр",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "blockNewReleases",
+          "name": "Скрыть: Новые релизы и Премьеры",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "blockPersonalPlaylists",
+          "name": "Скрыть: Настроили для вас и В стиле",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        },
+        {
+          "id": "hideTrash",
+          "name": "Скрыть версию, 'Волна обновилась' и ИИ пометки",
+          "description": "Скрывает лишнее",
+          "type": "button",
+          "bool": true,
+          "defaultParameter": true
+        },
+        {
+          "id": "hideVibeAnimation",
+          "name": "Скрыть анимацию волны",
+          "description": "Прячет анимацию волны.",
+          "type": "button",
+          "bool": false,
+          "defaultParameter": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+    "id": "default",
+    "name": "Default",
+    "installSource": "local",
+    "image": "url",
+    "author": "Your Name",
+    "description": "Default theme.",
+    "version": "1.0.0",
+    "type": "theme",
+    "css": "style.css",
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": []
+}

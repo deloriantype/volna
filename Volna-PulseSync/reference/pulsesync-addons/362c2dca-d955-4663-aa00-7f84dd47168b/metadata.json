@@ -1,0 +1,220 @@
+{
+    "id": "8270a15cc5dc520af9db5d8d",
+    "name": "BetterInfo",
+    "description": "Добавляет больше информации об исполнителях, плейлистах и альбомах.",
+    "version": "3.0.1",
+    "author": [
+        "Hazzz895",
+        "forea.adoxid"
+    ],
+    "type": "web-addon",
+    "image": "image.png",
+    "banner": "",
+    "preview": "",
+    "libraryLogo": "",
+    "css": "script.css",
+    "script": "script.js",
+    "tags": [
+        "Utility"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://iimuzyka.top"
+    ],
+    "supportedVersions": [
+        ">=5.122.0"
+    ],
+    "settings": {
+        "sections": [
+            {
+                "title": "Плейлисты",
+                "items": [
+                    {
+                        "id": "playlist_index",
+                        "name": "Порядковый номер треков",
+                        "description": "Показывать порядковый номер треков рядом с обложкой в плейлистах",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "playlist_date",
+                        "name": "Дата добавления трека",
+                        "description": "Показывать дату добавления трека в плейлист рядом с элементами управления в плейлистах",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "playlist_moreOwner",
+                        "name": "Больше плейлистов от автора",
+                        "description": "При нажатии на автора в его подзаголовке плейлиста показывать другие плейлисты от него",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "playlist_created",
+                        "name": "Дата создания",
+                        "description": "Показывать дату создания плейлиста в его подзаголовке",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "playlist_trackCount",
+                        "name": "Количество и длительность треков",
+                        "description": "Показывать количество треков и их суммарную длительность в подзаголовке плейлиста",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "playlist_private",
+                        "name": "Иконка приватного плейлиста",
+                        "description": "Показывать иконку рядом с названием плейлиста, если он приватный",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    }
+                ]
+            },
+            {
+                "title": "Альбомы",
+                "items": [
+                    {
+                        "id": "album_genre",
+                        "name": "Жанр",
+                        "description": "Показывать жанр альбома в его подзаголовке",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "album_date",
+                        "name": "Полная дата релиза",
+                        "description": "Изменять год релиза на полную дату в подзаголовке альбома",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "album_trackCount",
+                        "name": "Количество треков",
+                        "description": "Показывать количество треков альбома в его подзаголовке",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    }
+                ]
+            },
+            {
+                "title": "Артисты",
+                "items": [
+                    {
+                        "id": "artist_delta",
+                        "name": "Изменение слушателей за месяц",
+                        "description": "Показывать изменение количество слушателей артиста за последние 28 дней в его метаданных",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_description",
+                        "name": "Описание",
+                        "description": "Добавляет описание артиста в его метаданные",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_likes",
+                        "name": "Количество лайков",
+                        "description": "Добавляет счетчик лайков артиста рядом с кнопкой",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_brief",
+                        "name": "Запрашивать больше информации (🛜)",
+                        "description": "Отправляет дополнительный запрос в сеть при открытии страницы артиста на получение дополнительной информации. Это делает намного чаще доступными все поля ниже, которые помечены \"(если доступно)\". Когда выключено, информация для заполнения таких полей будет доступна только если приложение естественным образом запросило такую информацию ранее.",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_albums",
+                        "name": "Количество альбомов (если доступно)",
+                        "description": "Добавляет количество альбомов артиста в его метаданные, если доступно",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_date",
+                        "name": "Дата рождения (если доступно)",
+                        "description": "Добавляет дату рождения/регистрации артиста в его метаданные, если доступно",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_end",
+                        "name": "Дата кончины (если доступно)",
+                        "description": "Добавляет дату кончины/распада артиста в его метаданные, если доступно",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_aka",
+                        "name": "Настоящее имя артиста (если доступно)",
+                        "description": "Добавляет имя артиста в его метаданные, если доступно",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_genres",
+                        "name": "Жанры (если доступно)",
+                        "description": "Добавляет жанры артиста в его метаданные, если доступно",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_tracks",
+                        "name": "Количество треков (если доступно)",
+                        "description": "Добавляет количество треков артиста в его метаданные, если доступно",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_country",
+                        "name": "Страна (если доступно)",
+                        "description": "Добавляет страны проживания (?) / исполнения артиста в его метаданные, если доступно",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "artist_ai",
+                        "name": "ИИ-исполнитель (🛜)",
+                        "description": "Добавляет к названию артиста и к его альбомам иконку, которая указывает на то, что его треки написаны нейронными сетями. Отправляет дополнительный запрос в сеть при открытии страницы артиста.",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    }
+                ]
+            }
+        ]
+    },
+    "fromPext": true,
+    "installSource": "store",
+    "storeReleaseChannel": "stable",
+    "storeAddonId": "362c2dca-d955-4663-aa00-7f84dd47168b",
+    "packageHash": "14be771dbbec8ba4d6a76e9ff1947db7a9ef557dfca47338760d5f421f0408bc"
+}

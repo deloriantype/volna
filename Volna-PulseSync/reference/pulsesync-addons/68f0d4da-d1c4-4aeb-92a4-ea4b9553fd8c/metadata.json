@@ -1,0 +1,194 @@
+{
+    "id": "68f0d4da-d1c4-4aeb-92a4-ea4b9553fd8c",
+    "name": "Custom Fonts",
+    "description": "Этот аддон для изменения типографики в приложении. С его помощью вы можете загрузить любой файл шрифта (TTF, OTF, WOFF) и полностью настроить его отображение: от жирности и межбуквенного интервала до декоративных теней. Сделайте интерфейс по-настоящему своим!",
+    "version": "2.0.1",
+    "author": "dieugh",
+    "type": "web-addon",
+    "image": "logo.png",
+    "banner": "banner.png",
+    "preview": "preview.png",
+    "libraryLogo": "logo.png",
+    "css": "script.css",
+    "script": "script.js",
+    "tags": [
+        "fonts",
+        "custom",
+        "web-addon"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [],
+    "settings": {
+        "sections": [
+            {
+                "title": "Цвет основного текста",
+                "items": [
+                    {
+                        "id": "textColorEnabled",
+                        "name": "Изменять цвет текста",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "textColor",
+                        "name": "Цвет текста",
+                        "value": "#ffffff",
+                        "defaultValue": "#ffffff",
+                        "type": "color"
+                    }
+                ]
+            },
+            {
+                "title": "Цвет текста песен",
+                "items": [
+                    {
+                        "id": "lyricsColorEnabled",
+                        "name": "Изменять цвет текста песен",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "lyricsColor",
+                        "name": "Цвет текста песен",
+                        "value": "#ffffff",
+                        "defaultValue": "#ffffff",
+                        "type": "color"
+                    }
+                ]
+            },
+            {
+                "title": "Цвет иконок (SVG)",
+                "items": [
+                    {
+                        "id": "svgColorEnabled",
+                        "name": "Перекрашивать SVG",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "svgColor",
+                        "name": "Цвет иконок",
+                        "value": "#ffffff",
+                        "defaultValue": "#ffffff",
+                        "type": "color"
+                    }
+                ]
+            },
+            {
+                "title": "Типографика",
+                "items": [
+                    {
+                        "id": "fontWeight",
+                        "name": "Жирность",
+                        "description": "Толщина шрифта (300 – 800)",
+                        "value": 400,
+                        "defaultValue": 400,
+                        "type": "slider",
+                        "min": 300,
+                        "max": 800,
+                        "step": 50
+                    },
+                    {
+                        "id": "letterSpacing",
+                        "name": "Межбуквенный",
+                        "description": "Расстояние между символами (-1px – 3px)",
+                        "value": 0,
+                        "defaultValue": 0,
+                        "type": "slider",
+                        "min": -1,
+                        "max": 3,
+                        "step": 0.5
+                    },
+                    {
+                        "id": "italic",
+                        "name": "Курсив",
+                        "description": "Наклонный шрифт",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "underline",
+                        "name": "Подчёркивание",
+                        "description": "Линия под текстом",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "lineThrough",
+                        "name": "Зачёркивание",
+                        "description": "Линия по центру текста",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    }
+                ]
+            },
+            {
+                "title": "Тень текста",
+                "items": [
+                    {
+                        "id": "textShadowEnabled",
+                        "name": "Тень",
+                        "description": "Показывать тень у текста",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "textShadowX",
+                        "name": "Смещение X (px)",
+                        "description": "Горизонтальное смещение тени",
+                        "value": 0,
+                        "defaultValue": 0,
+                        "type": "slider",
+                        "min": -10,
+                        "max": 10,
+                        "step": 1
+                    },
+                    {
+                        "id": "textShadowY",
+                        "name": "Смещение Y (px)",
+                        "description": "Вертикальное смещение тени",
+                        "value": 0,
+                        "defaultValue": 0,
+                        "type": "slider",
+                        "min": -10,
+                        "max": 10,
+                        "step": 1
+                    },
+                    {
+                        "id": "textShadowBlur",
+                        "name": "Размытие (px)",
+                        "description": "Степень размытия тени",
+                        "value": 0,
+                        "defaultValue": 0,
+                        "type": "slider",
+                        "min": 0,
+                        "max": 20,
+                        "step": 1
+                    },
+                    {
+                        "id": "textShadowColor",
+                        "name": "Цвет тени",
+                        "description": "Выберите цвет тени",
+                        "value": "#000000",
+                        "defaultValue": "#000000",
+                        "type": "color"
+                    }
+                ]
+            }
+        ]
+    },
+    "fromPext": true,
+    "installSource": "store",
+    "storeReleaseChannel": "stable",
+    "storeAddonId": "68f0d4da-d1c4-4aeb-92a4-ea4b9553fd8c",
+    "packageHash": "64589b00ff9239819972b4e1e01af92dd9eaaea4cfd7a2dad2fbaea929518cde"
+}

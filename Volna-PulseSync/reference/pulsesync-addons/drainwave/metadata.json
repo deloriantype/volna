@@ -1,0 +1,33 @@
+{
+    "id": "drainwave",
+    "name": "DrainWave",
+    "description": "Аудиовизуализация, удар сабвуфера, рескин Apple Music (macOS), брендинг пападрейн и расширенная сцена с винилом, новыми фонами и кинетическим текстом по словам",
+    "version": "1.0.0",
+    "author": "пападрейн",
+    "type": "script",
+    "image": "image.png",
+    "banner": "banner.png",
+    "libraryLogo": "",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "visualizer",
+        "bass",
+        "apple-music",
+        "lyrics",
+        "stage"
+    ],
+    "dependencies": [],
+    "conflictsWith": [
+        "bassquake2",
+        "BassQuake",
+        "bassquake-stage"
+    ],
+    "allowedUrls": [
+        "https://avatars.yandex.net",
+        "https://lrclib.net",
+        "https://strm.yandex.ru"
+    ],
+    "supportedVersions": [],
+    "installSource": "local"
+}

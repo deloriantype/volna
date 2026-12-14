@@ -1,0 +1,1218 @@
+{
+    "sections": [
+        {
+            "title": "Визуализация",
+            "items": [
+                {
+                    "id": "enabled",
+                    "name": "Включить BassQuake 2",
+                    "description": "Главный выключатель всех эффектов",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "vizMode",
+                    "name": "Режим поверх интерфейса",
+                    "description": "В сцене (Ctrl+Shift+B) всегда сабвуфер",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "sub",
+                            "name": "Сабвуфер"
+                        },
+                        "2": {
+                            "event": "bars",
+                            "name": "Столбики"
+                        },
+                        "3": {
+                            "event": "scope",
+                            "name": "Кольцо-осциллограф"
+                        },
+                        "4": {
+                            "event": "off",
+                            "name": "Выключен"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "speakerOutside",
+                    "name": "Динамик вне сцены",
+                    "description": "Выключите, чтобы вне сцены не было ни динамика, ни его ударных волн — останутся частицы и пульсация интерфейса",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "shockwaves",
+                    "name": "Ударные волны",
+                    "description": "Кольца, расходящиеся на ударах бочки",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "waveStyle",
+                    "name": "Вид волн",
+                    "description": "Неон — светящийся фронт давления с искрами; Классика — простые кольца",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "neon",
+                            "name": "Неон"
+                        },
+                        "2": {
+                            "event": "classic",
+                            "name": "Классика"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "vizOpacity",
+                    "name": "Яркость визуализации (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 100,
+                    "step": 5,
+                    "value": 35,
+                    "defaultParameter": 35
+                },
+                {
+                    "id": "vizSize",
+                    "name": "Размер (%)",
+                    "description": "Размер динамика / высота столбиков",
+                    "type": "slider",
+                    "min": 40,
+                    "max": 220,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                }
+            ]
+        },
+        {
+            "title": "Пульсация",
+            "items": [
+                {
+                    "id": "pulseAlgo",
+                    "name": "Алгоритм",
+                    "description": "Бас — мягкий объём; Бочка — резкие удары; Энергия — плавно по громкости; Ритм — реагирует на все инструменты",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "bass",
+                            "name": "Бас"
+                        },
+                        "2": {
+                            "event": "kick",
+                            "name": "Бочка"
+                        },
+                        "3": {
+                            "event": "energy",
+                            "name": "Энергия"
+                        },
+                        "4": {
+                            "event": "rhythm",
+                            "name": "Ритм"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "quake",
+                    "name": "Качать интерфейс",
+                    "description": "Интерфейс слегка увеличивается в такт",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "quakeNavbar",
+                    "name": "Качать и меню слева",
+                    "description": "Выключено — меню с вкладками и настройками стоит на месте, качается только контент и плеер",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                },
+                {
+                    "id": "quakeAmp",
+                    "name": "Сила (%)",
+                    "description": "Общая амплитуда качания, тряски, пульсации обложек и фона",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 300,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "shake",
+                    "name": "Тряска на ударах",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "coverPulse",
+                    "name": "Пульсация обложки в плеере",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "edgeFlash",
+                    "name": "Вспышка по краям",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "sensitivity",
+                    "name": "Чувствительность (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 50,
+                    "max": 200,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "smoothing",
+                    "name": "Сглаживание",
+                    "description": "Выше — плавнее, ниже — резче",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 90,
+                    "step": 5,
+                    "value": 40,
+                    "defaultParameter": 40
+                },
+                {
+                    "id": "lowVolumeBoost",
+                    "name": "Усиление на тихой громкости",
+                    "description": "Пульсация одинаково заметна при любой громкости",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                }
+            ]
+        },
+        {
+            "title": "Цвета",
+            "items": [
+                {
+                    "id": "colorSource",
+                    "name": "Источник цвета",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "cover",
+                            "name": "Обложка трека"
+                        },
+                        "2": {
+                            "event": "custom",
+                            "name": "Свой цвет"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "customColor",
+                    "name": "Свой цвет",
+                    "description": "Если выбран «Свой цвет» или обложка чёрно-белая",
+                    "type": "color",
+                    "input": "#8a63b3",
+                    "defaultParameter": "#8a63b3"
+                },
+                {
+                    "id": "accentUi",
+                    "name": "Акцентные кнопки",
+                    "description": "Кнопка паузы, «нравится», повтор и перемешивание окрашиваются в цвет обложки",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "logoAccent",
+                    "name": "Логотип в цвет обложки",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "vibeAnim",
+                    "name": "Анимация «Моей волны»",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "orig",
+                            "name": "Как есть"
+                        },
+                        "2": {
+                            "event": "accent",
+                            "name": "Цвет обложки"
+                        },
+                        "3": {
+                            "event": "second",
+                            "name": "Второй цвет обложки"
+                        },
+                        "4": {
+                            "event": "hide",
+                            "name": "Скрыть"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "aura",
+                    "name": "Аура",
+                    "description": "Цветное свечение по углам окна",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "playerGlow",
+                    "name": "Свечение плеера",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                }
+            ]
+        },
+        {
+            "title": "Фон и стекло",
+            "items": [
+                {
+                    "id": "appBg",
+                    "name": "Обложка на фоне",
+                    "description": "Обложка текущего трека за всем интерфейсом",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "bgBrightness",
+                    "name": "Яркость фона (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 5,
+                    "max": 100,
+                    "step": 5,
+                    "value": 35,
+                    "defaultParameter": 35
+                },
+                {
+                    "id": "bgBlur",
+                    "name": "Размытие фона",
+                    "description": "",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 120,
+                    "step": 5,
+                    "value": 40,
+                    "defaultParameter": 40
+                },
+                {
+                    "id": "bgSaturate",
+                    "name": "Насыщенность фона (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 300,
+                    "step": 10,
+                    "value": 150,
+                    "defaultParameter": 150
+                },
+                {
+                    "id": "bgTransition",
+                    "name": "Смена фона",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "fade",
+                            "name": "Растворение"
+                        },
+                        "2": {
+                            "event": "slide",
+                            "name": "Сдвиг"
+                        },
+                        "3": {
+                            "event": "zoom",
+                            "name": "Приближение"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "bgPulse",
+                    "name": "Фон пульсирует",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "parallax",
+                    "name": "Параллакс",
+                    "description": "Фон смещается вслед за курсором",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "parallaxAmt",
+                    "name": "Сила параллакса (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 20,
+                    "max": 300,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "glass",
+                    "name": "Стеклянные панели",
+                    "description": "Полупрозрачные панели поверх фона",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "glassStyle",
+                    "name": "Вид стекла",
+                    "description": "Liquid glass — сильное размытие, блик по краю и объём; заметно тяжелее для видеокарты",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "plain",
+                            "name": "Обычное"
+                        },
+                        "2": {
+                            "event": "liquid",
+                            "name": "Liquid glass"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "glassRefract",
+                    "name": "Преломление (liquid glass)",
+                    "description": "Фон под стеклом слегка искажается, как в толстом стекле. Самый тяжёлый эффект",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                },
+                {
+                    "id": "transparentPages",
+                    "name": "Прозрачные вкладки",
+                    "description": "Снимает сплошной фон со страниц: Коллекция, Поиск, исполнители, плейлисты",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "glassBlur",
+                    "name": "Размытие стекла",
+                    "description": "",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 60,
+                    "step": 2,
+                    "value": 18,
+                    "defaultParameter": 18
+                },
+                {
+                    "id": "glassOpacity",
+                    "name": "Плотность стекла (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 95,
+                    "step": 5,
+                    "value": 45,
+                    "defaultParameter": 45
+                }
+            ]
+        },
+        {
+            "title": "Форма и границы",
+            "items": [
+                {
+                    "id": "radiusOn",
+                    "name": "Своё скругление",
+                    "description": "",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                },
+                {
+                    "id": "radius",
+                    "name": "Скругление",
+                    "description": "Для крупных блоков; мелкие элементы — пропорционально",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 40,
+                    "step": 1,
+                    "value": 16,
+                    "defaultParameter": 16
+                },
+                {
+                    "id": "borders",
+                    "name": "Границы",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "none",
+                            "name": "Нет"
+                        },
+                        "2": {
+                            "event": "accent",
+                            "name": "Акцентные"
+                        },
+                        "3": {
+                            "event": "chameleon",
+                            "name": "Хамелеон"
+                        },
+                        "4": {
+                            "event": "rainbow",
+                            "name": "Радуга"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "bordersMain",
+                    "name": "Границы у панелей",
+                    "description": "Меню слева и основная область",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "bordersPlayer",
+                    "name": "Граница у плеера",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "vibeSwap",
+                    "name": "«Моя волна»: обложка вместо фото",
+                    "description": "На главной обложка трека большая сверху, фото артиста маленькое под ней",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                },
+                {
+                    "id": "progressBg",
+                    "name": "Прогресс на фоне плеера",
+                    "description": "Нижний плеер подсвечивается слева направо по мере игры трека",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "progressOpacity",
+                    "name": "Яркость прогресса (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 5,
+                    "max": 80,
+                    "step": 5,
+                    "value": 22,
+                    "defaultParameter": 22
+                }
+            ]
+        },
+        {
+            "title": "Эффекты фона",
+            "items": [
+                {
+                    "id": "noise",
+                    "name": "Зерно",
+                    "description": "",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 100,
+                    "step": 5,
+                    "value": 0,
+                    "defaultParameter": 0
+                },
+                {
+                    "id": "pixelate",
+                    "name": "Пикселизация",
+                    "description": "",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 40,
+                    "step": 1,
+                    "value": 0,
+                    "defaultParameter": 0
+                },
+                {
+                    "id": "glitch",
+                    "name": "Глитч на ударах",
+                    "description": "Разрывы и RGB-сдвиг фона на сильных ударах",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 100,
+                    "step": 5,
+                    "value": 0,
+                    "defaultParameter": 0
+                },
+                {
+                    "id": "cover3d",
+                    "name": "3D-наклон обложек",
+                    "description": "Обложки наклоняются вслед за курсором",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "cover3dAmt",
+                    "name": "Сила наклона",
+                    "description": "",
+                    "type": "slider",
+                    "min": 2,
+                    "max": 30,
+                    "step": 1,
+                    "value": 12,
+                    "defaultParameter": 12
+                }
+            ]
+        },
+        {
+            "title": "Полноэкранный плеер",
+            "items": [
+                {
+                    "id": "fsCoverPulse",
+                    "name": "Пульс обложки",
+                    "description": "Обложка в полноэкранном плеере Яндекс Музыки пульсирует и светится",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "fsLyricsPulse",
+                    "name": "Пульс текста",
+                    "description": "Активная строка синхронного текста пульсирует и светится",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "fsGlow",
+                    "name": "Цвет свечения",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "a",
+                            "name": "Цвет обложки"
+                        },
+                        "2": {
+                            "event": "b",
+                            "name": "Второй цвет"
+                        },
+                        "3": {
+                            "event": "w",
+                            "name": "Белый"
+                        },
+                        "4": {
+                            "event": "off",
+                            "name": "Без свечения"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "mirrorLyrics",
+                    "name": "Зеркальный режим",
+                    "description": "Текст песни слева, обложка справа",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                }
+            ]
+        },
+        {
+            "title": "Частицы",
+            "items": [
+                {
+                    "id": "particles",
+                    "name": "Частицы",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "particleType",
+                    "name": "Вид",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "snow",
+                            "name": "Снег"
+                        },
+                        "2": {
+                            "event": "petals",
+                            "name": "Лепестки"
+                        },
+                        "3": {
+                            "event": "sparks",
+                            "name": "Искры"
+                        },
+                        "4": {
+                            "event": "stars",
+                            "name": "Звёзды"
+                        },
+                        "5": {
+                            "event": "confetti",
+                            "name": "Конфетти"
+                        },
+                        "6": {
+                            "event": "bubbles",
+                            "name": "Пузыри"
+                        },
+                        "7": {
+                            "event": "hearts",
+                            "name": "Сердечки"
+                        },
+                        "8": {
+                            "event": "notes",
+                            "name": "Ноты"
+                        },
+                        "9": {
+                            "event": "embers",
+                            "name": "Угольки"
+                        },
+                        "10": {
+                            "event": "rain",
+                            "name": "Дождь"
+                        },
+                        "11": {
+                            "event": "pixels",
+                            "name": "Пиксели обложки"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "particleBehavior",
+                    "name": "Поведение",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 3,
+                    "options": {
+                        "1": {
+                            "event": "fall",
+                            "name": "Падение"
+                        },
+                        "2": {
+                            "event": "rise",
+                            "name": "Подъём"
+                        },
+                        "3": {
+                            "event": "radial",
+                            "name": "Разлёт от центра"
+                        },
+                        "4": {
+                            "event": "vortex",
+                            "name": "Вихрь"
+                        },
+                        "5": {
+                            "event": "fireflies",
+                            "name": "Светлячки"
+                        },
+                        "6": {
+                            "event": "wind",
+                            "name": "Ветер"
+                        },
+                        "7": {
+                            "event": "swarm",
+                            "name": "Рой за курсором"
+                        },
+                        "8": {
+                            "event": "float",
+                            "name": "Невесомость"
+                        }
+                    },
+                    "defaultParameter": 3
+                },
+                {
+                    "id": "particleDensity",
+                    "name": "Количество",
+                    "description": "",
+                    "type": "slider",
+                    "min": 5,
+                    "max": 150,
+                    "step": 5,
+                    "value": 50,
+                    "defaultParameter": 50
+                },
+                {
+                    "id": "particleSize",
+                    "name": "Размер (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 30,
+                    "max": 300,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "particleSpeed",
+                    "name": "Скорость (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 20,
+                    "max": 300,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "particleOpacity",
+                    "name": "Яркость (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 10,
+                    "max": 100,
+                    "step": 5,
+                    "value": 80,
+                    "defaultParameter": 80
+                },
+                {
+                    "id": "particleColor",
+                    "name": "Цвет",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "palette",
+                            "name": "Цвета обложки"
+                        },
+                        "2": {
+                            "event": "white",
+                            "name": "Белый"
+                        },
+                        "3": {
+                            "event": "rainbow",
+                            "name": "Радуга"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "pBlast",
+                    "name": "Разлёт на ударах",
+                    "description": "Сильный удар разбрасывает частицы от центра",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "pUpdraft",
+                    "name": "Антигравитация на ударах",
+                    "description": "Удар подбрасывает частицы вверх, потом они снова падают",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                },
+                {
+                    "id": "pRepel",
+                    "name": "Отталкивание курсором",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "pBassSize",
+                    "name": "Размер под бас",
+                    "description": "",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                }
+            ]
+        },
+        {
+            "title": "Сцена",
+            "items": [
+                {
+                    "id": "stageEnabled",
+                    "name": "Расширенная сцена",
+                    "description": "Свой фон для каждого трека, текст песни и кнопки на обложке",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "controls",
+                    "name": "Кнопки на обложке",
+                    "description": "Назад, пауза, вперёд и «нравится» появляются при наведении на обложку. Также ← → и пробел",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                }
+            ]
+        },
+        {
+            "title": "Сцена: фон",
+            "items": [
+                {
+                    "id": "bg",
+                    "name": "Генеративный фон",
+                    "description": "Свой фон для каждого трека: стиль и узор выбираются по треку, цвета — из обложки",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "sceneBg",
+                    "name": "Что на фоне сцены",
+                    "description": "«Видео трека» — если у трека есть видео, иначе обложка",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "gen",
+                            "name": "Генеративный фон"
+                        },
+                        "2": {
+                            "event": "cover",
+                            "name": "Обложка"
+                        },
+                        "3": {
+                            "event": "video",
+                            "name": "Видео трека"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "sceneBlur",
+                    "name": "Размытие фона сцены",
+                    "description": "Для генеративного фона, обложки и видео",
+                    "type": "slider",
+                    "min": 0,
+                    "max": 60,
+                    "step": 2,
+                    "value": 0,
+                    "defaultParameter": 0
+                },
+                {
+                    "id": "bgStyle",
+                    "name": "Стиль фона",
+                    "description": "«По треку» — у каждого трека свой стиль",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "auto",
+                            "name": "По треку"
+                        },
+                        "2": {
+                            "event": "nebula",
+                            "name": "Туманность"
+                        },
+                        "3": {
+                            "event": "aurora",
+                            "name": "Сияние"
+                        },
+                        "4": {
+                            "event": "tunnel",
+                            "name": "Тоннель"
+                        },
+                        "5": {
+                            "event": "terrain",
+                            "name": "Горы спектра"
+                        },
+                        "6": {
+                            "event": "warp",
+                            "name": "Гиперпрыжок"
+                        },
+                        "7": {
+                            "event": "synth",
+                            "name": "Ретро-закат"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "bgIntensity",
+                    "name": "Яркость фона (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 10,
+                    "max": 100,
+                    "step": 5,
+                    "value": 85,
+                    "defaultParameter": 85
+                }
+            ]
+        },
+        {
+            "title": "Сцена: текст песни",
+            "items": [
+                {
+                    "id": "lyrics",
+                    "name": "Показывать текст",
+                    "description": "Берётся из синхронного текста Яндекс Музыки, если он есть у трека",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "extLyrics",
+                    "name": "Текст из LRCLIB (экспериментально)",
+                    "description": "Если в Яндекс Музыке у трека нет текста, ищет синхронизированный текст на lrclib.net",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "lyricsMode",
+                    "name": "Как появляется",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "words",
+                            "name": "По словам"
+                        },
+                        "2": {
+                            "event": "line",
+                            "name": "Строкой"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "lyricsAnim",
+                    "name": "Анимация слов",
+                    "description": "«Микс» — у каждой строки своя",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "mix",
+                            "name": "Микс"
+                        },
+                        "2": {
+                            "event": "rise",
+                            "name": "Всплытие"
+                        },
+                        "3": {
+                            "event": "pop",
+                            "name": "Хлопок"
+                        },
+                        "4": {
+                            "event": "glitch",
+                            "name": "Глитч"
+                        },
+                        "5": {
+                            "event": "stretch",
+                            "name": "Растяжение"
+                        },
+                        "6": {
+                            "event": "drop",
+                            "name": "Падение"
+                        },
+                        "7": {
+                            "event": "flare",
+                            "name": "Вспышка"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "lyricsSize",
+                    "name": "Размер текста (%)",
+                    "description": "",
+                    "type": "slider",
+                    "min": 50,
+                    "max": 200,
+                    "step": 10,
+                    "value": 100,
+                    "defaultParameter": 100
+                },
+                {
+                    "id": "ghostWord",
+                    "name": "Эхо слова",
+                    "description": "Текущее слово огромным полупрозрачным шрифтом на фоне",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "autoOpenLyrics",
+                    "name": "Открывать текст автоматически",
+                    "description": "Сам открывает панель синхронного текста, когда вы входите в сцену, и закрывает при выходе",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "countdown",
+                    "name": "Отсчёт 3-2-1",
+                    "description": "Перед первой строкой и после долгих проигрышей. Время строк берётся из Яндекс Музыки или LRCLIB",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "introPhrase",
+                    "name": "Шуточная фраза во вступлении",
+                    "description": "Если до текста 5+ секунд — что-нибудь вроде «ЩА ЩА… ЧОТА СКАЖЕТ… ЩА»",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "censorFx",
+                    "name": "Цензура как секретный документ",
+                    "description": "Звёздочки превращаются в чёрную плашку со штампом «СЕКРЕТНО», по экрану пролетает лента «ЗАСЕКРЕЧЕНО»",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "backingFx",
+                    "name": "Бэк-вокал и эдлибы",
+                    "description": "Слова в скобках — мелкие контурные в строке, а сбоку экрана всплывают с эхом",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "chantFx",
+                    "name": "Напевы и повторы",
+                    "description": "«тебя-я-я-я» — напев пробегает по экрану или слог выскакивает с глитчем; «эй-эй» или «эй эй эй» — повторы вылетают большими с разных сторон",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "auto",
+                            "name": "Определять сами"
+                        },
+                        "2": {
+                            "event": "chant",
+                            "name": "Всегда напев"
+                        },
+                        "3": {
+                            "event": "glitch",
+                            "name": "Всегда глитч"
+                        },
+                        "4": {
+                            "event": "off",
+                            "name": "Выключить"
+                        }
+                    },
+                    "defaultParameter": 1
+                }
+            ]
+        },
+        {
+            "title": "Управление и производительность",
+            "items": [
+                {
+                    "id": "hotkeys",
+                    "name": "Горячие клавиши",
+                    "description": "Ctrl+Shift+Z — Zen, Ctrl+Shift+← / → — треки. Сцена — Ctrl+Shift+B всегда",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "showButton",
+                    "name": "Кнопка «Сцена»",
+                    "description": "Круглая кнопка справа внизу",
+                    "type": "button",
+                    "bool": true,
+                    "defaultParameter": true
+                },
+                {
+                    "id": "quality",
+                    "name": "Профиль",
+                    "description": "Максимум — всё на полную; Баланс — почти так же, легче; Экономия — 30 кадров, меньше частиц, без размытия стекла",
+                    "type": "selector",
+                    "selected": 2,
+                    "options": {
+                        "1": {
+                            "event": "max",
+                            "name": "Максимум"
+                        },
+                        "2": {
+                            "event": "balance",
+                            "name": "Баланс"
+                        },
+                        "3": {
+                            "event": "eco",
+                            "name": "Экономия"
+                        }
+                    },
+                    "defaultParameter": 2
+                },
+                {
+                    "id": "fps",
+                    "name": "Частота кадров",
+                    "description": "",
+                    "type": "selector",
+                    "selected": 1,
+                    "options": {
+                        "1": {
+                            "event": "60",
+                            "name": "Как у монитора"
+                        },
+                        "2": {
+                            "event": "30",
+                            "name": "30 кадров/с"
+                        }
+                    },
+                    "defaultParameter": 1
+                },
+                {
+                    "id": "debugHud",
+                    "name": "Диагностика",
+                    "description": "Источник звука, пульс, fps, а в сцене — фон и текст",
+                    "type": "button",
+                    "bool": false,
+                    "defaultParameter": false
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,368 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackSource {
+    Yandex,
+    Soundcloud,
+    Spotify,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Artist {
+    pub id: String,
+    pub name: String,
+    pub cover_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Album {
+    pub id: String,
+    pub title: String,
+    pub artist_name: Option<String>,
+    pub year: Option<i32>,
+    pub release_date: Option<String>,
+    pub genre: Option<String>,
+    pub cover_url: Option<String>,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LandingData {
+    pub personal_playlists: Vec<Playlist>,
+    pub chart_tracks: Vec<Track>,
+    pub new_releases: Vec<Album>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlbumDetail {
+    pub album: Album,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArtistDetail {
+    pub id: String,
+    pub source: TrackSource,
+    pub name: String,
+    pub cover_url: Option<String>,
+    pub description: Option<String>,
+    pub genres: Vec<String>,
+    pub followers: Option<u64>,
+    pub likes_count: Option<u64>,
+    pub albums_count: Option<u32>,
+    pub tracks_count: Option<u32>,
+    pub top_tracks: Vec<Track>,
+    pub albums: Vec<Album>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomPlaylist {
+    pub id: String,
+    pub title: String,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SloplessResult {
+    pub is_ai: bool,
+    pub score: i32,
+    pub ai_tracks: Option<i32>,
+    pub total_tracks: Option<i32>,
+    pub percent: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Track {
+    pub id: String,
+    pub source: TrackSource,
+    pub title: String,
+    pub version: Option<String>,
+    pub artists: Vec<Artist>,
+    pub album: Option<Album>,
+    pub cover_url: Option<String>,
+    pub duration_ms: u64,
+    pub explicit: bool,
+    pub available: bool,
+    pub bitrate: Option<u32>,
+    pub codec: Option<String>,
+    pub stream_url: Option<String>,
+    #[serde(default)]
+    pub background_video_url: Option<String>,
+    pub fckcensor_applied: bool,
+    pub slopless: Option<SloplessResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: String,
+    pub kind: Option<i64>,
+    pub uid: Option<i64>,
+    pub source: TrackSource,
+    pub title: String,
+    pub description: Option<String>,
+    pub track_count: u32,
+    pub cover_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LyricsLine {
+    pub time_ms: u64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LyricsData {
+    pub synced: bool,
+    pub lines: Vec<LyricsLine>,
+    pub plain: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioTelemetry {
+    pub bass: f32,
+    pub mid: f32,
+    pub high: f32,
+    pub beat_impulse: f32,
+    pub spectrum: Vec<f32>,
+    pub position_sec: f64,
+    pub duration_sec: f64,
+    pub is_playing: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DominantColors {
+    pub a: [u8; 3],
+    pub b: [u8; 3],
+    pub c: [u8; 3],
+}
+
+impl Default for DominantColors {
+    fn default() -> Self {
+        Self {
+            a: [138, 99, 179],
+            b: [80, 160, 255],
+            c: [255, 90, 160],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeysConfig {
+    pub enabled: bool,
+    pub play_pause: String,
+    pub next_track: String,
+    pub prev_track: String,
+    pub like_track: String,
+    pub copy_track: String,
+    pub toggle_stage: String,
+    pub toggle_zen: String,
+    pub vol_up: String,
+    pub vol_down: String,
+}
+
+impl Default for HotkeysConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            play_pause: "Alt+P".to_string(),
+            next_track: "Alt+Right".to_string(),
+            prev_track: "Alt+Left".to_string(),
+            like_track: "Alt+L".to_string(),
+            copy_track: "Ctrl+Shift+C".to_string(),
+            toggle_stage: "Ctrl+Shift+B".to_string(),
+            toggle_zen: "Ctrl+Shift+Z".to_string(),
+            vol_up: "Alt+Up".to_string(),
+            vol_down: "Alt+Down".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    pub yandex_token: String,
+    pub soundcloud_client_id: String,
+    pub soundcloud_oauth_token: String,
+    pub soundcloud_proxy: String,
+    pub spotify_access_token: String,
+    pub spotify_sp_dc: String,
+    pub spotify_proxy: String,
+    // DrainWave Visuals
+    pub shader_bg: bool,
+    pub bass_quake: bool,
+    pub quake_amp: f32,
+    pub cover_pulse: bool,
+    pub edge_flash: bool,
+    pub particles: bool,
+    pub glass_blur: u32,
+    pub glass_opacity: f32,
+    pub vinyl_mode: bool,
+    pub hide_titlebar_buttons: bool,
+    pub stage_layout: String,
+    pub lyrics_style: String,
+    pub lyrics_blur_focus: bool,
+    pub lyrics_offset_ms: i32,
+    pub player_glow: bool,
+    pub accent_borders: bool,
+    pub progress_bg: bool,
+    pub bg_style: String,
+    pub app_bg_cover: bool,
+    pub bg_brightness: u32,
+    pub bg_blur: u32,
+    pub bg_saturate: u32,
+    pub parallax: bool,
+    pub aura: bool,
+    pub noise: u32,
+    pub shockwaves: bool,
+    pub mirror_lyrics: bool,
+    pub fs_bg_mode: String,
+    pub fs_lyrics_anim: String,
+    pub fs_cover_pulse: bool,
+    pub fs_glow: String,
+    pub lyrics_mode: String,
+    pub lyrics_layout: String,
+    pub ghost_word: bool,
+    pub countdown: bool,
+    pub censor_fx: bool,
+    pub backing_fx: bool,
+    pub wave_mix_soundcloud: bool,
+    pub wave_mix_spotify: bool,
+    pub hotkeys: HotkeysConfig,
+    // Custom Fonts
+    pub custom_font_name: String,
+    pub custom_font_path: String,
+    pub font_weight: u32,
+    pub letter_spacing: f32,
+    // Modules
+    pub fckcensor_enabled: bool,
+    pub slopless_enabled: bool,
+    pub slopless_behavior: String, // "badge" | "skip" | "dislike"
+    pub slopless_threshold: i32,
+    pub volume: f32,
+    pub minimize_to_tray: bool,
+    pub audio_quality: String, // "lossless" | "high" | "normal"
+    pub eq_enabled: bool,
+    pub eq_bands: [f32; 5],
+    pub eq_preset: String,
+    pub addons_config: serde_json::Value,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            yandex_token: String::new(),
+            soundcloud_client_id: String::new(),
+            soundcloud_oauth_token: String::new(),
+            soundcloud_proxy: String::new(),
+            spotify_access_token: String::new(),
+            spotify_sp_dc: String::new(),
+            spotify_proxy: String::new(),
+            shader_bg: true,
+            bass_quake: true,
+            quake_amp: 1.0,
+            cover_pulse: true,
+            edge_flash: true,
+            particles: true,
+            glass_blur: 20,
+            glass_opacity: 0.45,
+            vinyl_mode: true,
+            hide_titlebar_buttons: true,
+            stage_layout: "sub".to_string(),
+            lyrics_style: "grad".to_string(),
+            lyrics_blur_focus: true,
+            lyrics_offset_ms: 0,
+            player_glow: true,
+            accent_borders: true,
+            progress_bg: false,
+            bg_style: "mesh".to_string(),
+            app_bg_cover: true,
+            bg_brightness: 28,
+            bg_blur: 24,
+            bg_saturate: 150,
+            parallax: true,
+            aura: true,
+            noise: 12,
+            shockwaves: true,
+            mirror_lyrics: true,
+            fs_bg_mode: "grad".to_string(),
+            fs_lyrics_anim: "cinema".to_string(),
+            fs_cover_pulse: true,
+            fs_glow: "a".to_string(),
+            lyrics_mode: "words".to_string(),
+            lyrics_layout: "top".to_string(),
+            ghost_word: true,
+            countdown: true,
+            censor_fx: true,
+            backing_fx: true,
+            wave_mix_soundcloud: true,
+            wave_mix_spotify: true,
+            hotkeys: HotkeysConfig::default(),
+            custom_font_name: String::new(),
+            custom_font_path: String::new(),
+            font_weight: 500,
+            letter_spacing: 0.0,
+            fckcensor_enabled: true,
+            slopless_enabled: true,
+            slopless_behavior: "badge".to_string(),
+            slopless_threshold: 10,
+            volume: 0.8,
+            minimize_to_tray: true,
+            audio_quality: "lossless".to_string(),
+            eq_enabled: false,
+            eq_bands: [0.0, 0.0, 0.0, 0.0, 0.0],
+            eq_preset: "flat".to_string(),
+            addons_config: serde_json::json!({}),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListeningStats {
+    pub today_seconds: u64,
+    pub total_seconds: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FckCensorOverride {
+    pub entity_type: String,
+    pub entity_id: String,
+    pub title: Option<String>,
+    pub artist_name: Option<String>,
+    pub cover_url: Option<String>,
+    pub audio_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchResults {
+    pub yandex_tracks: Vec<Track>,
+    pub soundcloud_tracks: Vec<Track>,
+    pub spotify_tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct YandexAccountInfo {
+    pub uid: i64,
+    pub login: String,
+    pub display_name: String,
+    pub has_plus: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SoundCloudAccountInfo {
+    pub id: u64,
+    pub username: String,
+    pub permalink: String,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpotifyAccountInfo {
+    pub id: String,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub avatar_url: Option<String>,
+    pub product: Option<String>,
+}

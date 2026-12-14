@@ -1,0 +1,29 @@
+{
+    "id": "bassquake2",
+    "name": "BassQuake 2",
+    "description": "Удар сабвуфера, аудиовизуализация, частицы и оформление интерфейса под обложку; полноэкранная сцена с фоном для каждого трека и текстом песни по словам",
+    "version": "2.4.0",
+    "author": "deloriantype",
+    "type": "script",
+    "image": "image.png",
+    "banner": "banner.png",
+    "libraryLogo": "",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "visualizer",
+        "bass",
+        "color"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://avatars.yandex.net",
+        "https://lrclib.net",
+        "https://strm.yandex.ru"
+    ],
+    "supportedVersions": [],
+    "installSource": "local",
+    "fromPext": true,
+    "packageHash": "39ad8091d4463d4365e1fc471a021a7395bd5e2008f3c930ab220722b84f239d"
+}

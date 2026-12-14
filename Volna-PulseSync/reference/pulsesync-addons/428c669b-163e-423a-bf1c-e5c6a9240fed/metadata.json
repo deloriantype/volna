@@ -1,0 +1,27 @@
+{
+    "id": "816e16ed47f4af9c5ec24919",
+    "name": "VersionMover",
+    "description": "Настройка отображения номера версии",
+    "version": "2.0.3",
+    "author": "dobryjigrok",
+    "type": "script",
+    "image": "logo.png",
+    "banner": "banner.png",
+    "libraryLogo": "logo.png",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "script",
+        "version",
+        "ui-tweak",
+        "utility"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [],
+    "fromPext": true,
+    "installSource": "store",
+    "storeAddonId": "428c669b-163e-423a-bf1c-e5c6a9240fed",
+    "packageHash": "cc4238b4bf8e66602736346713e602d535bf3d0a9ba2d6a6147e00fc50b51196"
+}

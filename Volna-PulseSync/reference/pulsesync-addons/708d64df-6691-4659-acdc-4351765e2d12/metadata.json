@@ -1,0 +1,201 @@
+{
+    "id": "708d64df-6691-4659-acdc-4351765e2d12",
+    "name": "YandexMusicTime",
+    "description": "Отображает время, проведенное в Яндекс Музыке",
+    "version": "3.0.1",
+    "author": [
+        "dobryjigrok",
+        "dieugh"
+    ],
+    "type": "web-addon",
+    "image": "Assets/logo.png",
+    "banner": "Assets/banner.png",
+    "preview": "",
+    "libraryLogo": "Assets/logo.png",
+    "css": "script.css",
+    "script": "script.js",
+    "tags": [
+        "script",
+        "time",
+        "statistics",
+        "utility"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [],
+    "supportedVersions": [],
+    "settings": {
+        "sections": [
+            {
+                "title": "Настройки отображения",
+                "items": [
+                    {
+                        "id": "showTimer",
+                        "name": "Показывать время",
+                        "description": "Отображать время прослушивания на странице",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "showStreak",
+                        "name": "Показывать стрик",
+                        "description": "Серия ежедневных входов рядом с таймером. Пропуск дня начинает новую серию. Скрытие огонька не сбрасывает прогресс.",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "streakFormat",
+                        "name": "Формат отображения стрика",
+                        "description": "Текст с количеством дней подряд или огонёк с уровнем серии.",
+                        "value": "text",
+                        "defaultValue": "text",
+                        "type": "selector",
+                        "options": {
+                            "[\"string\",\"text\"]": {
+                                "event": "text",
+                                "name": "Число",
+                                "value": "text"
+                            },
+                            "[\"string\",\"flame\"]": {
+                                "event": "flame",
+                                "name": "Огонёк",
+                                "value": "flame"
+                            }
+                        }
+                    },
+                    {
+                        "id": "timerPosition",
+                        "name": "Позиция времени",
+                        "description": "Выберите расположение времени на экране",
+                        "value": 1,
+                        "defaultValue": 1,
+                        "type": "selector",
+                        "options": {
+                            "[\"number\",1]": {
+                                "event": "1",
+                                "name": "Вверху по центру",
+                                "value": 1
+                            },
+                            "[\"number\",2]": {
+                                "event": "2",
+                                "name": "Верхний левый угол",
+                                "value": 2
+                            }
+                        }
+                    },
+                    {
+                        "id": "timerStatType",
+                        "name": "Что показывать в таймере",
+                        "description": "Выберите, какую статистику отображать на странице",
+                        "value": 1,
+                        "defaultValue": 1,
+                        "type": "selector",
+                        "options": {
+                            "[\"number\",1]": {
+                                "event": "1",
+                                "name": "Прослушано всего",
+                                "value": 1
+                            },
+                            "[\"number\",2]": {
+                                "event": "2",
+                                "name": "Прослушано за год",
+                                "value": 2
+                            },
+                            "[\"number\",3]": {
+                                "event": "3",
+                                "name": "Прослушано за месяц",
+                                "value": 3
+                            },
+                            "[\"number\",4]": {
+                                "event": "4",
+                                "name": "Прослушано за неделю",
+                                "value": 4
+                            },
+                            "[\"number\",5]": {
+                                "event": "5",
+                                "name": "Прослушано за день",
+                                "value": 5
+                            },
+                            "[\"number\",6]": {
+                                "event": "6",
+                                "name": "Прослушано в текущей сессии",
+                                "value": 6
+                            }
+                        }
+                    },
+                    {
+                        "id": "showTimerLabel",
+                        "name": "Показывать подпись",
+                        "description": "Добавляет подпись к таймеру (например «За месяц:») и текст «Дней подряд:» к стрику",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "timerColor",
+                        "name": "Статический цвет",
+                        "description": "Использовать статический цвет вместо динамического",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "customColor",
+                        "name": "Выбор цвета",
+                        "description": "Цвет таймера, работает только при включенном статическом цвете",
+                        "value": "#ffffff",
+                        "defaultValue": "#ffffff",
+                        "type": "color"
+                    }
+                ]
+            },
+            {
+                "title": "Дополнительно",
+                "items": [
+                    {
+                        "id": "fontSize",
+                        "name": "Размер шрифта",
+                        "description": "Размер шрифта таймера в пикселях",
+                        "value": 12,
+                        "defaultValue": 12,
+                        "type": "slider",
+                        "min": 12,
+                        "max": 32,
+                        "step": 2
+                    },
+                    {
+                        "id": "showSeconds",
+                        "name": "Показывать секунды",
+                        "description": "Отображать секунды в таймере",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    },
+                    {
+                        "id": "showIcon",
+                        "name": "Показывать иконку",
+                        "description": "Отображать иконку 🎵 перед временем",
+                        "value": false,
+                        "defaultValue": false,
+                        "type": "button"
+                    },
+                    {
+                        "id": "showNavbarButton",
+                        "name": "Показывать иконку статистики в навбаре",
+                        "description": "Показывать или скрывать кнопку «Статистика» в боковом меню",
+                        "value": true,
+                        "defaultValue": true,
+                        "type": "button"
+                    }
+                ]
+            }
+        ]
+    },
+    "fromPext": true,
+    "installSource": "store",
+    "storeReleaseChannel": "stable",
+    "storeAddonId": "708d64df-6691-4659-acdc-4351765e2d12",
+    "packageHash": "e31582f6ec6b4b0750bec764482e1cbe31f563dea18c74dbe53b5ddcd5169930"
+}

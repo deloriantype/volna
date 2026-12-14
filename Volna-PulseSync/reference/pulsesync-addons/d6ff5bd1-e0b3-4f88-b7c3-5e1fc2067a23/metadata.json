@@ -1,0 +1,40 @@
+{
+    "id": "d6ff5bd1-e0b3-4f88-b7c3-5e1fc2067a23",
+    "name": "ChromaSync",
+    "description": "Адаптивная тема оживляющая интерфейс живой пульсацией, визуализатором, лирикой по буквам, прозрачностью и цветами обложки каждого трека, добавляющая десятки настроек",
+    "version": "4.0.0",
+    "author": [
+        "desaichk",
+        "forea.adoxid",
+        "diram1x"
+    ],
+    "type": "theme",
+    "image": "Assets/image.png",
+    "banner": "Assets/banner.png",
+    "preview": "preview.png",
+    "libraryLogo": "",
+    "css": "style.css",
+    "script": "script.js",
+    "tags": [
+        "Colored",
+        "Themed",
+        "Blur"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://cdn.jsdelivr.net/npm/node-vibrant@3.1.6/dist/vibrant.min.js",
+        "https://cdn.jsdelivr.net/npm/essentia.js@0.1.3/dist/essentia-wasm.web.js",
+        "https://cdn.jsdelivr.net/npm/essentia.js@0.1.3/dist/essentia.js-core.js",
+        "https://raw.githubusercontent.com/Desai0/ChromaSync/main/free-spectrum-preview.gif",
+        "https://nikitaluksha.com/api"
+    ],
+    "supportedVersions": [
+        ">=5.90.0"
+    ],
+    "fromPext": true,
+    "installSource": "store",
+    "storeReleaseChannel": "stable",
+    "storeAddonId": "d6ff5bd1-e0b3-4f88-b7c3-5e1fc2067a23",
+    "packageHash": "bd272125f2c659f34603bb776f4df635e71c8c18a7340d873d2b7a1fa3dbfda7"
+}

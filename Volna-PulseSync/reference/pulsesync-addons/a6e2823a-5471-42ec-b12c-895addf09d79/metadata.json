@@ -1,0 +1,191 @@
+{
+    "id": "a6e2823a-5471-42ec-b12c-895addf09d79",
+    "name": "Lyrics Translation",
+    "description": "Показывает перевод строк синхронной лирики под оригиналом (Google Translate GTX).",
+    "version": "1.2.0",
+    "author": [
+        "maks1mio",
+        "forea.adoxid"
+    ],
+    "type": "web-addon",
+    "image": "image.png",
+    "banner": "banner.png",
+    "preview": "",
+    "libraryLogo": "",
+    "css": "script.css",
+    "script": "script.js",
+    "tags": [
+        "PulseSync",
+        "Lyrics",
+        "Utility"
+    ],
+    "dependencies": [],
+    "conflictsWith": [],
+    "allowedUrls": [
+        "https://translate.googleapis.com"
+    ],
+    "supportedVersions": [],
+    "settings": {
+        "sections": [
+            {
+                "title": "Лирика",
+                "items": [
+                    {
+                        "id": "sel_1775564810304_fvgt9",
+                        "name": "Язык перевода",
+                        "description": "На какой язык переводить синхронную лирику.",
+                        "value": 1,
+                        "defaultValue": 1,
+                        "type": "selector",
+                        "options": {
+                            "[\"number\",1]": {
+                                "event": "1",
+                                "name": "Русский",
+                                "value": 1
+                            },
+                            "[\"number\",2]": {
+                                "event": "2",
+                                "name": "English",
+                                "value": 2
+                            },
+                            "[\"number\",3]": {
+                                "event": "3",
+                                "name": "Украинский",
+                                "value": 3
+                            },
+                            "[\"number\",4]": {
+                                "event": "4",
+                                "name": "Белорусский",
+                                "value": 4
+                            },
+                            "[\"number\",5]": {
+                                "event": "5",
+                                "name": "Казахский",
+                                "value": 5
+                            },
+                            "[\"number\",6]": {
+                                "event": "6",
+                                "name": "Узбекский",
+                                "value": 6
+                            },
+                            "[\"number\",7]": {
+                                "event": "7",
+                                "name": "Deutsch",
+                                "value": 7
+                            },
+                            "[\"number\",8]": {
+                                "event": "8",
+                                "name": "Français",
+                                "value": 8
+                            },
+                            "[\"number\",9]": {
+                                "event": "9",
+                                "name": "Español",
+                                "value": 9
+                            },
+                            "[\"number\",10]": {
+                                "event": "10",
+                                "name": "Italiano",
+                                "value": 10
+                            },
+                            "[\"number\",11]": {
+                                "event": "11",
+                                "name": "Português",
+                                "value": 11
+                            },
+                            "[\"number\",12]": {
+                                "event": "12",
+                                "name": "Polski",
+                                "value": 12
+                            },
+                            "[\"number\",13]": {
+                                "event": "13",
+                                "name": "Türkçe",
+                                "value": 13
+                            },
+                            "[\"number\",14]": {
+                                "event": "14",
+                                "name": "Čeština",
+                                "value": 14
+                            },
+                            "[\"number\",15]": {
+                                "event": "15",
+                                "name": "Română",
+                                "value": 15
+                            },
+                            "[\"number\",16]": {
+                                "event": "16",
+                                "name": "Magyar",
+                                "value": 16
+                            },
+                            "[\"number\",17]": {
+                                "event": "17",
+                                "name": "Nederlands",
+                                "value": 17
+                            },
+                            "[\"number\",18]": {
+                                "event": "18",
+                                "name": "Svenska",
+                                "value": 18
+                            },
+                            "[\"number\",19]": {
+                                "event": "19",
+                                "name": "Ελληνικά",
+                                "value": 19
+                            },
+                            "[\"number\",20]": {
+                                "event": "20",
+                                "name": "العربية",
+                                "value": 20
+                            },
+                            "[\"number\",21]": {
+                                "event": "21",
+                                "name": "हिन्दी",
+                                "value": 21
+                            },
+                            "[\"number\",22]": {
+                                "event": "22",
+                                "name": "日本語",
+                                "value": 22
+                            },
+                            "[\"number\",23]": {
+                                "event": "23",
+                                "name": "한국어",
+                                "value": 23
+                            },
+                            "[\"number\",24]": {
+                                "event": "24",
+                                "name": "简体中文",
+                                "value": 24
+                            },
+                            "[\"number\",25]": {
+                                "event": "25",
+                                "name": "繁體中文",
+                                "value": 25
+                            },
+                            "[\"number\",26]": {
+                                "event": "26",
+                                "name": "Tiếng Việt",
+                                "value": 26
+                            },
+                            "[\"number\",27]": {
+                                "event": "27",
+                                "name": "Bahasa Indonesia",
+                                "value": 27
+                            },
+                            "[\"number\",28]": {
+                                "event": "28",
+                                "name": "ไทย",
+                                "value": 28
+                            }
+                        }
+                    }
+                ]
+            }
+        ]
+    },
+    "fromPext": true,
+    "installSource": "store",
+    "storeAddonId": "a6e2823a-5471-42ec-b12c-895addf09d79",
+    "packageHash": "375c5ab7c46f2e4bc070d3c28cb580ae2ee22063ff89b3dc444d1697468ff262"
+}

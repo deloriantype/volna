@@ -1,0 +1,778 @@
+<script lang="ts">
+  import { ArrowLeft, Play, Shuffle, LogIn, Plus, Trash2, Heart, Flame, Disc } from 'lucide-svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import {
+    player,
+    formatDurationReadable,
+    type CustomPlaylist,
+    type Playlist,
+    type Track,
+  } from '../stores/player.svelte';
+  import TrackRow from '../components/TrackRow.svelte';
+
+  let tracks = $state<Track[]>([]);
+  let playlists = $state<Playlist[]>([]);
+  let selectedCustomPl = $state<CustomPlaylist | null>(null);
+  let newPlTitle = $state('');
+  let filterText = $state('');
+  let loading = $state(false);
+
+  const subTab = $derived(player.collectionSubTab);
+  const selectedPlaylist = $derived(player.selectedPlaylist);
+  const bi = $derived(player.addons.betterinfo);
+
+  async function loadLiked(src: 'yandex' | 'soundcloud' | 'spotify') {
+    loading = true;
+    tracks = [];
+    try {
+      if (src === 'yandex') {
+        tracks = await invoke<Track[]>('get_liked_tracks');
+      } else if (src === 'spotify') {
+        tracks = await invoke<Track[]>('get_spotify_liked_tracks');
+      } else {
+        tracks = await invoke<Track[]>('get_soundcloud_liked_tracks');
+      }
+    } catch (e) {
+      player.showToast(`Не удалось загрузить Любимые: ${e}`);
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function loadPlaylists() {
+    if (!player.settings?.yandex_token) return;
+    loading = true;
+    try {
+      playlists = await invoke<Playlist[]>('get_playlists');
+      player.ymPlaylists = playlists;
+    } catch (e) {
+      player.showToast(`Не удалось загрузить плейлисты: ${e}`);
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function loadPlaylistTracks(pl: Playlist) {
+    loading = true;
+    tracks = [];
+    try {
+      tracks = await invoke<Track[]>('get_playlist_tracks', {
+        uid: pl.uid ?? 0,
+        kind: pl.kind ?? 0,
+      });
+    } finally {
+      loading = false;
+    }
+  }
+
+  $effect(() => {
+    const _sub = player.collectionSubTab;
+    const _pl = player.selectedPlaylist;
+    const _ym = player.settings?.yandex_token;
+    const _sc = player.settings?.soundcloud_oauth_token;
+
+    if (_pl) {
+      selectedCustomPl = null;
+      loadPlaylistTracks(_pl);
+    } else if (_sub === 'liked_ym') {
+      selectedCustomPl = null;
+      loadLiked('yandex');
+    } else if (_sub === 'liked_sc') {
+      selectedCustomPl = null;
+      loadLiked('soundcloud');
+    } else if (_sub === 'liked_sp') {
+      selectedCustomPl = null;
+      loadLiked('spotify');
+    } else {
+      selectedCustomPl = null;
+      player.loadCustomPlaylists();
+      if (_ym) loadPlaylists();
+    }
+  });
+
+  function openCustomPlaylist(cp: CustomPlaylist) {
+    selectedCustomPl = cp;
+    tracks = cp.tracks;
+  }
+
+  async function createCustomPl() {
+    if (!newPlTitle.trim()) return;
+    await player.createCustomPlaylist(newPlTitle);
+    newPlTitle = '';
+  }
+
+  async function deleteCustomPl(id: string, e: MouseEvent) {
+    e.stopPropagation();
+    await invoke('delete_custom_playlist', { playlistId: id });
+    await player.loadCustomPlaylists();
+  }
+
+  function playList(shuffled = false) {
+    const list = filteredTracks;
+    if (list.length === 0) return;
+    player.shuffle = shuffled;
+    const startIdx = shuffled ? Math.floor(Math.random() * list.length) : 0;
+    player.playTrack(list[startIdx], list, startIdx);
+  }
+
+  const filteredTracks = $derived.by(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return tracks;
+    return tracks.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.artists.some((a) => a.name.toLowerCase().includes(q))
+    );
+  });
+
+  const totalSec = $derived(
+    Math.round(filteredTracks.reduce((acc, t) => acc + (t.duration_ms || 0), 0) / 1000)
+  );
+
+  const isDetailView = $derived(
+    !!selectedPlaylist || !!selectedCustomPl || subTab === 'liked_ym' || subTab === 'liked_sc' || subTab === 'liked_sp'
+  );
+
+  const detailTitle = $derived(
+    selectedPlaylist
+      ? selectedPlaylist.title
+      : selectedCustomPl
+        ? selectedCustomPl.title
+        : subTab === 'liked_sc'
+          ? 'Лайки SoundCloud'
+          : subTab === 'liked_sp'
+            ? 'Лайки Spotify'
+            : 'Мне нравится'
+  );
+
+  const detailCover = $derived(
+    selectedPlaylist?.cover_url ?? selectedCustomPl?.tracks[0]?.cover_url ?? null
+  );
+</script>
+
+<div class="col-view">
+  {#if !isDetailView}
+    <div class="col-header">
+      <h1>Коллекция</h1>
+      <div class="col-tabs">
+        <button class:active={subTab === 'overview'} onclick={() => player.openCollection('overview')}>
+          Обзор
+        </button>
+        <button class:active={subTab === 'liked_ym'} onclick={() => player.openCollection('liked_ym')}>
+          Мне нравится
+        </button>
+        <button class:active={subTab === 'liked_sc'} onclick={() => player.openCollection('liked_sc')}>
+          SoundCloud
+        </button>
+        <button class:active={subTab === 'liked_sp'} onclick={() => player.openCollection('liked_sp')}>
+          Spotify
+        </button>
+        <button class:active={subTab === 'playlists'} onclick={() => player.openCollection('playlists')}>
+          Плейлисты
+        </button>
+      </div>
+    </div>
+
+    {#if subTab === 'overview'}
+      <div class="hero-tiles">
+        <button class="hero-tile ym-liked" onclick={() => player.openCollection('liked_ym')}>
+          <div class="ht-icon"><Heart size={28} fill="currentColor" /></div>
+          <div class="ht-meta">
+            <div class="ht-kicker">КОЛЛЕКЦИЯ ЯМ</div>
+            <div class="ht-title">Мне нравится</div>
+            <div class="ht-sub">Ваши любимые треки Яндекс Музыки</div>
+          </div>
+          <div class="ht-play"><Play size={20} fill="currentColor" /></div>
+        </button>
+
+        <button class="hero-tile sc-liked" onclick={() => player.openCollection('liked_sc')}>
+          <div class="ht-icon"><Flame size={28} fill="currentColor" /></div>
+          <div class="ht-meta">
+            <div class="ht-kicker">SOUNDCLOUD</div>
+            <div class="ht-title">Лайки SoundCloud</div>
+            <div class="ht-sub">Стрим напрямую из вашего аккаунта SC</div>
+          </div>
+          <div class="ht-play"><Play size={20} fill="currentColor" /></div>
+        </button>
+
+        <button class="hero-tile sp-liked" onclick={() => player.openCollection('liked_sp')}>
+          <div class="ht-icon"><Disc size={28} /></div>
+          <div class="ht-meta">
+            <div class="ht-kicker">SPOTIFY</div>
+            <div class="ht-title">Лайки Spotify</div>
+            <div class="ht-sub">Ваши сохранённые треки и локальные лайки</div>
+          </div>
+          <div class="ht-play"><Play size={20} fill="currentColor" /></div>
+        </button>
+      </div>
+    {/if}
+
+    <div class="pl-top-row">
+      <h2>Смешанные плейлисты (YM + SC + SP)</h2>
+      <div class="new-pl-box">
+        <input
+          bind:value={newPlTitle}
+          placeholder="Название плейлиста..."
+          onkeydown={(e) => e.key === 'Enter' && createCustomPl()}
+        />
+        <button class="create-btn" onclick={createCustomPl}><Plus size={14} /> Создать</button>
+      </div>
+    </div>
+
+    {#if player.customPlaylists.length > 0}
+      <div class="pl-grid">
+        {#each player.customPlaylists as cp}
+          <div
+            class="pl-card"
+            role="button"
+            tabindex="0"
+            onclick={() => openCustomPlaylist(cp)}
+            onkeydown={(e) => e.key === 'Enter' && openCustomPlaylist(cp)}
+          >
+            <div class="pl-cov">
+              {#if cp.tracks[0]?.cover_url}
+                <img src={cp.tracks[0].cover_url} alt={cp.title} />
+              {:else}
+                <div class="pl-empty">♫</div>
+              {/if}
+              <button class="del-pl" title="Удалить плейлист" onclick={(e) => deleteCustomPl(cp.id, e)}>
+                <Trash2 size={13} />
+              </button>
+            </div>
+            <div class="pl-title">{cp.title}</div>
+            <div class="pl-sub">{cp.tracks.length} треков</div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <h2>Плейлисты Яндекс Музыки</h2>
+    <div class="pl-grid">
+      {#each playlists as pl}
+        <button class="pl-card" onclick={() => player.openPlaylist(pl)}>
+          <div class="pl-cov">
+            {#if pl.cover_url}
+              <img src={pl.cover_url} alt={pl.title} loading="lazy" />
+            {:else}
+              <div class="pl-empty">♫</div>
+            {/if}
+          </div>
+          <div class="pl-title">{pl.title}</div>
+          <div class="pl-sub">{pl.track_count} треков</div>
+        </button>
+      {/each}
+    </div>
+  {:else}
+    <div class="detail-top">
+      <button
+        class="btn-ghost back-btn"
+        onclick={() => {
+          selectedCustomPl = null;
+          player.openCollection('overview');
+        }}
+        title="Назад в Коллекцию"
+      >
+        <ArrowLeft size={18} />
+      </button>
+      <div class="col-tabs">
+        <button class:active={subTab === 'liked_ym' && !selectedPlaylist && !selectedCustomPl} onclick={() => player.openCollection('liked_ym')}>
+          Мне нравится
+        </button>
+        <button class:active={subTab === 'liked_sc' && !selectedPlaylist && !selectedCustomPl} onclick={() => player.openCollection('liked_sc')}>
+          SoundCloud
+        </button>
+        <button class:active={subTab === 'liked_sp' && !selectedPlaylist && !selectedCustomPl} onclick={() => player.openCollection('liked_sp')}>
+          Spotify
+        </button>
+      </div>
+    </div>
+
+    <div class="detail-hero">
+      <div
+        class="detail-cov"
+        class:ym={subTab === 'liked_ym' && !selectedPlaylist && !selectedCustomPl}
+        class:sc={subTab === 'liked_sc' && !selectedPlaylist && !selectedCustomPl}
+        class:sp={subTab === 'liked_sp' && !selectedPlaylist && !selectedCustomPl}
+      >
+        {#if detailCover}
+          <img src={detailCover} alt={detailTitle} />
+        {:else if subTab === 'liked_sc'}
+          <Flame size={54} fill="currentColor" />
+        {:else if subTab === 'liked_sp'}
+          <Disc size={54} />
+        {:else}
+          <Heart size={54} fill="currentColor" />
+        {/if}
+      </div>
+
+      <div class="detail-info">
+        <div class="detail-kicker">
+          {selectedPlaylist || selectedCustomPl ? 'ПЛЕЙЛИСТ' : 'КОЛЛЕКЦИЯ'}
+        </div>
+        <h1 class="detail-title">{detailTitle}</h1>
+        <div class="detail-sub">
+          {filteredTracks.length} треков
+          {#if bi.enabled && bi.totalDuration && totalSec > 0}
+            • {formatDurationReadable(totalSec)}
+          {/if}
+        </div>
+
+        <div class="detail-actions">
+          <button class="act-play" onclick={() => playList(false)} disabled={filteredTracks.length === 0}>
+            <Play size={16} fill="currentColor" /> Слушать
+          </button>
+          <button class="act-shuf" onclick={() => playList(true)} disabled={filteredTracks.length === 0}>
+            <Shuffle size={15} /> Перемешать
+          </button>
+          <input
+            class="filter-input"
+            bind:value={filterText}
+            placeholder="Поиск по трекам..."
+          />
+        </div>
+      </div>
+    </div>
+
+    {#if !selectedPlaylist && !selectedCustomPl && subTab === 'liked_sc' && !player.settings?.soundcloud_oauth_token}
+      <div class="sc-auth-prompt liquid-glass">
+        <div>
+          <b>Войди в SoundCloud</b>
+          <div style="font-size:12px; opacity:.65; margin-top:2px">Чтобы видеть свои лайки из SoundCloud</div>
+        </div>
+        <button class="sc-btn" onclick={() => player.loginSoundCloud()}>
+          <LogIn size={14} /> Войти в SoundCloud
+        </button>
+      </div>
+    {:else if loading}
+      <div class="loading">Загрузка...</div>
+    {:else}
+      <div class="track-list">
+        {#each filteredTracks as track, i}
+          <TrackRow {track} index={i} list={filteredTracks} />
+        {/each}
+      </div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .col-view {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .col-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .col-header h1 {
+    font-size: 28px;
+    font-weight: 900;
+    letter-spacing: -0.025em;
+  }
+
+  h2 {
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+  }
+
+  .col-tabs {
+    display: flex;
+    gap: 6px;
+  }
+
+  .col-tabs button {
+    padding: 7px 14px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .col-tabs button.active {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #fff;
+  }
+
+  .hero-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .hero-tile {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 18px 20px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: transform 0.16s ease, filter 0.16s ease;
+  }
+
+  .hero-tile:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.08);
+  }
+
+  .hero-tile.ym-liked {
+    background: linear-gradient(135deg, rgba(236, 72, 153, 0.36), rgba(139, 92, 246, 0.28));
+  }
+
+  .hero-tile.sc-liked {
+    background: linear-gradient(135deg, rgba(255, 85, 0, 0.38), rgba(245, 158, 11, 0.26));
+  }
+
+  .hero-tile.sp-liked {
+    background: linear-gradient(135deg, rgba(29, 185, 84, 0.38), rgba(16, 185, 129, 0.24));
+  }
+
+  .ht-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .ht-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ht-kicker {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    opacity: 0.7;
+  }
+
+  .ht-title {
+    font-size: 18px;
+    font-weight: 800;
+    margin-top: 2px;
+  }
+
+  .ht-sub {
+    font-size: 12px;
+    opacity: 0.72;
+    margin-top: 2px;
+  }
+
+  .ht-play {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .pl-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .new-pl-box {
+    display: flex;
+    gap: 8px;
+  }
+
+  .new-pl-box input {
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(0, 0, 0, 0.3);
+    color: #fff;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+
+  .create-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: none;
+    background: rgb(var(--dw-b));
+    color: #070910;
+    font-weight: 700;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .pl-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    gap: 14px;
+  }
+
+  .pl-card {
+    border: none;
+    background: transparent;
+    border-radius: 14px;
+    padding: 8px;
+    text-align: left;
+    color: #fff;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.16s ease, transform 0.16s ease;
+  }
+
+  .pl-card:hover {
+    background: rgba(255, 255, 255, 0.06);
+    transform: translateY(-2px);
+  }
+
+  .pl-cov {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 12px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.06);
+    margin-bottom: 8px;
+  }
+
+  .pl-cov img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .pl-empty {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+    color: rgba(255, 255, 255, 0.4);
+  }
+
+  .del-pl {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    border: none;
+    background: rgba(0, 0, 0, 0.65);
+    color: #ef4444;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .pl-card:hover .del-pl {
+    opacity: 1;
+  }
+
+  .pl-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pl-sub {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.55);
+    margin-top: 2px;
+  }
+
+  /* Детальная шапка плейлиста / лайков */
+  .detail-top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .back-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .detail-hero {
+    display: flex;
+    align-items: flex-end;
+    gap: 22px;
+    padding: 8px 0 6px;
+  }
+
+  .detail-cov {
+    width: 180px;
+    height: 180px;
+    border-radius: 18px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  }
+
+  .detail-cov.ym {
+    background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  }
+
+  .detail-cov.sc {
+    background: linear-gradient(135deg, #ff5500, #f59e0b);
+  }
+
+  .detail-cov.sp {
+    background: linear-gradient(135deg, #1db954, #10b981);
+  }
+
+  .detail-cov img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .detail-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .detail-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  .detail-title {
+    font-size: 32px;
+    font-weight: 900;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+  }
+
+  .detail-sub {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.62);
+  }
+
+  .detail-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+    flex-wrap: wrap;
+  }
+
+  .act-play {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 22px;
+    border-radius: 99px;
+    border: none;
+    background: rgb(var(--dw-a));
+    color: #fff;
+    font-weight: 700;
+    font-size: 13.5px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .act-shuf {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 18px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-weight: 600;
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  .filter-input {
+    margin-left: auto;
+    width: 220px;
+    padding: 8px 13px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(0, 0, 0, 0.28);
+    color: #fff;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+
+  .track-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .loading {
+    padding: 32px;
+    text-align: center;
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  .sc-auth-prompt {
+    padding: 16px 20px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+  }
+
+  .sc-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border-radius: 10px;
+    border: none;
+    background: #ff5500;
+    color: #fff;
+    font-weight: 700;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+</style>

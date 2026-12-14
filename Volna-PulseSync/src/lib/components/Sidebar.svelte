@@ -1,0 +1,461 @@
+<script lang="ts">
+  import { Search, Home, Library, Heart, Flame, Settings, Clock, User } from 'lucide-svelte';
+  import { player, formatDurationReadable } from '../stores/player.svelte';
+  import { startWindowDrag } from '../utils/windowDrag';
+
+  const dw = $derived(player.addons.drainwave);
+  const hideYandexLogo = $derived(player.addons.hide_yandex_logo);
+  const brandSub = $derived(
+    player.skin === 'apple-light'
+      ? 'PEARL GLASS'
+      : player.skin === 'persona-dark'
+        ? 'MIDNIGHT VELVET'
+        : player.skin === 'persona-light'
+          ? 'SHIBUYA ZINE'
+          : 'DRAINWAVE'
+  );
+</script>
+
+<aside
+  class="sidebar NavbarDesktop_root liquid-glass"
+  class:hide-collection-accent={hideYandexLogo.enabled && hideYandexLogo.hideCollectionAccent}
+>
+  {#if !hideYandexLogo.enabled || !hideYandexLogo.hideLogo}
+  <div class="brand" role="presentation" onmousedown={startWindowDrag}>
+    <div class="logo-box NavbarDesktop_logo__" class:tinted={dw.enabled && dw.logoAccent}>
+      <svg class="logo" viewBox="0 0 40 40" aria-label="Volna">
+        <defs>
+          <linearGradient id="volnaLg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" style="stop-color: rgb(var(--dw-b))" />
+            <stop offset="1" style="stop-color: rgb(var(--dw-c))" />
+          </linearGradient>
+          <clipPath id="volnaClip"><rect x="2" y="2" width="36" height="36" rx="11" /></clipPath>
+        </defs>
+        <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#volnaLg)" />
+        <g clip-path="url(#volnaClip)">
+          <path class="lw lw1" d="M-12 24 C-6 12 0 12 6 24 S18 36 24 24 S36 12 42 24 S54 36 60 24" />
+          <path class="lw lw2" d="M-12 19 C-6 8 0 8 6 19 S18 30 24 19 S36 8 42 19 S54 30 60 19" />
+          <path class="lw lw3" d="M-12 29 C-6 18 0 18 6 29 S18 40 24 29 S36 18 42 29 S54 40 60 29" />
+        </g>
+        <rect x="2" y="2" width="36" height="36" rx="11" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1" />
+      </svg>
+    </div>
+    <div class="brand-copy">
+      <span class="brand-name" class:tinted={dw.enabled && dw.logoAccent}>Volna</span>
+      <span class="brand-sub">{brandSub}</span>
+    </div>
+  </div>
+  {/if}
+
+  <nav class="nav-list">
+    <button
+      class="nav-item"
+      class:active={player.activeTab === 'search'}
+      aria-current={player.activeTab === 'search' ? 'page' : undefined}
+      onclick={() => player.navigate('search')}
+    >
+      <Search size={18} />
+      <span>Поиск</span>
+    </button>
+    <button
+      class="nav-item"
+      class:active={player.activeTab === 'wave'}
+      aria-current={player.activeTab === 'wave' ? 'page' : undefined}
+      onclick={() => player.navigate('wave')}
+    >
+      <Home size={18} />
+      <span>Главная</span>
+    </button>
+    <button
+      class="nav-item"
+      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'overview' && !player.selectedPlaylist}
+      aria-current={player.activeTab === 'collection' && player.collectionSubTab === 'overview' && !player.selectedPlaylist ? 'page' : undefined}
+      onclick={() => player.openCollection('overview')}
+    >
+      <Library size={18} />
+      <span>Коллекция</span>
+    </button>
+  </nav>
+
+  <div class="divider"></div>
+
+  <div class="sidebar-scroll">
+    <button
+      class="pl-row"
+      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_ym' && !player.selectedPlaylist}
+      onclick={() => player.openCollection('liked_ym')}
+    >
+      <span class="pl-mini heart"><Heart size={13} fill="currentColor" /></span>
+      <span class="pl-name">Мне нравится</span>
+    </button>
+
+    <button
+      class="pl-row"
+      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_sc' && !player.selectedPlaylist}
+      onclick={() => player.openCollection('liked_sc')}
+    >
+      <span class="pl-mini sc"><Flame size={13} fill="currentColor" /></span>
+      <span class="pl-name">SoundCloud Лайки</span>
+    </button>
+
+    <div class="sec-label" style="margin-top:8px">Закреплённые артисты</div>
+    {#if player.pinnedArtists.length > 0}
+      {#each player.pinnedArtists as artist}
+        <button
+          class="pl-row"
+          class:active={player.activeTab === 'artist' && player.selectedArtist?.id === artist.id}
+          onclick={() => player.openArtist('yandex', artist.id)}
+        >
+          <span class="art-mini">
+            {#if artist.cover_url}
+              <img src={artist.cover_url} alt={artist.name} loading="lazy" />
+            {:else}
+              <User size={14} />
+            {/if}
+          </span>
+          <span class="pl-name">{artist.name}</span>
+        </button>
+      {/each}
+    {:else}
+      <div class="empty-artists">
+        {player.settings?.yandex_token ? 'Лайкни артистов в ЯМ, чтобы они закрепились здесь' : 'Войди в ЯМ для отображения артистов'}
+      </div>
+    {/if}
+  </div>
+
+  <div class="sidebar-footer">
+    {#if player.addons.ym_time.enabled}
+      <div class="time-card" title="YandexMusicTime — время прослушивания">
+        <div class="time-row">
+          <Clock size={14} />
+          <span>Сегодня: <b>{formatDurationReadable(player.stats.today_seconds)}</b></span>
+        </div>
+        <div class="time-sub">Всего: {formatDurationReadable(player.stats.total_seconds)}</div>
+      </div>
+    {/if}
+
+    <button class="account-pill" onclick={() => player.openSettings('accounts')}>
+      {#if player.account}
+        <span class="dot online"></span>
+        <span class="acc-name">{player.account.display_name}</span>
+      {:else}
+        <span class="dot"></span>
+        <span class="acc-name">Войти в ЯМ</span>
+      {/if}
+      {#if player.scAccount}
+        <span class="dot sc-on" title="SoundCloud: {player.scAccount.username}"></span>
+      {/if}
+    </button>
+
+    <button class="nav-item settings-btn" onclick={() => player.openSettings('addons')}>
+      <Settings size={18} />
+      <span>Настройки и аддоны</span>
+    </button>
+  </div>
+</aside>
+
+<style>
+  .sidebar {
+    width: 242px;
+    flex-shrink: 0;
+    border-radius: var(--dw-r, 24px);
+    padding: 16px 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 10;
+    min-height: 0;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 2px 6px 4px;
+    flex-shrink: 0;
+  }
+
+  .logo-box {
+    position: relative;
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 6px 14px rgba(var(--dw-a), 0.55));
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .logo-box:hover {
+    transform: rotate(-8deg) scale(1.08);
+  }
+
+  .logo {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .lw {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    opacity: 0.95;
+    animation: lwDrift 3.4s linear infinite;
+  }
+  .lw2 { opacity: 0.55; animation-duration: 4.6s; animation-direction: reverse; }
+  .lw3 { opacity: 0.35; animation-duration: 5.8s; }
+  @keyframes lwDrift { to { transform: translateX(-24px); } }
+
+  .brand-copy {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .brand-name {
+    font-size: 21px;
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    color: #fff;
+  }
+
+  .brand-name.tinted {
+    background: linear-gradient(95deg, #fff 20%, rgb(var(--dw-b)) 70%, rgb(var(--dw-c)) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .brand-sub {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: rgba(255, 255, 255, 0.45);
+    margin-top: 3px;
+  }
+
+  .nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 9px 12px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 14px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.16s ease, color 0.16s ease;
+  }
+
+  .nav-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+  }
+
+  .nav-item.active {
+    background: rgba(var(--dw-b), 0.2);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 18px -6px rgba(var(--dw-b), 0.55);
+  }
+
+  .hide-collection-accent .pl-mini.heart {
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.66);
+    filter: grayscale(1);
+  }
+
+  .divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.08);
+    margin: 2px 6px;
+    flex-shrink: 0;
+  }
+
+  .sidebar-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-right: 2px;
+  }
+
+  .sec-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: rgba(255, 255, 255, 0.38);
+    padding: 4px 10px;
+  }
+
+  .pl-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 6px 8px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.76);
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+
+  .pl-row:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+  }
+
+  .pl-row.active {
+    background: rgba(255, 255, 255, 0.13);
+    color: #fff;
+  }
+
+  .pl-mini {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .pl-mini.heart {
+    background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  }
+
+  .pl-mini.sc {
+    background: linear-gradient(135deg, #ff5500, #f59e0b);
+  }
+
+  .art-mini {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.65);
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .art-mini img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .pl-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .empty-artists {
+    padding: 6px 10px;
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.42);
+    line-height: 1.4;
+  }
+
+  .sidebar-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex-shrink: 0;
+    padding-top: 4px;
+  }
+
+  .time-card {
+    padding: 9px 11px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .time-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .time-sub {
+    margin-top: 2px;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.48);
+  }
+
+  .account-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    border: none;
+    padding: 8px 11px;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.24);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12px;
+    font-family: inherit;
+    color: rgba(255, 255, 255, 0.78);
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .account-pill:hover {
+    background: rgba(255, 255, 255, 0.09);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #6b7280;
+    flex-shrink: 0;
+  }
+
+  .dot.online {
+    background: #22c55e;
+    box-shadow: 0 0 8px #22c55e;
+  }
+
+  .dot.sc-on {
+    margin-left: auto;
+    background: #ff5500;
+    box-shadow: 0 0 8px #ff5500;
+  }
+
+  .acc-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
