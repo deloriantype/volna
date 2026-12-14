@@ -47,7 +47,7 @@
       </div>
       <div class="meta">
         <div class="kicker">
-          {detail.source === 'yandex' ? 'ЯНДЕКС МУЗЫКА • АРТИСТ' : 'SOUNDCLOUD • ПРОФИЛЬ'}
+          {detail.source === 'yandex' ? 'ЯНДЕКС МУЗЫКА • АРТИСТ' : detail.source === 'spotify' ? 'SPOTIFY • АРТИСТ' : 'SOUNDCLOUD • ПРОФИЛЬ'}
         </div>
         <h1>{detail.name}</h1>
         {#if bi.enabled && bi.artistGenres && detail.genres.length > 0}

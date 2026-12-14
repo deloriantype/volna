@@ -314,6 +314,8 @@ class PlayerStore {
   ymPlaylists = $state<Playlist[]>([]);
   spPlaylists = $state<Playlist[]>([]);
   pinnedArtists = $state<Artist[]>([]);
+  /** Artists from the user's Spotify library (pinned first). */
+  spPinnedArtists = $state<Artist[]>([]);
   customPlaylists = $state<CustomPlaylist[]>([]);
   addons = $state<AddonsConfig>(mergeAddonsConfig({}));
   queueOpen = $state<boolean>(false);
@@ -397,6 +399,7 @@ class PlayerStore {
         .then((acc) => {
           this.spAccount = acc;
           this.loadSpPlaylists();
+          this.loadSpPinnedArtists();
         })
         .catch(() => {});
     }
@@ -473,6 +476,7 @@ class PlayerStore {
           this.settings = { ...this.settings, spotify_access_token: ev.payload.token };
         }
         this.loadSpPlaylists();
+        this.loadSpPinnedArtists();
         this.showToast(`Spotify: вход выполнен (${ev.payload.account.display_name})`);
       }
     );
@@ -577,6 +581,7 @@ class PlayerStore {
     await invoke('logout_spotify');
     this.spAccount = null;
     this.spPlaylists = [];
+    this.spPinnedArtists = [];
     if (this.settings) {
       this.settings = {
         ...this.settings,
@@ -746,6 +751,14 @@ class PlayerStore {
     try {
       this.pinnedArtists = await invoke<Artist[]>('get_pinned_artists');
     } catch {}
+  }
+
+  async loadSpPinnedArtists() {
+    try {
+      this.spPinnedArtists = await invoke<Artist[]>('get_spotify_pinned_artists');
+    } catch {
+      this.spPinnedArtists = [];
+    }
   }
 
   openAlbum(albumId: string) {

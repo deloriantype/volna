@@ -92,11 +92,27 @@
     </button>
 
     <div class="sec-label" style="margin-top:8px">Закреплённые артисты</div>
-    {#if player.pinnedArtists.length > 0}
-      {#each player.pinnedArtists as artist}
+    {#if player.spPinnedArtists.length > 0 || player.pinnedArtists.length > 0}
+      {#each player.spPinnedArtists as artist (artist.id)}
         <button
           class="pl-row"
-          class:active={player.activeTab === 'artist' && player.selectedArtist?.id === artist.id}
+          class:active={player.activeTab === 'artist' && player.selectedArtist?.source === 'spotify' && player.selectedArtist?.id === artist.id}
+          onclick={() => player.openArtist('spotify', artist.id)}
+        >
+          <span class="art-mini">
+            {#if artist.cover_url}
+              <img src={artist.cover_url} alt={artist.name} loading="lazy" />
+            {:else}
+              <User size={14} />
+            {/if}
+          </span>
+          <span class="pl-name">{artist.name}</span>
+        </button>
+      {/each}
+      {#each player.pinnedArtists as artist (artist.id)}
+        <button
+          class="pl-row"
+          class:active={player.activeTab === 'artist' && player.selectedArtist?.source === 'yandex' && player.selectedArtist?.id === artist.id}
           onclick={() => player.openArtist('yandex', artist.id)}
         >
           <span class="art-mini">
@@ -111,7 +127,9 @@
       {/each}
     {:else}
       <div class="empty-artists">
-        {player.settings?.yandex_token ? 'Лайкни артистов в ЯМ, чтобы они закрепились здесь' : 'Войди в ЯМ для отображения артистов'}
+        {player.settings?.yandex_token || player.spAccount
+          ? 'Закрепи артистов в Spotify или лайкни в ЯМ, чтобы они появились здесь'
+          : 'Войди в ЯМ или Spotify для отображения закрепов'}
       </div>
     {/if}
   </div>

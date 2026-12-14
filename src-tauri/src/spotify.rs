@@ -553,6 +553,77 @@ pub async fn get_user_playlists(
     Ok(out)
 }
 
+/// Artists saved in the user's Spotify library ("Your Library" → Artists).
+/// Pinned artists come first (Spotify returns them in library order; `pinned`
+/// marks the ones the user pinned), then the rest.
+pub async fn get_library_artists(
+    client: &reqwest::Client,
+    access_token: &str,
+) -> Result<Vec<Artist>> {
+    if access_token.trim().is_empty() {
+        return Err(anyhow!("Spotify access_token is empty"));
+    }
+    let mut pinned: Vec<Artist> = Vec::new();
+    let mut rest: Vec<Artist> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut offset = 0u64;
+    for _page in 0..4 {
+        let vars = json!({
+            "order": null,
+            "textFilter": "",
+            "features": ["LIKED_SONGS", "YOUR_EPISODES_V2", "PRERELEASES", "PRERELEASES_V2", "CLIPS", "EVENTS"],
+            "limit": 50,
+            "offset": offset,
+            "flatten": false,
+            "expandedFolders": [],
+            "folderUri": null,
+            "includeFoldersWhenFlattening": true
+        });
+        let v = pathfinder(client, access_token, "libraryV3", H_LIB_V3, vars).await?;
+        let lib = v.pointer("/data/me/libraryV3");
+        let items = lib
+            .and_then(|l| l.get("items"))
+            .and_then(|a| a.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let total = lib.and_then(|l| l.get("totalCount")).and_then(|t| t.as_u64()).unwrap_or(0);
+        for it in &items {
+            let item = it.get("item").unwrap_or(it);
+            if item.get("__typename").and_then(|t| t.as_str()) != Some("ArtistResponseWrapper") {
+                continue;
+            }
+            let data = item.get("data").unwrap_or(&Value::Null);
+            let uri = item
+                .get("_uri")
+                .and_then(|u| u.as_str())
+                .or_else(|| data.get("uri").and_then(|u| u.as_str()))
+                .unwrap_or("");
+            let id = uri.strip_prefix("spotify:artist:").unwrap_or("").to_string();
+            if id.is_empty() || !seen.insert(id.clone()) {
+                continue;
+            }
+            let name = data
+                .pointer("/profile/name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("Артист")
+                .to_string();
+            let cover_url = cover_from_sources(data.pointer("/visuals/avatarImage/sources"));
+            let artist = Artist { id, name, cover_url };
+            if it.get("pinned").and_then(|p| p.as_bool()).unwrap_or(false) {
+                pinned.push(artist);
+            } else {
+                rest.push(artist);
+            }
+        }
+        offset += items.len() as u64;
+        if items.is_empty() || (total > 0 && offset >= total) {
+            break;
+        }
+    }
+    pinned.extend(rest);
+    Ok(pinned)
+}
+
 async fn playlist_page(
     client: &reqwest::Client,
     access_token: &str,

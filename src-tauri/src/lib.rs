@@ -458,6 +458,18 @@ async fn get_pinned_artists(state: State<'_, AppState>) -> Result<Vec<Artist>, S
 }
 
 #[tauri::command]
+async fn get_spotify_pinned_artists(state: State<'_, AppState>) -> Result<Vec<Artist>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    if !spotify_user_auth_present(&settings) {
+        return Ok(vec![]);
+    }
+    spotify_with_auth(&state, |c, tok| async move {
+        spotify::get_library_artists(&c, &tok).await
+    })
+    .await
+}
+
+#[tauri::command]
 async fn get_playlist_tracks(
     state: State<'_, AppState>,
     uid: i64,
@@ -3456,6 +3468,7 @@ pub fn run() {
             get_liked_tracks,
             get_playlists,
             get_pinned_artists,
+            get_spotify_pinned_artists,
             get_playlist_tracks,
             search_all,
             play_track,
