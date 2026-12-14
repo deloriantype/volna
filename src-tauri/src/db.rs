@@ -59,6 +59,10 @@ impl Database {
                 track_key TEXT PRIMARY KEY,
                 spotify_id TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS yandex_like_links (
+                track_key TEXT PRIMARY KEY,
+                yandex_id TEXT NOT NULL
+            );
             ",
         )?;
 
@@ -389,6 +393,37 @@ impl Database {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "DELETE FROM spotify_like_links WHERE track_key = ?1",
+            params![track_key],
+        )?;
+        Ok(())
+    }
+
+    /// Remembers which Яндекс Музыка track a liked non-Yandex track was
+    /// mirrored to, so an unlike removes the same track.
+    pub fn set_yandex_like_link(&self, track_key: &str, yandex_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO yandex_like_links (track_key, yandex_id) VALUES (?1, ?2)
+             ON CONFLICT(track_key) DO UPDATE SET yandex_id = excluded.yandex_id",
+            params![track_key, yandex_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_yandex_like_link(&self, track_key: &str) -> Option<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT yandex_id FROM yandex_like_links WHERE track_key = ?1",
+            params![track_key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    }
+
+    pub fn remove_yandex_like_link(&self, track_key: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM yandex_like_links WHERE track_key = ?1",
             params![track_key],
         )?;
         Ok(())

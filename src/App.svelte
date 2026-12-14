@@ -13,6 +13,7 @@
   import BetterInfoDrawer from './lib/components/BetterInfoDrawer.svelte';
   import QueueDrawer from './lib/components/QueueDrawer.svelte';
   import SettingsModal from './lib/components/SettingsModal.svelte';
+  import LikePicker from './lib/components/LikePicker.svelte';
   import EqModal from './lib/components/EqModal.svelte';
   import MiniPlayer from './lib/components/MiniPlayer.svelte';
   import WaveView from './lib/views/WaveView.svelte';
@@ -189,6 +190,7 @@
 <BetterInfoDrawer />
 <QueueDrawer />
 <SettingsModal />
+<LikePicker />
 <EqModal />
 {/if}
 

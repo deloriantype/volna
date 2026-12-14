@@ -1158,6 +1158,28 @@ fn local_liked_key(track: &Track) -> String {
     format!("{src}:{}", track.id)
 }
 
+/// Normalized search queries for fuzzy matching a track in another catalog:
+/// raw titles often carry "(feat. …)", "Artist - " prefixes and decorations
+/// that make catalog search return unrelated results.
+fn mirror_search_queries(track: &Track) -> Vec<String> {
+    let artist_main = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
+    let artists_joined = track
+        .artists
+        .iter()
+        .map(|a| a.name.clone())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let title_norm = matching::normalize_text(&track.title);
+    vec![
+        format!("{} {}", title_norm, matching::normalize_text(&artists_joined))
+            .trim()
+            .to_string(),
+        format!("{} {}", title_norm, matching::normalize_text(&artist_main))
+            .trim()
+            .to_string(),
+    ]
+}
+
 /// Mirrors a like/unlike of a non-Spotify track (SoundCloud / Яндекс Музыка)
 /// into the user's Spotify library: finds the Spotify counterpart by artist +
 /// title + duration (fuzzy) and likes/unlikes it. The link is remembered in
@@ -1172,32 +1194,9 @@ async fn mirror_like_to_spotify(state: &AppState, track: &Track, liked: bool) ->
     let sp_id = if let Some(linked) = state.db.get_like_link(&key) {
         linked
     } else if liked {
-        // Build search queries from normalized title/artists: raw track titles
-        // often carry "(feat. …)", "&"-joins and decorations that make Spotify
-        // search return unrelated results.
-        let artist_main = track
-            .artists
-            .first()
-            .map(|a| a.name.clone())
-            .unwrap_or_default();
-        let artists_joined = track
-            .artists
-            .iter()
-            .map(|a| a.name.clone())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let title_norm = matching::normalize_text(&track.title);
-        let queries = [
-            format!(
-                "{} {}",
-                title_norm,
-                matching::normalize_text(&artists_joined)
-            ),
-            format!("{} {}", title_norm, matching::normalize_text(&artist_main)),
-        ];
+        let artist_main = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
         let mut found: Option<String> = None;
-        for q in queries {
-            let q = q.trim().to_string();
+        for q in mirror_search_queries(track) {
             if q.is_empty() {
                 continue;
             }
@@ -1246,85 +1245,178 @@ async fn mirror_like_to_spotify(state: &AppState, track: &Track, liked: bool) ->
     Ok(true)
 }
 
-/// Toggles a like. Returns `true` when the like was also mirrored into the
-/// user's Spotify library (Spotify track, or a matched Spotify counterpart
-/// for SoundCloud / Яндекс Музыка tracks).
+/// Mirrors a like/unlike into the user's Яндекс Музыка likes: Yandex tracks
+/// are liked directly by id; tracks from other sources are matched via Yandex
+/// search (artist + title + duration). Returns Ok(true) if Yandex was updated.
+async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> Result<bool, String> {
+    let token = state.settings.lock().unwrap().yandex_token.trim().to_string();
+    if token.is_empty() {
+        return Ok(false);
+    }
+    if matches!(track.source, TrackSource::Yandex) {
+        let uid = ensure_uid(state, &token).await?;
+        if liked {
+            yandex::like_track(&state.ym_client, &token, uid, &track.id)
+                .await
+                .map_err(|e| e.to_string())?;
+        } else {
+            yandex::unlike_track(&state.ym_client, &token, uid, &track.id)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        return Ok(true);
+    }
+    let key = local_liked_key(track);
+    let ym_id = if let Some(linked) = state.db.get_yandex_like_link(&key) {
+        linked
+    } else if liked {
+        let artist_main = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
+        let mut found: Option<String> = None;
+        for q in mirror_search_queries(track) {
+            if q.is_empty() {
+                continue;
+            }
+            let results = yandex::search(&state.ym_client, &token, &q)
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Some(idx) =
+                matching::pick_best_match(&results, &track.title, &artist_main, track.duration_ms)
+            {
+                found = Some(results[idx].id.clone());
+                break;
+            }
+        }
+        let Some(id) = found else {
+            eprintln!(
+                "[yandex-like] no match for {} - {} ({})",
+                track.title, artist_main, track.duration_ms
+            );
+            return Ok(false);
+        };
+        id
+    } else {
+        return Ok(false);
+    };
+    let uid = ensure_uid(state, &token).await?;
+    if liked {
+        yandex::like_track(&state.ym_client, &token, uid, &ym_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let _ = state.db.set_yandex_like_link(&key, &ym_id);
+        eprintln!("[yandex-like] mirrored like {} -> yandex:{}", key, ym_id);
+    } else {
+        yandex::unlike_track(&state.ym_client, &token, uid, &ym_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let _ = state.db.remove_yandex_like_link(&key);
+        eprintln!("[yandex-like] mirrored unlike {} -> yandex:{}", key, ym_id);
+    }
+    Ok(true)
+}
+
+/// Toggles a like.
+///
+/// `targets` lists where the like should be duplicated: "local" (Волна),
+/// "yandex" (Яндекс Музыка), "spotify". When `None`, the legacy default is
+/// used — local plus every linked account. On unlike the targets are ignored:
+/// the track is removed everywhere it might have been mirrored.
+///
+/// Returns `true` when at least one external service (Yandex/Spotify) was
+/// actually updated.
 #[tauri::command]
 async fn toggle_like_track(
     state: State<'_, AppState>,
     track: Track,
     liked: bool,
+    targets: Option<Vec<String>>,
 ) -> Result<bool, String> {
-    let settings = state.settings.lock().unwrap().clone();
-    match track.source {
-        TrackSource::Yandex => {
-            let mirrored = match mirror_like_to_spotify(&state, &track, liked).await {
-                Ok(m) => m,
-                Err(e) => return Err(format!("Spotify: не удалось изменить лайк — {e}")),
-            };
-            if liked {
-                let _ = state.db.save_local_liked_track(&track);
-                if !settings.yandex_token.is_empty() {
-                    if let Ok(uid) = ensure_uid(&state, &settings.yandex_token).await {
-                        let _ = yandex::like_track(&state.ym_client, &settings.yandex_token, uid, &track.id).await;
+    let tlist: Vec<String> = match &targets {
+        Some(v) => v.iter().map(|s| s.to_lowercase()).collect(),
+        None => vec!["local".into(), "yandex".into(), "spotify".into()],
+    };
+    let want = |name: &str| tlist.iter().any(|t| t == name);
+    let mut synced = false;
+
+    if liked {
+        if want("spotify") {
+            match track.source {
+                TrackSource::Spotify => {
+                    let is_fallback_id = track
+                        .id
+                        .strip_prefix("sp:")
+                        .map(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit()))
+                        .unwrap_or(true);
+                    if !is_fallback_id {
+                        spotify_with_auth(&state, |c, tok| {
+                            let id = track.id.clone();
+                            async move { spotify::like_track(&c, &tok, &id).await }
+                        })
+                        .await
+                        .map_err(|e| format!("Spotify: не удалось поставить лайк — {e}"))?;
+                        synced = true;
                     }
                 }
-            } else {
-                let _ = state.db.remove_local_liked_track("yandex", &track.id);
-                if !settings.yandex_token.is_empty() {
-                    if let Ok(uid) = ensure_uid(&state, &settings.yandex_token).await {
-                        let _ = yandex::unlike_track(&state.ym_client, &settings.yandex_token, uid, &track.id).await;
+                _ => {
+                    if mirror_like_to_spotify(&state, &track, true)
+                        .await
+                        .map_err(|e| format!("Spotify: не удалось поставить лайк — {e}"))?
+                    {
+                        synced = true;
                     }
                 }
             }
-            Ok(mirrored)
         }
-        TrackSource::Soundcloud => {
-            let mirrored = match mirror_like_to_spotify(&state, &track, liked).await {
-                Ok(m) => m,
-                Err(e) => return Err(format!("Spotify: не удалось изменить лайк — {e}")),
-            };
-            if liked {
-                state.db.save_local_liked_track(&track).map_err(|e| e.to_string())?;
-            } else {
-                state.db.remove_local_liked_track("soundcloud", &track.id).map_err(|e| e.to_string())?;
+        if want("yandex") {
+            if mirror_like_to_yandex(&state, &track, true)
+                .await
+                .map_err(|e| format!("Яндекс Музыка: не удалось поставить лайк — {e}"))?
+            {
+                synced = true;
             }
-            Ok(mirrored)
         }
-        TrackSource::Spotify => {
-            let is_fallback_id = track
-                .id
-                .strip_prefix("sp:")
-                .map(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit()))
-                .unwrap_or(true);
-            let user_auth = spotify_user_auth_present(&settings);
-            let mut mirrored = false;
-            if user_auth && !is_fallback_id {
-                // Deezer fallback tracks have numeric IDs — they only exist locally.
-                let res = if liked {
-                    spotify_with_auth(&state, |c, tok| {
-                        let id = track.id.clone();
-                        async move { spotify::like_track(&c, &tok, &id).await }
-                    })
+        // Волна always keeps the like locally.
+        state.db.save_local_liked_track(&track).map_err(|e| e.to_string())?;
+    } else {
+        // Unlike: remove everywhere it may have been placed.
+        match track.source {
+            TrackSource::Yandex => {
+                let _ = mirror_like_to_yandex(&state, &track, false)
                     .await
-                } else {
+                    .map_err(|e| format!("Яндекс Музыка: не удалось убрать лайк — {e}"))?;
+                let _ = mirror_like_to_spotify(&state, &track, false).await;
+            }
+            TrackSource::Soundcloud => {
+                let _ = mirror_like_to_spotify(&state, &track, false)
+                    .await
+                    .map_err(|e| format!("Spotify: не удалось убрать лайк — {e}"))?;
+                let _ = mirror_like_to_yandex(&state, &track, false).await;
+            }
+            TrackSource::Spotify => {
+                let is_fallback_id = track
+                    .id
+                    .strip_prefix("sp:")
+                    .map(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit()))
+                    .unwrap_or(true);
+                if !is_fallback_id && spotify_user_auth_present(&state.settings.lock().unwrap()) {
                     spotify_with_auth(&state, |c, tok| {
                         let id = track.id.clone();
                         async move { spotify::unlike_track(&c, &tok, &id).await }
                     })
                     .await
-                };
-                res.map_err(|e| format!("Spotify: не удалось изменить лайк — {e}"))?;
-                mirrored = true;
+                    .map_err(|e| format!("Spotify: не удалось убрать лайк — {e}"))?;
+                }
+                let _ = mirror_like_to_yandex(&state, &track, false).await;
             }
-            if liked {
-                state.db.save_local_liked_track(&track).map_err(|e| e.to_string())?;
-            } else {
-                state.db.remove_local_liked_track("spotify", &track.id).map_err(|e| e.to_string())?;
-            }
-            Ok(mirrored)
         }
+        let src = match track.source {
+            TrackSource::Yandex => "yandex",
+            TrackSource::Soundcloud => "soundcloud",
+            #[allow(unreachable_patterns)]
+            _ => "spotify",
+        };
+        let _ = state.db.remove_local_liked_track(src, &track.id);
     }
+    Ok(synced)
 }
 
 #[tauri::command]
@@ -2822,7 +2914,7 @@ async fn discover_sc_client_id(state: State<'_, AppState>) -> Result<String, Str
     Ok(cid)
 }
 
-async fn ensure_uid(state: &State<'_, AppState>, token: &str) -> Result<i64, String> {
+async fn ensure_uid(state: &AppState, token: &str) -> Result<i64, String> {
     if let Some(uid) = *state.uid.lock().unwrap() {
         return Ok(uid);
     }

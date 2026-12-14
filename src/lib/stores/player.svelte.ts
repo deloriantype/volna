@@ -149,6 +149,8 @@ export interface AppSettings {
   spotify_web_cookies?: string;
   spotify_totp_secrets?: string;
   spotify_bundle_url?: string;
+  /** Saved like-destination choice, e.g. "local,spotify" */
+  like_destinations?: string;
   spotify_client_id: string;
   spotify_client_secret: string;
   spotify_proxy: string;
@@ -243,6 +245,13 @@ export interface YandexAccountInfo {
   has_plus: boolean;
 }
 
+export interface LikeAnchor {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 export interface SoundCloudAccountInfo {
   id: number;
   username: string;
@@ -301,6 +310,9 @@ class PlayerStore {
   account = $state<YandexAccountInfo | null>(null);
   scAccount = $state<SoundCloudAccountInfo | null>(null);
   spAccount = $state<SpotifyAccountInfo | null>(null);
+  /** Mini popup under the like button when several accounts are logged in. */
+  likePicker = $state<{ track: Track; anchor: LikeAnchor | null } | null>(null);
+  likePickBusy = $state(false);
 
   activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist'>('wave');
   collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'>('overview');
@@ -1097,10 +1109,11 @@ class PlayerStore {
 
   async likeCurrentTrack() {
     if (!this.currentTrack) return;
-    const liked = await this.toggleLike(this.currentTrack);
+    const result = await this.toggleLike(this.currentTrack);
+    if (result === null) return; // account picker opened
     window.dispatchEvent(
       new CustomEvent('volna-like-burst', {
-        detail: { trackId: this.currentTrack.id, liked },
+        detail: { trackId: this.currentTrack.id, liked: result },
       })
     );
   }
@@ -1118,7 +1131,80 @@ class PlayerStore {
     } catch {}
   }
 
-  async toggleLike(track: Track): Promise<boolean> {
+  /** Linked accounts that can receive a like (Яндекс Музыка / Spotify). */
+  likeServices(): { id: 'yandex' | 'spotify'; label: string }[] {
+    const s = this.settings;
+    const out: { id: 'yandex' | 'spotify'; label: string }[] = [];
+    if (!s) return out;
+    if (s.yandex_token) out.push({ id: 'yandex', label: 'Яндекс Музыка' });
+    if (s.spotify_access_token || s.spotify_refresh_token || s.spotify_sp_dc) {
+      out.push({ id: 'spotify', label: 'Spotify' });
+    }
+    return out;
+  }
+
+  /** Default destinations for the picker: saved choice, else track's own platform. */
+  defaultLikeSelection(track: Track, services: { id: 'yandex' | 'spotify' }[]): ('yandex' | 'spotify')[] {
+    const ids = services.map((s) => s.id);
+    const saved = (this.settings?.like_destinations || '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter((x): x is 'yandex' | 'spotify' => (x === 'yandex' || x === 'spotify') && ids.includes(x as any));
+    if (saved.length) return saved;
+    if (track.source === 'yandex' && ids.includes('yandex')) return ['yandex'];
+    if (track.source === 'spotify' && ids.includes('spotify')) return ['spotify'];
+    if (track.source === 'soundcloud' && ids.includes('spotify')) return ['spotify'];
+    return [...ids];
+  }
+
+  /**
+   * Likes a track. When more than one account is linked, opens a mini picker
+   * under the button so the user chooses where the like is duplicated.
+   * Returns the new liked state, or null when the picker was opened instead.
+   */
+  async toggleLike(track: Track, anchor?: LikeAnchor): Promise<boolean | null> {
+    const key = `${track.source}:${track.id}`;
+    const was = this.likedIds.has(key);
+    if (!was) {
+      const svcs = this.likeServices();
+      if (svcs.length > 1) {
+        this.likePicker = { track, anchor: anchor ?? null };
+        return null;
+      }
+      const targets = ['local', ...svcs.map((s) => s.id)];
+      return await this.performLike(track, targets);
+    }
+    // Unlike: remove everywhere, no picker.
+    return await this.performLike(track, undefined);
+  }
+
+  cancelLikePicker() {
+    if (this.likePickBusy) return;
+    this.likePicker = null;
+  }
+
+  async confirmLikePicker(selected: ('yandex' | 'spotify')[]) {
+    const pk = this.likePicker;
+    if (!pk || this.likePickBusy) return;
+    this.likePickBusy = true;
+    try {
+      const targets = ['local', ...selected];
+      const saved = targets.join(',');
+      if (this.settings && this.settings.like_destinations !== saved) {
+        this.settings = { ...this.settings, like_destinations: saved };
+        invoke('save_settings', { settings: this.settings }).catch(() => {});
+      }
+      this.likePicker = null;
+      const liked = await this.performLike(pk.track, targets);
+      window.dispatchEvent(
+        new CustomEvent('volna-like-burst', { detail: { trackId: pk.track.id, liked } })
+      );
+    } finally {
+      this.likePickBusy = false;
+    }
+  }
+
+  private async performLike(track: Track, targets?: string[]): Promise<boolean> {
     const key = `${track.source}:${track.id}`;
     const was = this.likedIds.has(key);
     const next = new Set(this.likedIds);
@@ -1126,17 +1212,30 @@ class PlayerStore {
     else next.add(key);
     this.likedIds = next;
     try {
-      const mirrored = await invoke<boolean>('toggle_like_track', { track, liked: !was });
-      const suffix = mirrored ? ' (и в Spotify)' : '';
-      this.showToast((was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые') + suffix);
+      const synced = await invoke<boolean>('toggle_like_track', {
+        track,
+        liked: !was,
+        targets: targets ?? null,
+      });
+      let msg = was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые';
+      if (!was && synced) {
+        const svcs = this.likeServices();
+        const names = (targets || [])
+          .filter((t) => t !== 'local')
+          .map((t) => svcs.find((s) => s.id === t)?.label)
+          .filter((x): x is string => !!x);
+        msg += ` → ${names.length ? names.join(' + ') : 'аккаунты'}`;
+      }
+      this.showToast(msg);
+      return !was;
     } catch (e) {
       const rollback = new Set(this.likedIds);
       if (was) rollback.add(key);
       else rollback.delete(key);
       this.likedIds = rollback;
       this.showToast(`Ошибка лайка: ${e}`);
+      return was;
     }
-    return !was;
   }
 }
 

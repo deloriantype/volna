@@ -56,7 +56,6 @@
   }
 
   onMount(() => {
-    if (!testId) return;
     const onBurst = (ev: Event) => {
       const detail = (ev as CustomEvent<{ trackId: string; liked: boolean }>).detail;
       if (detail && track && detail.trackId === track.id) {
@@ -72,7 +71,12 @@
   async function onClick(e: MouseEvent) {
     e.stopPropagation();
     if (!track) return;
-    const result = await player.toggleLike(track);
+    const r = btn?.getBoundingClientRect();
+    const anchor = r
+      ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+      : undefined;
+    const result = await player.toggleLike(track, anchor);
+    if (result === null) return; // account picker opened — animate after confirm
     anim = result ? 'pop' : 'unpop';
     burst(result);
     setTimeout(() => (anim = ''), 700);
