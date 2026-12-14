@@ -333,10 +333,10 @@
             <details class="manual-token">
               <summary>Ручной Client ID / access_token / sp_dc и прокси Spotify</summary>
               <div style="font-size: 12px; opacity: 0.78; line-height: 1.5; margin-top: 8px">
-                Вход по Client ID (PKCE): в приложении на developer.spotify.com добавьте Redirect URI
-                <code>http://127.0.0.1:18888/callback</code>. Если Spotify пишет «недоступно в вашей стране» — включите
-                VPN на весь ПК или укажите зарубежный «Spotify прокси». Client ID + Secret без входа дают поиск, но не
-                лайки.
+                Обычный вход: нажмите «Войти в Spotify», войдите в аккаунт — после этого лайки и плейлисты
+                синхронизируются с Spotify (лайк в Волне = лайк в Spotify). Если окно входа не открывается — включите
+                VPN или укажите зарубежный «Spotify прокси» ниже. Поля Client ID / Secret / sp_dc — необязательные,
+                для продвинутых.
               </div>
               <label style="margin-top:8px">
                 Spotify Client ID (бесплатный, с developer.spotify.com)

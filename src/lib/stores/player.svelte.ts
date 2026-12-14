@@ -306,6 +306,7 @@ class PlayerStore {
   selectedArtist = $state<{ source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null>(null);
   selectedPlaylist = $state<Playlist | null>(null);
   ymPlaylists = $state<Playlist[]>([]);
+  spPlaylists = $state<Playlist[]>([]);
   pinnedArtists = $state<Artist[]>([]);
   customPlaylists = $state<CustomPlaylist[]>([]);
   addons = $state<AddonsConfig>(mergeAddonsConfig({}));
@@ -389,6 +390,7 @@ class PlayerStore {
       invoke<SpotifyAccountInfo>('verify_spotify_token')
         .then((acc) => {
           this.spAccount = acc;
+          this.loadSpPlaylists();
         })
         .catch(() => {});
     }
@@ -464,6 +466,7 @@ class PlayerStore {
         if (this.settings) {
           this.settings = { ...this.settings, spotify_access_token: ev.payload.token };
         }
+        this.loadSpPlaylists();
         this.showToast(`Spotify: вход выполнен (${ev.payload.account.display_name})`);
       }
     );
@@ -561,6 +564,7 @@ class PlayerStore {
   async logoutSpotify() {
     await invoke('logout_spotify');
     this.spAccount = null;
+    this.spPlaylists = [];
     if (this.settings) {
       this.settings = {
         ...this.settings,
@@ -684,6 +688,43 @@ class PlayerStore {
     try {
       this.ymPlaylists = await invoke<Playlist[]>('get_playlists');
     } catch {}
+  }
+
+  async loadSpPlaylists() {
+    if (!this.spAccount) {
+      this.spPlaylists = [];
+      return;
+    }
+    try {
+      this.spPlaylists = await invoke<Playlist[]>('get_spotify_playlists');
+    } catch (e) {
+      this.spPlaylists = [];
+    }
+    try {
+      // Sync "liked" state with the real Spotify library so hearts are accurate.
+      const liked = await invoke<Track[]>('get_spotify_liked_tracks');
+      const next = new Set(this.likedIds);
+      for (const t of liked) next.add(`${t.source}:${t.id}`);
+      this.likedIds = next;
+    } catch {}
+  }
+
+  async addToSpotifyPlaylist(playlistId: string, track: Track) {
+    try {
+      await invoke('spotify_playlist_add_track', { playlistId, trackId: track.id });
+      this.showToast(`Добавлено в Spotify: ${track.title}`);
+    } catch (e) {
+      this.showToast(`Spotify: ${e}`);
+    }
+  }
+
+  async removeFromSpotifyPlaylist(playlistId: string, track: Track) {
+    try {
+      await invoke('spotify_playlist_remove_track', { playlistId, trackId: track.id });
+      this.showToast(`Убрано из плейлиста Spotify: ${track.title}`);
+    } catch (e) {
+      this.showToast(`Spotify: ${e}`);
+    }
   }
 
   async loadPinnedArtists() {

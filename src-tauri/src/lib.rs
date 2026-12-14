@@ -38,8 +38,6 @@ pub struct AppState {
     pub prev_window_size: Mutex<Option<(u32, u32)>>,
     pub play_seq: Arc<AtomicU64>,
     pub audio_cache: Mutex<Vec<(String, Vec<u8>, Option<String>, Option<u32>)>>,
-    /// In-memory cache for app-only (client_credentials) Spotify tokens: (token, expires_at).
-    pub sp_cc_token: Mutex<Option<(String, i64)>>,
 }
 
 fn effective_proxy(
@@ -110,15 +108,6 @@ async fn save_settings(
         *state.sp_client.lock().unwrap() = new_sp;
     }
     apply_global_hotkeys(&app, &settings.hotkeys);
-    {
-        let old = state.settings.lock().unwrap().clone();
-        if old.spotify_client_id != settings.spotify_client_id
-            || old.spotify_client_secret != settings.spotify_client_secret
-            || old.spotify_proxy != settings.spotify_proxy
-        {
-            *state.sp_cc_token.lock().unwrap() = None;
-        }
-    }
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -1600,6 +1589,7 @@ fn url_encode(s: &str) -> String {
 #[tauri::command]
 async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("spotify-auth") {
+        let _ = existing.show();
         let _ = existing.set_focus();
         return Ok(());
     }
@@ -1812,43 +1802,120 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         .parse()
         .map_err(|e| format!("{e}"))?;
 
-    let handled = Arc::new(AtomicBool::new(false));
-    let app_handle = app.clone();
+    // Local endpoint for the injected script: /diag (log lines) and /token (captured token).
+    // Localhost is a "trustworthy origin" in Chromium, so the https Spotify page may POST here.
+    // Spawned BEFORE the webview is built so the very first page load can already report.
+    const SPOTIFY_TOKEN_PORT: u16 = 18888;
+    if let Ok(listener) = tokio::net::TcpListener::bind(format!("127.0.0.1:{SPOTIFY_TOKEN_PORT}")).await {
+        let app_l = app.clone();
+        tauri::async_runtime::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                let mut buf = vec![0u8; 32 * 1024];
+                let n = match tokio::time::timeout(std::time::Duration::from_secs(5), socket.read(&mut buf)).await {
+                    Ok(Ok(n)) => n,
+                    _ => 0,
+                };
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let (head, mut body) = match req.split_once("\r\n\r\n") {
+                    Some((h, b)) => (h.to_string(), b.to_string()),
+                    None => (req.clone(), String::new()),
+                };
+                let first = head.lines().next().unwrap_or("").to_string();
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("").to_string();
+                let path = parts.next().unwrap_or("/").to_string();
+                if let Some(cl) = head.lines().find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                }) {
+                    while body.len() < cl {
+                        let mut more = [0u8; 8192];
+                        match tokio::time::timeout(std::time::Duration::from_secs(2), socket.read(&mut more)).await {
+                            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
+                            Ok(Ok(k)) => body.push_str(&String::from_utf8_lossy(&more[..k])),
+                        }
+                    }
+                }
+
+                let (status, resp_body) = if method == "OPTIONS" {
+                    ("204 No Content", String::new())
+                } else if path.starts_with("/diag") {
+                    eprintln!("[spotify-auth-diag] {}", body.chars().take(2000).collect::<String>());
+                    ("200 OK", "ok".to_string())
+                } else if let Some(rest) = path.strip_prefix("/token?token=") {
+                    let tok = rest.split('&').next().unwrap_or("").to_string();
+                    if tok.len() > 40 {
+                        ("200 OK", finish_web_spotify_login(&app_l, &tok).await)
+                    } else {
+                        ("400 Bad Request", "bad token".to_string())
+                    }
+                } else {
+                    ("404 Not Found", "not found".to_string())
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                    resp_body.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
+    } else {
+        eprintln!("[spotify-auth] port {SPOTIFY_TOKEN_PORT} busy — falling back to volna.local navigation");
+    }
 
     let init_script = r#"
         (function() {
             var sent = new Set();
-            var candidateTok = null;
-            var confirmedTok = null;
-            function sendToken(tok) {
+            var tested = new Set();
+            var verifiedTok = null;
+            var readySent = false;
+
+            function diag(msg) {
+                try {
+                    fetch('http://127.0.0.1:18888/diag', { method: 'POST', mode: 'no-cors', body: JSON.stringify(msg).slice(0, 1800) }).catch(function() {});
+                } catch (_) {}
+            }
+            function reportReady() {
+                if (readySent) return;
+                var h = location.hostname;
+                if (h !== 'open.spotify.com' && h !== 'accounts.spotify.com') return;
+                readySent = true;
+                diag('page ' + location.href.slice(0, 220) + ' | sessionEl=' + !!document.getElementById('session'));
+            }
+            function sendToken(tok, source) {
                 if (!tok || tok.length <= 40 || sent.has(tok)) return;
-                if (location.hostname !== 'open.spotify.com') return;
                 sent.add(tok);
-                location.replace('https://volna.local/sp-callback?token=' + encodeURIComponent(tok));
-            }
-            function isLoggedInUi() {
-                return !!(document.querySelector('[data-testid="user-widget-link"], [data-testid="user-widget-avatar"], button[data-testid="user-widget-link"]'));
-            }
-            function extractAuthHeader(h) {
-                if (!h) return '';
-                if (typeof h.get === 'function') return h.get('Authorization') || h.get('authorization') || '';
-                if (Array.isArray(h)) {
-                    for (var i = 0; i < h.length; i++) {
-                        if (h[i] && String(h[i][0]).toLowerCase() === 'authorization') return String(h[i][1] || '');
+                diag('SEND token from ' + source + ' len=' + tok.length + ' host=' + location.hostname);
+                try {
+                    fetch('http://127.0.0.1:18888/token?token=' + encodeURIComponent(tok), { method: 'POST', mode: 'no-cors' }).catch(function() {});
+                } catch (_) {}
+                try {
+                    if (location.hostname === 'open.spotify.com') {
+                        var f = document.createElement('iframe');
+                        f.style.display = 'none';
+                        f.src = 'https://volna.local/sp-callback?token=' + encodeURIComponent(tok);
+                        document.documentElement.appendChild(f);
                     }
-                    return '';
-                }
-                return h.Authorization || h.authorization || '';
+                } catch (_) {}
+            }
+            function tryVerify(tok, source) {
+                if (!tok || tok.length <= 40 || tested.has(tok)) return;
+                tested.add(tok);
+                diag('candidate from ' + source + ' len=' + tok.length);
+                // Verification is done by the app itself (POST /token): the page's own
+                // api.spotify.com calls are rate-limited (429), so we do not probe from JS.
+                sendToken(tok, source);
             }
             function grabSession() {
                 try {
                     var el = document.getElementById('session');
                     if (el && el.textContent) {
                         var j = JSON.parse(el.textContent);
-                        if (j && j.accessToken && j.isAnonymous === false) {
-                            confirmedTok = j.accessToken;
-                            sendToken(confirmedTok);
-                        }
+                        if (j && j.accessToken && j.isAnonymous === false) tryVerify(j.accessToken, 'session-el');
                     }
                 } catch (_) {}
             }
@@ -1856,29 +1923,39 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
             if (origFetch) {
                 window.fetch = function(input, init) {
                     try {
-                        var auth = extractAuthHeader(init && init.headers) || extractAuthHeader(input && input.headers);
-                        if (auth && auth.indexOf('Bearer ') === 0) {
-                            var tok = auth.slice(7).trim();
-                            if (tok.length > 40) {
-                                candidateTok = tok;
-                                if (isLoggedInUi()) sendToken(tok);
-                            }
+                        var auth = '';
+                        var h = init && init.headers;
+                        if (h) {
+                            if (typeof h.get === 'function') auth = h.get('Authorization') || h.get('authorization') || '';
+                            else if (Array.isArray(h)) {
+                                for (var i = 0; i < h.length; i++) {
+                                    if (h[i] && String(h[i][0]).toLowerCase() === 'authorization') auth = String(h[i][1] || '');
+                                }
+                            } else auth = h.Authorization || h.authorization || '';
+                        }
+                        if (!auth && input && input.headers && typeof input.headers.get === 'function') {
+                            auth = input.headers.get('Authorization') || input.headers.get('authorization') || '';
+                        }
+                        var u0 = typeof input === 'string' ? input : (input && input.url) || '';
+                        if (auth && auth.indexOf('Bearer ') === 0) tryVerify(auth.slice(7).trim(), 'fetch-hdr ' + u0.slice(0, 110));
+                    } catch (_) {}
+                    var p = origFetch.apply(this, arguments);
+                    try {
+                        var u = typeof input === 'string' ? input : (input && input.url) || '';
+                        if (u.indexOf('/api/token') !== -1 || u.indexOf('get_access_token') !== -1) {
+                            p.then(function(resp) {
+                                try {
+                                    resp.clone().json().then(function(d) {
+                                        if (d && d.accessToken) {
+                                            diag('token-endpoint isAnonymous=' + d.isAnonymous + ' len=' + String(d.accessToken).length);
+                                            if (d.isAnonymous === false) tryVerify(d.accessToken, 'token-endpoint');
+                                        }
+                                    }).catch(function() {});
+                                } catch (_) {}
+                            }).catch(function() {});
                         }
                     } catch (_) {}
-                    return origFetch.apply(this, arguments).then(function(resp) {
-                        try {
-                            var u = typeof input === 'string' ? input : (input && input.url) || '';
-                            if (u.indexOf('get_access_token') !== -1 || u.indexOf('/api/token') !== -1) {
-                                resp.clone().json().then(function(d) {
-                                    if (d && d.accessToken && d.isAnonymous === false) {
-                                        confirmedTok = d.accessToken;
-                                        sendToken(confirmedTok);
-                                    }
-                                }).catch(function(){});
-                            }
-                        } catch (_) {}
-                        return resp;
-                    });
+                    return p;
                 };
             }
             var origHdr = XMLHttpRequest.prototype.setRequestHeader;
@@ -1886,24 +1963,17 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                 XMLHttpRequest.prototype.setRequestHeader = function(k, v) {
                     try {
                         if (String(k).toLowerCase() === 'authorization' && String(v).indexOf('Bearer ') === 0) {
-                            var tok = String(v).slice(7).trim();
-                            if (tok.length > 40) {
-                                candidateTok = tok;
-                                if (isLoggedInUi()) sendToken(tok);
-                            }
+                            tryVerify(String(v).slice(7).trim(), 'xhr-hdr');
                         }
                     } catch (_) {}
                     return origHdr.apply(this, arguments);
                 };
             }
             setInterval(function() {
+                if (!readySent) reportReady();
                 grabSession();
-                if (confirmedTok) {
-                    sendToken(confirmedTok);
-                } else if (candidateTok && isLoggedInUi()) {
-                    sendToken(candidateTok);
-                }
-            }, 400);
+            }, 500);
+            window.addEventListener('load', reportReady);
         })();
     "#;
 
@@ -1914,12 +1984,13 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         .data_directory(auth_data_dir)
         .initialization_script(init_script);
 
-    if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
-        if !proxy_str.trim().is_empty() {
+    if !proxy_str.trim().is_empty() {
+        if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
             builder = builder.proxy_url(proxy_url);
         }
     }
 
+    let app_nav = app.clone();
     builder
         .on_navigation(move |url| {
             let host_l = url.host_str().unwrap_or("").to_ascii_lowercase();
@@ -1927,7 +1998,7 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
             if host_l.ends_with("spotify.com")
                 && (path_l.contains("why-not-available") || path_l.contains("unavailable"))
             {
-                let _ = app_handle.emit(
+                let _ = app_nav.emit(
                     "spotify-auth-error",
                     "Spotify недоступен из вашей сети. Включите VPN на весь ПК или укажите зарубежный прокси в поле «Spotify прокси» и попробуйте снова.",
                 );
@@ -1942,36 +2013,11 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                     }
                 }
                 if let Some(token) = found_token {
-                    if !handled.swap(true, Ordering::SeqCst) {
-                        let app_c = app_handle.clone();
-                        let handled_c = handled.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let state = app_c.state::<AppState>();
-                            let sp_c = state.sp_client.lock().unwrap().clone();
-                            match spotify::verify_token(&sp_c, &token).await {
-                                Ok(account) => {
-                                    {
-                                        let mut s = state.settings.lock().unwrap();
-                                        s.spotify_access_token = token.clone();
-                                        // Web-player tokens cannot be refreshed: drop any stale PKCE refresh token.
-                                        s.spotify_refresh_token.clear();
-                                        s.spotify_token_expires_at = spotify::jwt_expiry(&token).unwrap_or(0);
-                                        let _ = state.db.save_settings(&s);
-                                    }
-                                    let _ = app_c.emit(
-                                        "spotify-auth-success",
-                                        serde_json::json!({ "token": token, "account": account }),
-                                    );
-                                    if let Some(w) = app_c.get_webview_window("spotify-auth") {
-                                        let _ = w.close();
-                                    }
-                                }
-                                Err(_e) => {
-                                    handled_c.store(false, Ordering::SeqCst);
-                                }
-                            }
-                        });
-                    }
+                    let app_c = app_nav.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let r = finish_web_spotify_login(&app_c, &token).await;
+                        eprintln!("[spotify-auth] volna.local token: {r}");
+                    });
                 }
                 return false;
             }
@@ -1981,6 +2027,61 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         .map_err(|e| e.to_string())?;
 
     Ok(())
+}
+
+/// Verifies a web-player token captured from the Spotify login window, persists it and
+/// notifies the UI. Returns "ok" on success or an error description (logged).
+async fn finish_web_spotify_login(app: &AppHandle, token: &str) -> String {
+    let state = app.state::<AppState>();
+    let sp_c = state.sp_client.lock().unwrap().clone();
+    // api.spotify.com is reachable without the proxy; a shared VPN exit IP is often
+    // rate-limited (HTTP 429), so try the direct client as a fallback.
+    let direct_c = spotify::build_spotify_client("", "").unwrap_or_else(|_| sp_c.clone());
+    let mut account: Option<SpotifyAccountInfo> = None;
+    let mut last_err = String::new();
+    for attempt in 0..4u64 {
+        let client = if attempt % 2 == 0 { sp_c.clone() } else { direct_c.clone() };
+        match spotify::verify_token(&client, token).await {
+            Ok(a) => {
+                account = Some(a);
+                break;
+            }
+            Err(e) => {
+                last_err = e.to_string();
+                if !last_err.contains("HTTP 429") {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1500 * (attempt + 1))).await;
+            }
+        }
+    }
+    match account {
+        Some(account) => {
+            {
+                let mut s = state.settings.lock().unwrap();
+                s.spotify_access_token = token.to_string();
+                s.spotify_token_expires_at = spotify::jwt_expiry(token)
+                    .unwrap_or_else(|| chrono::Utc::now().timestamp() + 3300);
+                let _ = state.db.save_settings(&s);
+            }
+            let _ = app.emit(
+                "spotify-auth-success",
+                serde_json::json!({ "token": token, "account": account }),
+            );
+            // Keep the logged-in web player alive in the background: it periodically
+            // refreshes its token and the injected script pushes every new token to the
+            // local listener, so the account stays connected without re-login.
+            if let Some(w) = app.get_webview_window("spotify-auth") {
+                let _ = w.hide();
+                eprintln!("[spotify-auth] logged in, auth window hidden (token keeper)");
+            }
+            "ok".to_string()
+        }
+        None => {
+            eprintln!("[spotify-auth] token rejected: {last_err}");
+            format!("invalid: {last_err}")
+        }
+    }
 }
 
 #[tauri::command]
@@ -1998,6 +2099,13 @@ async fn verify_spotify_token(state: State<'_, AppState>) -> Result<SpotifyAccou
         Ok(acc) => Ok(acc),
         Err(e) => {
             let msg = e.to_string();
+            if msg.contains("HTTP 429") {
+                if let Ok(direct) = spotify::build_spotify_client("", "") {
+                    if let Ok(acc) = spotify::verify_token(&direct, &tok).await {
+                        return Ok(acc);
+                    }
+                }
+            }
             if msg.contains("HTTP 401") || msg.contains("HTTP 403") {
                 // Could be an expired user token: refresh once and retry.
                 let tok2 = ensure_spotify_token_ex(&state, &sp_c, true).await;
@@ -2033,7 +2141,6 @@ async fn logout_spotify(state: State<'_, AppState>) -> Result<(), String> {
         s.spotify_token_expires_at = 0;
         state.db.save_settings(&s).map_err(|e| e.to_string())?;
     }
-    *state.sp_cc_token.lock().unwrap() = None;
     Ok(())
 }
 
@@ -2066,6 +2173,54 @@ async fn get_spotify_liked_tracks(app: AppHandle, state: State<'_, AppState>) ->
     merged.extend(remote.drain(..));
     Ok(merged)
 }
+#[tauri::command]
+async fn get_spotify_playlists(state: State<'_, AppState>) -> Result<Vec<Playlist>, String> {
+    spotify_with_auth(&state, |c, tok| async move {
+        spotify::get_user_playlists(&c, &tok).await
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_spotify_playlist_tracks(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<Vec<Track>, String> {
+    spotify_with_auth(&state, |c, tok| {
+        let id = playlist_id.clone();
+        async move { spotify::get_playlist_tracks(&c, &tok, &id).await }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn spotify_playlist_add_track(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    track_id: String,
+) -> Result<(), String> {
+    spotify_with_auth(&state, |c, tok| {
+        let p = playlist_id.clone();
+        let t = track_id.clone();
+        async move { spotify::add_track_to_playlist(&c, &tok, &p, &t).await }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn spotify_playlist_remove_track(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    track_id: String,
+) -> Result<(), String> {
+    spotify_with_auth(&state, |c, tok| {
+        let p = playlist_id.clone();
+        let t = track_id.clone();
+        async move { spotify::remove_track_from_playlist(&c, &tok, &p, &t).await }
+    })
+    .await
+}
+
 
 async fn resolve_via_soundcloud_fallback(
     state: &State<'_, AppState>,
@@ -2138,7 +2293,7 @@ async fn ensure_spotify_token_ex(
         return s.spotify_access_token.trim().to_string();
     }
 
-    // 1) PKCE refresh token (user account)
+    // 1) PKCE refresh token (only if the user configured a Client ID)
     if !s.spotify_client_id.trim().is_empty() && !s.spotify_refresh_token.trim().is_empty() {
         match spotify::refresh_pkce_token(
             sp_client,
@@ -2161,44 +2316,10 @@ async fn ensure_spotify_token_ex(
         }
     }
 
-    // 2) Client credentials (app-only: search / metadata, no user data)
-    if !s.spotify_client_id.trim().is_empty() && !s.spotify_client_secret.trim().is_empty() {
-        if !force_refresh {
-            if let Some((tok, exp)) = state.sp_cc_token.lock().unwrap().clone() {
-                if exp > now + 30 {
-                    return tok;
-                }
-            }
-        }
-        match spotify::get_client_credentials_token(
-            sp_client,
-            &s.spotify_client_id,
-            &s.spotify_client_secret,
-        )
-        .await
-        {
-            Ok(bundle) => {
-                let exp = now + bundle.expires_in as i64;
-                *state.sp_cc_token.lock().unwrap() = Some((bundle.access_token.clone(), exp));
-                return bundle.access_token;
-            }
-            Err(e) => eprintln!("[spotify] client_credentials failed: {e}"),
-        }
-    }
-
-    // 3) Web player token from the sp_dc cookie
-    if !s.spotify_sp_dc.trim().is_empty() {
-        if let Ok((tok, exp_at)) = spotify::get_web_access_token(sp_client, &s.spotify_sp_dc).await {
-            let mut st = state.settings.lock().unwrap();
-            st.spotify_access_token = tok.clone();
-            st.spotify_token_expires_at = exp_at;
-            let _ = state.db.save_settings(&st);
-            return tok;
-        }
-    }
-
-    // 4) Legacy manual token without a known expiry: keep using it as-is.
-    if !s.spotify_access_token.trim().is_empty() && s.spotify_token_expires_at == 0 {
+    // 2) Last resort: keep using the stored web-player token. The hidden Spotify
+    //    login window refreshes it in the background and pushes new ones via the
+    //    local token listener (port 18888).
+    if !s.spotify_access_token.trim().is_empty() {
         return s.spotify_access_token.trim().to_string();
     }
 
@@ -2224,6 +2345,15 @@ where
         Ok(v) => Ok(v),
         Err(e) => {
             let msg = e.to_string();
+            // Shared VPN exit IPs are often rate-limited by Spotify (HTTP 429);
+            // api.spotify.com is reachable directly, so retry without the proxy.
+            if msg.contains("HTTP 429") {
+                if let Ok(direct) = spotify::build_spotify_client("", "") {
+                    if let Ok(v) = call(direct, tok.clone()).await {
+                        return Ok(v);
+                    }
+                }
+            }
             if msg.contains("HTTP 401") {
                 let tok2 = ensure_spotify_token_ex(state, &sp_client, true).await;
                 if !tok2.is_empty() && tok2 != tok {
@@ -2590,7 +2720,6 @@ pub fn run() {
                 prev_window_size: Mutex::new(None),
                 play_seq: Arc::new(AtomicU64::new(0)),
                 audio_cache: Mutex::new(Vec::new()),
-                sp_cc_token: Mutex::new(None),
             });
 
             // Build system tray icon and context menu
@@ -2757,6 +2886,10 @@ pub fn run() {
             verify_spotify_token,
             logout_spotify,
             get_spotify_liked_tracks,
+            get_spotify_playlists,
+            get_spotify_playlist_tracks,
+            spotify_playlist_add_track,
+            spotify_playlist_remove_track,
             load_external_drainwave,
             save_external_drainwave_settings,
             get_dpi_status,
