@@ -9,19 +9,27 @@
   let ymTracks = $state<Track[]>([]);
   let scTracks = $state<Track[]>([]);
   let spTracks = $state<Track[]>([]);
+  let spError = $state<string | null>(null);
   let loading = $state(false);
 
   async function doSearch(e?: Event) {
     e?.preventDefault();
     if (!query.trim()) return;
     loading = true;
+    spError = null;
     try {
-      const res = await invoke<{ yandex_tracks: Track[]; soundcloud_tracks: Track[]; spotify_tracks: Track[] }>('search_all', {
+      const res = await invoke<{
+        yandex_tracks: Track[];
+        soundcloud_tracks: Track[];
+        spotify_tracks: Track[];
+        spotify_error?: string | null;
+      }>('search_all', {
         query: query.trim(),
       });
       ymTracks = res.yandex_tracks;
       scTracks = res.soundcloud_tracks;
       spTracks = res.spotify_tracks ?? [];
+      spError = res.spotify_error ?? null;
     } finally {
       loading = false;
     }
@@ -68,6 +76,10 @@
       SoundCloud ({scTracks.length})
     </button>
   </div>
+
+  {#if spError && (filter === 'all' || filter === 'spotify')}
+    <div class="empty" style="font-size: 12px; opacity: 0.8">Spotify: {spError}</div>
+  {/if}
 
   <div class="results">
     {#each combined as track, i}

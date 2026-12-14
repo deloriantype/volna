@@ -3,6 +3,7 @@ mod cover;
 mod db;
 mod dpi_proxy;
 mod fckcensor;
+mod matching;
 mod models;
 mod slopless;
 mod soundcloud;
@@ -37,6 +38,8 @@ pub struct AppState {
     pub prev_window_size: Mutex<Option<(u32, u32)>>,
     pub play_seq: Arc<AtomicU64>,
     pub audio_cache: Mutex<Vec<(String, Vec<u8>, Option<String>, Option<u32>)>>,
+    /// In-memory cache for app-only (client_credentials) Spotify tokens: (token, expires_at).
+    pub sp_cc_token: Mutex<Option<(String, i64)>>,
 }
 
 fn effective_proxy(
@@ -107,6 +110,15 @@ async fn save_settings(
         *state.sp_client.lock().unwrap() = new_sp;
     }
     apply_global_hotkeys(&app, &settings.hotkeys);
+    {
+        let old = state.settings.lock().unwrap().clone();
+        if old.spotify_client_id != settings.spotify_client_id
+            || old.spotify_client_secret != settings.spotify_client_secret
+            || old.spotify_proxy != settings.spotify_proxy
+        {
+            *state.sp_cc_token.lock().unwrap() = None;
+        }
+    }
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -183,14 +195,20 @@ async fn get_wave_tracks(
     let mut sp_pool: Vec<Track> = Vec::new();
     if should_mix_sp && !tracks.is_empty() {
         let sp_c = state.sp_client.lock().unwrap().clone();
-        let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
         let mut seen_norm: std::collections::HashSet<String> = tracks
             .iter()
             .map(|t| format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase()))
             .collect();
+        let sp_configured = spotify_any_credentials(&settings);
         for q in &queries {
-            let found = if !sp_tok.is_empty() {
-                match spotify::search_tracks(&sp_c, &sp_tok, q, 6).await {
+            let q_owned = q.clone();
+            let found = if sp_configured {
+                match spotify_with_auth(&state, |c, tok| {
+                    let q = q_owned.clone();
+                    async move { spotify::search_tracks(&c, &tok, &q, 6).await }
+                })
+                .await
+                {
                     Ok(v) if !v.is_empty() => v,
                     _ => spotify::search_tracks_fallback(&sp_c, q, 6).await.unwrap_or_default(),
                 }
@@ -330,14 +348,11 @@ async fn get_artist_detail(
             .map_err(|e| e.to_string())
         }
         TrackSource::Spotify => {
-            let sp_c = state.sp_client.lock().unwrap().clone();
-            let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
-            if sp_tok.is_empty() {
-                return Err("Не удалось получить токен Spotify".into());
-            }
-            spotify::get_artist_detail(&sp_c, &sp_tok, &artist_id)
-                .await
-                .map_err(|e| e.to_string())
+            spotify_with_auth(&state, |c, tok| {
+                let id = artist_id.clone();
+                async move { spotify::get_artist_detail(&c, &tok, &id).await }
+            })
+            .await
         }
     }
 }
@@ -479,8 +494,6 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         }
     }
 
-    let sp_tok = ensure_spotify_token(&state, &sp_client, &settings).await;
-
     let ym_fut = yandex::search(&state.ym_client, &settings.yandex_token, &query);
     let sc_fut = soundcloud::search_tracks(
         &sc_client,
@@ -489,20 +502,41 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         &query,
     );
     let sp_fut = async {
-        if !sp_tok.is_empty() {
-            if let Ok(v) = spotify::search_tracks(&sp_client, &sp_tok, &query, 20).await {
-                if !v.is_empty() {
-                    return Ok(v);
+        let mut note: Option<String> = None;
+        let mut tracks: Vec<Track> = Vec::new();
+        let sp_configured = spotify_any_credentials(&settings);
+        match spotify_with_auth(&state, |c, tok| {
+            let q = query.clone();
+            async move { spotify::search_tracks(&c, &tok, &q, 20).await }
+        })
+        .await
+        {
+            Ok(v) if !v.is_empty() => tracks = v,
+            Ok(_) => {}
+            Err(e) => {
+                if sp_configured {
+                    note = Some(e);
                 }
             }
         }
-        spotify::search_tracks_fallback(&sp_client, &query, 20).await
+        if tracks.is_empty() {
+            // Deezer fallback: works without Spotify token and also covers empty results.
+            if let Ok(fb) = spotify::search_tracks_fallback(&sp_client, &query, 20).await {
+                if !fb.is_empty() {
+                    if let Some(prev) = note.take() {
+                        note = Some(format!("{prev} Показаны результаты Deezer."));
+                    }
+                    tracks = fb;
+                }
+            }
+        }
+        (tracks, note)
     };
 
     let (ym_res, sc_res, sp_res) = tokio::join!(ym_fut, sc_fut, sp_fut);
     let mut yandex_tracks = ym_res.unwrap_or_default();
     let soundcloud_tracks = sc_res.unwrap_or_default();
-    let spotify_tracks = sp_res.unwrap_or_default();
+    let (spotify_tracks, spotify_error) = sp_res;
 
     enrich_tracks(&state, &settings, &mut yandex_tracks).await;
 
@@ -510,6 +544,7 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         yandex_tracks,
         soundcloud_tracks,
         spotify_tracks,
+        spotify_error,
     })
 }
 
@@ -568,7 +603,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
 
     if track.source == TrackSource::Spotify && track.background_video_url.is_none() {
         let sp_c = state.sp_client.lock().unwrap().clone();
-        let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
+        let sp_tok = ensure_spotify_token(&state, &sp_c).await;
         if !sp_tok.is_empty() {
             let tid = track.id.clone();
             let app_c = app.clone();
@@ -676,13 +711,14 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
             }
         }
         TrackSource::Spotify => {
-            let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+            let artist_q = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
             let q = format!("{artist_q} {}", track.title).trim().to_string();
             let mut resolved_bytes: Option<Vec<u8>> = None;
 
             if !settings.yandex_token.is_empty() && !q.is_empty() {
                 if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
-                    if let Some(best) = found.into_iter().find(|t| t.available) {
+                    let idx = matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms);
+                    if let Some(best) = idx.and_then(|i| found.get(i)) {
                         if let Ok((url, bitrate, codec)) =
                             yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &best.id, &settings.audio_quality).await
                         {
@@ -691,7 +727,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                                     track.bitrate = Some(bitrate);
                                     track.codec = Some(codec);
                                     if track.background_video_url.is_none() {
-                                        track.background_video_url = best.background_video_url;
+                                        track.background_video_url = best.background_video_url.clone();
                                     }
                                     resolved_bytes = Some(b.to_vec());
                                 }
@@ -711,7 +747,8 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                 }
                 if !cid.is_empty() {
                     if let Ok(found) = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await {
-                        if let Some(best) = found.into_iter().find(|t| t.available) {
+                        let idx = matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms);
+                        if let Some(best) = idx.and_then(|i| found.get(i)) {
                             if let Ok((sc_b, sc_c_codec)) = soundcloud::fetch_track_audio_bytes(
                                 &sc_c,
                                 &cid,
@@ -897,12 +934,13 @@ async fn download_track(
             }
         }
         TrackSource::Spotify => {
-            let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+            let artist_q = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
             let q = format!("{artist_q} {}", track.title).trim().to_string();
             let mut found_bytes: Option<(Vec<u8>, String)> = None;
             if !settings.yandex_token.is_empty() && !q.is_empty() {
                 if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
-                    if let Some(best) = found.into_iter().find(|t| t.available) {
+                    let idx = matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms);
+                    if let Some(best) = idx.and_then(|i| found.get(i)) {
                         if let Ok((url, _, codec)) =
                             yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &best.id, &settings.audio_quality).await
                         {
@@ -925,7 +963,8 @@ async fn download_track(
                 }
                 if !cid.is_empty() {
                     if let Ok(found) = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await {
-                        if let Some(best) = found.into_iter().find(|t| t.available) {
+                        let idx = matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms);
+                        if let Some(best) = idx.and_then(|i| found.get(i)) {
                             if let Ok((sc_b, sc_c_codec)) = soundcloud::fetch_track_audio_bytes(
                                 &sc_c,
                                 &cid,
@@ -1151,17 +1190,33 @@ async fn toggle_like_track(
             }
         }
         TrackSource::Spotify => {
-            let sp_c = state.sp_client.lock().unwrap().clone();
+            let is_fallback_id = track
+                .id
+                .strip_prefix("sp:")
+                .map(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit()))
+                .unwrap_or(true);
+            let user_auth = spotify_user_auth_present(&settings);
+            if user_auth && !is_fallback_id {
+                // Deezer fallback tracks have numeric IDs — they only exist locally.
+                let res = if liked {
+                    spotify_with_auth(&state, |c, tok| {
+                        let id = track.id.clone();
+                        async move { spotify::like_track(&c, &tok, &id).await }
+                    })
+                    .await
+                } else {
+                    spotify_with_auth(&state, |c, tok| {
+                        let id = track.id.clone();
+                        async move { spotify::unlike_track(&c, &tok, &id).await }
+                    })
+                    .await
+                };
+                res.map_err(|e| format!("Spotify: не удалось изменить лайк — {e}"))?;
+            }
             if liked {
                 state.db.save_local_liked_track(&track).map_err(|e| e.to_string())?;
-                if !settings.spotify_access_token.is_empty() {
-                    let _ = spotify::like_track(&sp_c, &settings.spotify_access_token, &track.id).await;
-                }
             } else {
                 state.db.remove_local_liked_track("spotify", &track.id).map_err(|e| e.to_string())?;
-                if !settings.spotify_access_token.is_empty() {
-                    let _ = spotify::unlike_track(&sp_c, &settings.spotify_access_token, &track.id).await;
-                }
             }
         }
     }
@@ -1571,28 +1626,46 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
         );
         let verifier = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(seed.as_bytes()));
         let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let oauth_state = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(Sha256::digest(format!("state:{seed}").as_bytes()));
         let scope = "user-read-private user-read-email user-library-read user-library-modify playlist-read-private";
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:18888")
             .await
-            .map_err(|e| format!("Порт 18888 занят: {e}"))?;
+            .map_err(|e| format!("Порт 18888 занят (закройте другое окно входа Spotify и повторите): {e}"))?;
 
         let auth_url_str = format!(
-            "https://accounts.spotify.com/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}&code_challenge_method=S256&code_challenge={}",
+            "https://accounts.spotify.com/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}&code_challenge_method=S256&code_challenge={}&state={}",
             url_encode(&client_id),
             url_encode(redirect_uri),
             url_encode(scope),
-            url_encode(&challenge)
+            url_encode(&challenge),
+            url_encode(&oauth_state)
         );
         let auth_url: tauri::Url = auth_url_str.parse().map_err(|e| format!("{e}"))?;
 
+        let geo_app = app.clone();
         let mut builder = WebviewWindowBuilder::new(&app, "spotify-auth", WebviewUrl::External(auth_url))
             .title("Вход в Spotify (OAuth)")
             .inner_size(500.0, 720.0)
-            .center();
+            .center()
+            .on_navigation(move |url| {
+                let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+                let path = url.path().to_ascii_lowercase();
+                // Spotify geo-blocks the authorize/login pages in some regions (e.g. RU).
+                if host.ends_with("spotify.com")
+                    && (path.contains("why-not-available") || path.contains("unavailable"))
+                {
+                    let _ = geo_app.emit(
+                        "spotify-auth-error",
+                        "Spotify недоступен из вашей сети. Включите VPN на весь ПК или укажите зарубежный прокси в поле «Spotify прокси» и попробуйте снова.",
+                    );
+                }
+                true
+            });
 
-        if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
-            if !proxy_str.trim().is_empty() {
+        if !proxy_str.trim().is_empty() {
+            if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
                 builder = builder.proxy_url(proxy_url);
             }
         }
@@ -1600,56 +1673,120 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
 
         let app_c = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Ok(Ok((mut socket, _))) = tokio::time::timeout(
-                std::time::Duration::from_secs(180),
-                listener.accept(),
-            )
-            .await
-            {
-                let mut buf = [0u8; 4096];
-                let n = socket.read(&mut buf).await.unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]);
-                let first_line = req.lines().next().unwrap_or("");
-                let path = first_line.split_whitespace().nth(1).unwrap_or("");
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(240);
+            let mut outcome: Option<Result<String, String>> = None;
+
+            loop {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let Ok(Ok((mut socket, _))) = tokio::time::timeout(remaining, listener.accept()).await else {
+                    break;
+                };
+                let mut buf = [0u8; 8192];
+                let n = match tokio::time::timeout(std::time::Duration::from_secs(5), socket.read(&mut buf)).await {
+                    Ok(Ok(n)) => n,
+                    _ => 0,
+                };
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let first_line = req.lines().next().unwrap_or("").to_string();
+                let path = first_line.split_whitespace().nth(1).unwrap_or("/").to_string();
+                if !path.starts_with("/callback") {
+                    // favicon / other stray requests: ignore and keep waiting for the real callback
+                    let _ = socket
+                        .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                        .await;
+                    continue;
+                }
+
                 let mut code: Option<String> = None;
-                if let Some(q) = path.split('?').nth(1) {
-                    for pair in q.split('&') {
-                        if let Some(val) = pair.strip_prefix("code=") {
-                            code = Some(val.to_string());
-                            break;
+                let mut err: Option<String> = None;
+                let mut got_state = String::new();
+                if let Ok(u) = tauri::Url::parse(&format!("http://127.0.0.1{path}")) {
+                    for (k, v) in u.query_pairs() {
+                        match k.as_ref() {
+                            "code" => code = Some(v.into_owned()),
+                            "error" => err = Some(v.into_owned()),
+                            "state" => got_state = v.into_owned(),
+                            _ => {}
                         }
                     }
                 }
-                let html = "<html><body style='background:#0b0b12;color:#fff;font-family:sans-serif;text-align:center;padding-top:80px'><h2>Вход в Spotify выполнен</h2><p>Окно можно закрыть.</p></body></html>";
-                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}", html.len(), html);
-                let _ = socket.write_all(resp.as_bytes()).await;
 
-                if let Some(c) = code {
+                let page = |title: &str, msg: &str| {
+                    format!(
+                        "<html><body style='background:#0b0b12;color:#fff;font-family:sans-serif;text-align:center;padding-top:80px'><h2>{title}</h2><p>{msg}</p></body></html>"
+                    )
+                };
+                let html = if let Some(e) = err.as_deref() {
+                    outcome = Some(Err(if e == "access_denied" {
+                        "Доступ запрещён (access_denied): вход отменён или приложение не одобрено в Spotify Dashboard.".to_string()
+                    } else {
+                        format!("Spotify вернул ошибку авторизации: {e}")
+                    }));
+                    page("Вход не выполнен", "Вернитесь в окно Volna.")
+                } else if got_state != oauth_state {
+                    outcome = Some(Err(
+                        "OAuth state не совпал — запрос входа отклонён, попробуйте ещё раз.".to_string(),
+                    ));
+                    page("Вход отклонён", "Проверка безопасности не пройдена.")
+                } else if let Some(c) = code {
+                    outcome = Some(Ok(c));
+                    page("Вход в Spotify выполнен", "Можно закрыть это окно и вернуться в Volna.")
+                } else {
+                    outcome = Some(Err("Spotify не вернул код авторизации.".to_string()));
+                    page("Вход не выполнен", "Вернитесь в окно Volna.")
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(),
+                    html
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+                break;
+            }
+
+            match outcome {
+                Some(Ok(code)) => {
                     let st = app_c.state::<AppState>();
                     let sp_c = st.sp_client.lock().unwrap().clone();
-                    match spotify::exchange_pkce_code(&sp_c, &client_id, &c, &verifier, redirect_uri).await {
-                        Ok((tok, ref_tok)) => match spotify::verify_token(&sp_c, &tok).await {
+                    match spotify::exchange_pkce_code(&sp_c, &client_id, &code, &verifier, redirect_uri).await {
+                        Ok(bundle) => match spotify::verify_token(&sp_c, &bundle.access_token).await {
                             Ok(account) => {
                                 {
                                     let mut s = st.settings.lock().unwrap();
-                                    s.spotify_access_token = tok.clone();
-                                    if let Some(rt) = ref_tok {
+                                    s.spotify_access_token = bundle.access_token.clone();
+                                    if let Some(rt) = bundle.refresh_token {
                                         s.spotify_refresh_token = rt;
                                     }
+                                    s.spotify_token_expires_at =
+                                        chrono::Utc::now().timestamp() + bundle.expires_in as i64;
                                     let _ = st.db.save_settings(&s);
                                 }
-                                let _ = app_c.emit("spotify-auth-success", serde_json::json!({ "token": tok, "account": account }));
+                                let _ = app_c.emit(
+                                    "spotify-auth-success",
+                                    serde_json::json!({ "token": bundle.access_token, "account": account }),
+                                );
                             }
                             Err(e) => {
-                                let _ = app_c.emit("spotify-auth-error", e.to_string());
+                                let _ = app_c.emit("spotify-auth-error", format!("Токен получен, но проверка не прошла: {e}"));
                             }
                         },
                         Err(e) => {
-                            let _ = app_c.emit("spotify-auth-error", e.to_string());
+                            let _ = app_c.emit(
+                                "spotify-auth-error",
+                                format!("{e}. Проверьте, что в настройках приложения Spotify добавлен Redirect URI {redirect_uri}"),
+                            );
                         }
                     }
-                } else {
-                    let _ = app_c.emit("spotify-auth-error", "Авторизация отменена");
+                }
+                Some(Err(e)) => {
+                    let _ = app_c.emit("spotify-auth-error", e);
+                }
+                None => {
+                    let _ = app_c.emit("spotify-auth-error", "Время ожидания входа в Spotify истекло");
                 }
             }
             if let Some(w) = app_c.get_webview_window("spotify-auth") {
@@ -1773,6 +1910,17 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
 
     builder
         .on_navigation(move |url| {
+            let host_l = url.host_str().unwrap_or("").to_ascii_lowercase();
+            let path_l = url.path().to_ascii_lowercase();
+            if host_l.ends_with("spotify.com")
+                && (path_l.contains("why-not-available") || path_l.contains("unavailable"))
+            {
+                let _ = app_handle.emit(
+                    "spotify-auth-error",
+                    "Spotify недоступен из вашей сети. Включите VPN на весь ПК или укажите зарубежный прокси в поле «Spotify прокси» и попробуйте снова.",
+                );
+                return true;
+            }
             if url.host_str() == Some("volna.local") {
                 let mut found_token: Option<String> = None;
                 for (k, v) in url.query_pairs() {
@@ -1793,6 +1941,9 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                                     {
                                         let mut s = state.settings.lock().unwrap();
                                         s.spotify_access_token = token.clone();
+                                        // Web-player tokens cannot be refreshed: drop any stale PKCE refresh token.
+                                        s.spotify_refresh_token.clear();
+                                        s.spotify_token_expires_at = spotify::jwt_expiry(&token).unwrap_or(0);
                                         let _ = state.db.save_settings(&s);
                                     }
                                     let _ = app_c.emit(
@@ -1824,31 +1975,71 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
 async fn verify_spotify_token(state: State<'_, AppState>) -> Result<SpotifyAccountInfo, String> {
     let settings = state.settings.lock().unwrap().clone();
     let sp_c = state.sp_client.lock().unwrap().clone();
-    let tok = ensure_spotify_token(&state, &sp_c, &settings).await;
+    let tok = ensure_spotify_token(&state, &sp_c).await;
     if tok.is_empty() {
-        return Err("Spotify token is empty".into());
+        return Err(
+            "Spotify: нет токена. Войдите в аккаунт Spotify, укажите Client ID + Secret или sp_dc в настройках."
+                .into(),
+        );
     }
-    spotify::verify_token(&sp_c, &tok)
-        .await
-        .map_err(|e| e.to_string())
+    match spotify::verify_token(&sp_c, &tok).await {
+        Ok(acc) => Ok(acc),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("HTTP 401") || msg.contains("HTTP 403") {
+                // Could be an expired user token: refresh once and retry.
+                let tok2 = ensure_spotify_token_ex(&state, &sp_c, true).await;
+                if !tok2.is_empty() && tok2 != tok {
+                    if let Ok(acc) = spotify::verify_token(&sp_c, &tok2).await {
+                        return Ok(acc);
+                    }
+                }
+                if !spotify_user_auth_present(&settings)
+                    && !settings.spotify_client_id.trim().is_empty()
+                {
+                    return Err(
+                        "Client ID/Secret работают для поиска, но не дают доступа к аккаунту (лайки). Для входа нажмите «Войти в Spotify» или укажите refresh/access token."
+                            .into(),
+                    );
+                }
+                return Err(format!(
+                    "Spotify: токен недействителен или истёк — войдите заново ({msg})"
+                ));
+            }
+            Err(msg)
+        }
+    }
 }
 
 #[tauri::command]
 async fn logout_spotify(state: State<'_, AppState>) -> Result<(), String> {
-    let mut s = state.settings.lock().unwrap();
-    s.spotify_access_token.clear();
-    s.spotify_sp_dc.clear();
-    state.db.save_settings(&s).map_err(|e| e.to_string())
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.spotify_access_token.clear();
+        s.spotify_refresh_token.clear();
+        s.spotify_sp_dc.clear();
+        s.spotify_token_expires_at = 0;
+        state.db.save_settings(&s).map_err(|e| e.to_string())?;
+    }
+    *state.sp_cc_token.lock().unwrap() = None;
+    Ok(())
 }
 
 #[tauri::command]
-async fn get_spotify_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+async fn get_spotify_liked_tracks(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Track>, String> {
     let settings = state.settings.lock().unwrap().clone();
-    let sp_c = state.sp_client.lock().unwrap().clone();
-    let mut remote = if !settings.spotify_access_token.is_empty() {
-        spotify::get_liked_tracks(&sp_c, &settings.spotify_access_token)
-            .await
-            .unwrap_or_default()
+    let mut remote = if spotify_user_auth_present(&settings) {
+        match spotify_with_auth(&state, |c, tok| async move {
+            spotify::get_liked_tracks(&c, &tok).await
+        })
+        .await
+        {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = app.emit("spotify-error", format!("Не удалось загрузить лайки Spotify: {e}"));
+                vec![]
+            }
+        }
     } else {
         vec![]
     };
@@ -1899,48 +2090,137 @@ async fn resolve_via_soundcloud_fallback(
     .map_err(|e| e.to_string())
 }
 
-async fn ensure_spotify_token(
-    state: &State<'_, AppState>,
+fn spotify_user_auth_present(s: &AppSettings) -> bool {
+    !s.spotify_access_token.trim().is_empty()
+        || !s.spotify_refresh_token.trim().is_empty()
+        || !s.spotify_sp_dc.trim().is_empty()
+}
+
+fn spotify_any_credentials(s: &AppSettings) -> bool {
+    spotify_user_auth_present(s)
+        || (!s.spotify_client_id.trim().is_empty() && !s.spotify_client_secret.trim().is_empty())
+        || !s.spotify_client_id.trim().is_empty()
+}
+
+/// Returns a usable Spotify access token, refreshing it when it is expired.
+/// Order: user PKCE token -> refresh token -> client credentials (cached in
+/// memory, never persisted as a user token) -> web token via sp_dc cookie.
+async fn ensure_spotify_token(state: &AppState, sp_client: &reqwest::Client) -> String {
+    ensure_spotify_token_ex(state, sp_client, false).await
+}
+
+async fn ensure_spotify_token_ex(
+    state: &AppState,
     sp_client: &reqwest::Client,
-    settings: &AppSettings,
+    force_refresh: bool,
 ) -> String {
-    if !settings.spotify_access_token.trim().is_empty() {
-        return settings.spotify_access_token.clone();
+    let now = chrono::Utc::now().timestamp();
+    let s = state.settings.lock().unwrap().clone();
+
+    // A stored token is usable unless we know its expiry has (almost) passed.
+    let token_fresh = |exp: i64| exp == 0 || exp > now + 45;
+    if !force_refresh
+        && !s.spotify_access_token.trim().is_empty()
+        && token_fresh(s.spotify_token_expires_at)
+    {
+        return s.spotify_access_token.trim().to_string();
     }
-    if !settings.spotify_client_id.trim().is_empty() && !settings.spotify_refresh_token.trim().is_empty() {
-        if let Ok(tok) = spotify::refresh_pkce_token(
+
+    // 1) PKCE refresh token (user account)
+    if !s.spotify_client_id.trim().is_empty() && !s.spotify_refresh_token.trim().is_empty() {
+        match spotify::refresh_pkce_token(
             sp_client,
-            &settings.spotify_client_id,
-            &settings.spotify_refresh_token,
+            &s.spotify_client_id,
+            &s.spotify_refresh_token,
         )
         .await
         {
-            let mut s = state.settings.lock().unwrap();
-            s.spotify_access_token = tok.clone();
-            let _ = state.db.save_settings(&s);
-            return tok;
+            Ok(bundle) => {
+                let mut st = state.settings.lock().unwrap();
+                st.spotify_access_token = bundle.access_token.clone();
+                if let Some(rt) = bundle.refresh_token {
+                    st.spotify_refresh_token = rt;
+                }
+                st.spotify_token_expires_at = now + bundle.expires_in as i64;
+                let _ = state.db.save_settings(&st);
+                return bundle.access_token;
+            }
+            Err(e) => eprintln!("[spotify] refresh_token failed: {e}"),
         }
     }
-    if !settings.spotify_client_id.trim().is_empty() && !settings.spotify_client_secret.trim().is_empty() {
-        if let Ok(tok) = spotify::get_client_credentials_token(
+
+    // 2) Client credentials (app-only: search / metadata, no user data)
+    if !s.spotify_client_id.trim().is_empty() && !s.spotify_client_secret.trim().is_empty() {
+        if !force_refresh {
+            if let Some((tok, exp)) = state.sp_cc_token.lock().unwrap().clone() {
+                if exp > now + 30 {
+                    return tok;
+                }
+            }
+        }
+        match spotify::get_client_credentials_token(
             sp_client,
-            &settings.spotify_client_id,
-            &settings.spotify_client_secret,
+            &s.spotify_client_id,
+            &s.spotify_client_secret,
         )
         .await
         {
+            Ok(bundle) => {
+                let exp = now + bundle.expires_in as i64;
+                *state.sp_cc_token.lock().unwrap() = Some((bundle.access_token.clone(), exp));
+                return bundle.access_token;
+            }
+            Err(e) => eprintln!("[spotify] client_credentials failed: {e}"),
+        }
+    }
+
+    // 3) Web player token from the sp_dc cookie
+    if !s.spotify_sp_dc.trim().is_empty() {
+        if let Ok((tok, exp_at)) = spotify::get_web_access_token(sp_client, &s.spotify_sp_dc).await {
+            let mut st = state.settings.lock().unwrap();
+            st.spotify_access_token = tok.clone();
+            st.spotify_token_expires_at = exp_at;
+            let _ = state.db.save_settings(&st);
             return tok;
         }
     }
-    if let Ok(tok) = spotify::get_web_access_token(sp_client, &settings.spotify_sp_dc).await {
-        let mut s = state.settings.lock().unwrap();
-        if s.spotify_access_token.is_empty() {
-            s.spotify_access_token = tok.clone();
-            let _ = state.db.save_settings(&s);
-        }
-        return tok;
+
+    // 4) Legacy manual token without a known expiry: keep using it as-is.
+    if !s.spotify_access_token.trim().is_empty() && s.spotify_token_expires_at == 0 {
+        return s.spotify_access_token.trim().to_string();
     }
+
     String::new()
+}
+
+/// Runs a Spotify API call with the current token. On HTTP 401 the token is
+/// force-refreshed and the call is retried once.
+async fn spotify_with_auth<T, F, Fut>(state: &AppState, call: F) -> Result<T, String>
+where
+    F: Fn(reqwest::Client, String) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<T>>,
+{
+    let sp_client = state.sp_client.lock().unwrap().clone();
+    let tok = ensure_spotify_token(state, &sp_client).await;
+    if tok.is_empty() {
+        return Err(
+            "Spotify: нет токена. Войдите в аккаунт Spotify, укажите Client ID + Secret или sp_dc в настройках."
+                .to_string(),
+        );
+    }
+    match call(sp_client.clone(), tok.clone()).await {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("HTTP 401") {
+                let tok2 = ensure_spotify_token_ex(state, &sp_client, true).await;
+                if !tok2.is_empty() && tok2 != tok {
+                    return call(sp_client, tok2).await.map_err(|e2| e2.to_string());
+                }
+            }
+            Err(msg)
+        }
+    }
 }
 
 #[tauri::command]
@@ -2298,6 +2578,7 @@ pub fn run() {
                 prev_window_size: Mutex::new(None),
                 play_seq: Arc::new(AtomicU64::new(0)),
                 audio_cache: Mutex::new(Vec::new()),
+                sp_cc_token: Mutex::new(None),
             });
 
             // Build system tray icon and context menu

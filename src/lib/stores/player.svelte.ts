@@ -148,6 +148,7 @@ export interface AppSettings {
   spotify_client_id: string;
   spotify_client_secret: string;
   spotify_proxy: string;
+  spotify_token_expires_at: number;
   dpi_bypass_enabled: boolean;
   dpi_strategy: string;
   dpi_use_doh: boolean;
@@ -384,7 +385,7 @@ class PlayerStore {
         .catch(() => {});
     }
 
-    if (s.spotify_access_token || s.spotify_sp_dc) {
+    if (s.spotify_access_token || s.spotify_sp_dc || s.spotify_refresh_token) {
       invoke<SpotifyAccountInfo>('verify_spotify_token')
         .then((acc) => {
           this.spAccount = acc;
@@ -469,6 +470,10 @@ class PlayerStore {
 
     await listen<string>('spotify-auth-error', (ev) => {
       this.showToast(`Ошибка входа Spotify: ${ev.payload}`);
+    });
+
+    await listen<string>('spotify-error', (ev) => {
+      this.showToast(ev.payload);
     });
 
     await listen<string>('audio-error', (ev) => {
@@ -557,7 +562,13 @@ class PlayerStore {
     await invoke('logout_spotify');
     this.spAccount = null;
     if (this.settings) {
-      this.settings = { ...this.settings, spotify_access_token: '', spotify_sp_dc: '' };
+      this.settings = {
+        ...this.settings,
+        spotify_access_token: '',
+        spotify_refresh_token: '',
+        spotify_sp_dc: '',
+        spotify_token_expires_at: 0,
+      };
     }
     this.showToast('Вышли из аккаунта Spotify');
   }

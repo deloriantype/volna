@@ -2,12 +2,24 @@ use crate::models::{Album, Artist, ArtistDetail, SpotifyAccountInfo, Track, Trac
 use anyhow::{anyhow, Result};
 use base64::Engine;
 use serde_json::Value;
+use std::time::Duration;
 
 const SP_API: &str = "https://api.spotify.com/v1";
+const API_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Result of any OAuth token exchange / refresh.
+#[derive(Debug, Clone)]
+pub struct TokenBundle {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    /// Lifetime of the access token in seconds (as reported by Spotify).
+    pub expires_in: u64,
+}
 
 pub fn build_spotify_client(proxy_url: &str, fallback_proxy: &str) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .connect_timeout(Duration::from_secs(8));
 
     let chosen = if !proxy_url.trim().is_empty() {
         proxy_url.trim()
@@ -23,17 +35,55 @@ pub fn build_spotify_client(proxy_url: &str, fallback_proxy: &str) -> Result<req
     Ok(builder.build()?)
 }
 
-pub async fn get_web_access_token(client: &reqwest::Client, sp_dc: &str) -> Result<String> {
+/// Spotify error with HTTP status embedded in the message ("HTTP 401" etc.) so
+/// callers can detect an expired token and retry after a refresh.
+async fn api_error(label: &str, resp: reqwest::Response) -> anyhow::Error {
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    let short: String = body.chars().take(300).collect();
+    anyhow!("Spotify API {label} HTTP {}: {}", status.as_u16(), short.trim())
+}
+
+fn parse_token_bundle(json: &Value) -> Result<TokenBundle> {
+    let access = json
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| anyhow!("Spotify: в ответе нет access_token"))?;
+    let refresh = json
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let expires_in = json.get("expires_in").and_then(|v| v.as_u64()).unwrap_or(3600);
+    Ok(TokenBundle { access_token: access, refresh_token: refresh, expires_in })
+}
+
+/// Decodes the `exp` claim of a JWT access token (open.spotify.com web tokens are JWTs).
+pub fn jwt_expiry(token: &str) -> Option<i64> {
+    let payload = token.split('.').nth(1)?;
+    let trimmed = payload.trim_end_matches('=');
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(trimmed).ok()?;
+    let v: Value = serde_json::from_slice(&decoded).ok()?;
+    v.get("exp").and_then(|e| e.as_i64())
+}
+
+/// Returns the web-player access token and its expiry (unix seconds, 0 if unknown).
+pub async fn get_web_access_token(client: &reqwest::Client, sp_dc: &str) -> Result<(String, i64)> {
+    let expires_at_of = |tok: &str| jwt_expiry(tok).unwrap_or(0);
+
     if !sp_dc.trim().is_empty() {
         if let Ok(resp) = client
             .get("https://open.spotify.com/")
+            .timeout(API_TIMEOUT)
             .header("Cookie", format!("sp_dc={}", sp_dc.trim()))
             .send()
             .await
         {
             if let Ok(html) = resp.text().await {
                 if let Some(tok) = extract_token_from_html(&html) {
-                    return Ok(tok);
+                    if jwt_expiry(&tok).map(|e| e > chrono::Utc::now().timestamp() + 30).unwrap_or(true) {
+                        return Ok((tok.clone(), expires_at_of(&tok)));
+                    }
                 }
             }
         }
@@ -41,6 +91,7 @@ pub async fn get_web_access_token(client: &reqwest::Client, sp_dc: &str) -> Resu
 
     let mut req = client
         .get("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
+        .timeout(API_TIMEOUT)
         .header("Accept", "application/json")
         .header("App-Platform", "WebPlayer");
 
@@ -50,7 +101,10 @@ pub async fn get_web_access_token(client: &reqwest::Client, sp_dc: &str) -> Resu
 
     let resp = req.send().await?;
     if !resp.status().is_success() {
-        return Err(anyhow!("Spotify get_access_token status {} (нужен рабочий прокси или ручной токен)", resp.status()));
+        return Err(anyhow!(
+            "Spotify get_access_token HTTP {} (нужен рабочий прокси или ручной токен)",
+            resp.status().as_u16()
+        ));
     }
     let json: Value = resp.json().await?;
     let tok = json
@@ -58,7 +112,8 @@ pub async fn get_web_access_token(client: &reqwest::Client, sp_dc: &str) -> Resu
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
         .ok_or_else(|| anyhow!("Spotify не вернул accessToken (проверьте прокси или sp_dc)"))?;
-    Ok(tok)
+    let exp = expires_at_of(&tok);
+    Ok((tok, exp))
 }
 
 fn extract_token_from_html(html: &str) -> Option<String> {
@@ -81,7 +136,7 @@ pub async fn get_client_credentials_token(
     client: &reqwest::Client,
     client_id: &str,
     client_secret: &str,
-) -> Result<String> {
+) -> Result<TokenBundle> {
     if client_id.trim().is_empty() || client_secret.trim().is_empty() {
         return Err(anyhow!("Spotify client_id/secret empty"));
     }
@@ -89,18 +144,23 @@ pub async fn get_client_credentials_token(
     let b64 = base64::engine::general_purpose::STANDARD.encode(creds.as_bytes());
     let resp = client
         .post("https://accounts.spotify.com/api/token")
+        .timeout(API_TIMEOUT)
         .header("Authorization", format!("Basic {b64}"))
         .form(&[("grant_type", "client_credentials")])
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(anyhow!("Spotify client_credentials status {}", resp.status()));
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let short: String = body.chars().take(300).collect();
+        return Err(anyhow!(
+            "Spotify client_credentials HTTP {}: {}",
+            status.as_u16(),
+            short.trim()
+        ));
     }
     let json: Value = resp.json().await?;
-    json.get("access_token")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| anyhow!("Missing access_token in client_credentials"))
+    parse_token_bundle(&json)
 }
 
 pub async fn exchange_pkce_code(
@@ -109,9 +169,10 @@ pub async fn exchange_pkce_code(
     code: &str,
     code_verifier: &str,
     redirect_uri: &str,
-) -> Result<(String, Option<String>)> {
+) -> Result<TokenBundle> {
     let resp = client
         .post("https://accounts.spotify.com/api/token")
+        .timeout(API_TIMEOUT)
         .form(&[
             ("client_id", client_id.trim()),
             ("grant_type", "authorization_code"),
@@ -124,28 +185,21 @@ pub async fn exchange_pkce_code(
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
-        return Err(anyhow!("Spotify PKCE exchange status {status}: {body}"));
+        let short: String = body.chars().take(400).collect();
+        return Err(anyhow!("Spotify PKCE exchange HTTP {}: {}", status.as_u16(), short.trim()));
     }
     let json: Value = resp.json().await?;
-    let access = json
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| anyhow!("Missing access_token in PKCE response"))?;
-    let refresh = json
-        .get("refresh_token")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    Ok((access, refresh))
+    parse_token_bundle(&json)
 }
 
 pub async fn refresh_pkce_token(
     client: &reqwest::Client,
     client_id: &str,
     refresh_token: &str,
-) -> Result<String> {
+) -> Result<TokenBundle> {
     let resp = client
         .post("https://accounts.spotify.com/api/token")
+        .timeout(API_TIMEOUT)
         .form(&[
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh_token.trim()),
@@ -154,13 +208,18 @@ pub async fn refresh_pkce_token(
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(anyhow!("Spotify refresh status {}", resp.status()));
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let short: String = body.chars().take(400).collect();
+        return Err(anyhow!("Spotify refresh HTTP {}: {}", status.as_u16(), short.trim()));
     }
     let json: Value = resp.json().await?;
-    json.get("access_token")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| anyhow!("Missing access_token in refresh response"))
+    // Spotify may rotate the refresh token; keep the old one if the response has none.
+    let mut bundle = parse_token_bundle(&json)?;
+    if bundle.refresh_token.is_none() {
+        bundle.refresh_token = Some(refresh_token.trim().to_string());
+    }
+    Ok(bundle)
 }
 
 pub async fn get_track_canvas(
@@ -188,6 +247,7 @@ pub async fn get_track_canvas(
     });
     let resp = client
         .post("https://api-partner.spotify.com/pathfinder/v1/query")
+        .timeout(API_TIMEOUT)
         .bearer_auth(access_token.trim())
         .json(&body)
         .send()
@@ -229,11 +289,12 @@ pub async fn search_tracks_fallback(
 ) -> Result<Vec<Track>> {
     let resp = client
         .get("https://api.deezer.com/search")
+        .timeout(API_TIMEOUT)
         .query(&[("q", query), ("limit", &limit.min(30).to_string())])
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(anyhow!("Fallback search status {}", resp.status()));
+        return Err(anyhow!("Fallback search HTTP {}", resp.status().as_u16()));
     }
     let json: Value = resp.json().await?;
     let mut out = Vec::new();
@@ -298,11 +359,12 @@ pub async fn verify_token(
     }
     let resp = client
         .get(format!("{SP_API}/me"))
+        .timeout(API_TIMEOUT)
         .bearer_auth(access_token.trim())
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(anyhow!("Spotify /me status {}", resp.status()));
+        return Err(api_error("GET /me", resp).await);
     }
     let json: Value = resp.json().await?;
     let id = json
@@ -352,16 +414,18 @@ pub async fn search_tracks(
     }
     let resp = client
         .get(format!("{SP_API}/search"))
+        .timeout(API_TIMEOUT)
         .bearer_auth(access_token.trim())
         .query(&[
             ("q", query),
             ("type", "track"),
-            ("limit", &limit.min(50).to_string()),
+            // Spotify rejects limit > 10 for /search with HTTP 400 "Invalid limit".
+            ("limit", &limit.clamp(1, 10).to_string()),
         ])
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(anyhow!("Spotify search status {}", resp.status()));
+        return Err(api_error("GET /search", resp).await);
     }
     let json: Value = resp.json().await?;
     let mut out = Vec::new();
@@ -386,24 +450,32 @@ pub async fn get_liked_tracks(
     if access_token.trim().is_empty() {
         return Err(anyhow!("Spotify access_token is empty"));
     }
-    let resp = client
-        .get(format!("{SP_API}/me/tracks"))
-        .bearer_auth(access_token.trim())
-        .query(&[("limit", "50")])
-        .send()
-        .await?;
-    if !resp.status().is_success() {
-        return Err(anyhow!("Spotify /me/tracks status {}", resp.status()));
-    }
-    let json: Value = resp.json().await?;
     let mut out = Vec::new();
-    if let Some(items) = json.get("items").and_then(|i| i.as_array()) {
-        for item in items {
-            if let Some(t_val) = item.get("track") {
-                if let Some(t) = parse_sp_track(t_val) {
-                    out.push(t);
+    let mut url = format!("{SP_API}/me/tracks?limit=50&offset=0");
+    // Spotify paginates liked songs: follow `next` for up to 4 pages (200 tracks).
+    for _page in 0..4 {
+        let resp = client
+            .get(&url)
+            .timeout(API_TIMEOUT)
+            .bearer_auth(access_token.trim())
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Err(api_error("GET /me/tracks", resp).await);
+        }
+        let json: Value = resp.json().await?;
+        if let Some(items) = json.get("items").and_then(|i| i.as_array()) {
+            for item in items {
+                if let Some(t_val) = item.get("track").or_else(|| Some(item)) {
+                    if let Some(t) = parse_sp_track(t_val) {
+                        out.push(t);
+                    }
                 }
             }
+        }
+        match json.get("next").and_then(|n| n.as_str()) {
+            Some(next) if !next.is_empty() => url = next.to_string(),
+            _ => break,
         }
     }
     Ok(out)
@@ -415,16 +487,20 @@ pub async fn like_track(
     raw_id: &str,
 ) -> Result<()> {
     if access_token.trim().is_empty() {
-        return Ok(());
+        return Err(anyhow!("Spotify access_token is empty"));
     }
     let clean_id = raw_id.strip_prefix("sp:").unwrap_or(raw_id);
-    let _ = client
+    let resp = client
         .put(format!("{SP_API}/me/tracks"))
+        .timeout(API_TIMEOUT)
         .bearer_auth(access_token.trim())
         .query(&[("ids", clean_id)])
         .header("Content-Length", "0")
         .send()
         .await?;
+    if !resp.status().is_success() {
+        return Err(api_error("PUT /me/tracks", resp).await);
+    }
     Ok(())
 }
 
@@ -434,15 +510,19 @@ pub async fn unlike_track(
     raw_id: &str,
 ) -> Result<()> {
     if access_token.trim().is_empty() {
-        return Ok(());
+        return Err(anyhow!("Spotify access_token is empty"));
     }
     let clean_id = raw_id.strip_prefix("sp:").unwrap_or(raw_id);
-    let _ = client
+    let resp = client
         .delete(format!("{SP_API}/me/tracks"))
+        .timeout(API_TIMEOUT)
         .bearer_auth(access_token.trim())
         .query(&[("ids", clean_id)])
         .send()
         .await?;
+    if !resp.status().is_success() {
+        return Err(api_error("DELETE /me/tracks", resp).await);
+    }
     Ok(())
 }
 
@@ -457,21 +537,28 @@ pub async fn get_artist_detail(
     let clean_id = artist_id.strip_prefix("sp:").unwrap_or(artist_id);
     let art_fut = client
         .get(format!("{SP_API}/artists/{clean_id}"))
+        .timeout(API_TIMEOUT)
         .bearer_auth(access_token.trim())
         .send();
     let top_fut = client
         .get(format!("{SP_API}/artists/{clean_id}/top-tracks"))
+        .timeout(API_TIMEOUT)
         .bearer_auth(access_token.trim())
         .query(&[("market", "US")])
         .send();
     let alb_fut = client
         .get(format!("{SP_API}/artists/{clean_id}/albums"))
+        .timeout(API_TIMEOUT)
         .bearer_auth(access_token.trim())
         .query(&[("include_groups", "album,single"), ("limit", "20")])
         .send();
 
     let (art_r, top_r, alb_r) = tokio::join!(art_fut, top_fut, alb_fut);
-    let art_json: Value = art_r?.json().await?;
+    let art_resp = art_r?;
+    if !art_resp.status().is_success() {
+        return Err(api_error("GET /artists", art_resp).await);
+    }
+    let art_json: Value = art_resp.json().await?;
     let name = art_json
         .get("name")
         .and_then(|v| v.as_str())
@@ -494,11 +581,13 @@ pub async fn get_artist_detail(
 
     let mut top_tracks = Vec::new();
     if let Ok(tr) = top_r {
-        if let Ok(tjson) = tr.json::<Value>().await {
-            if let Some(arr) = tjson.get("tracks").and_then(|t| t.as_array()) {
-                for item in arr {
-                    if let Some(t) = parse_sp_track(item) {
-                        top_tracks.push(t);
+        if tr.status().is_success() {
+            if let Ok(tjson) = tr.json::<Value>().await {
+                if let Some(arr) = tjson.get("tracks").and_then(|t| t.as_array()) {
+                    for item in arr {
+                        if let Some(t) = parse_sp_track(item) {
+                            top_tracks.push(t);
+                        }
                     }
                 }
             }
@@ -507,11 +596,13 @@ pub async fn get_artist_detail(
 
     let mut albums = Vec::new();
     if let Ok(ar) = alb_r {
-        if let Ok(ajson) = ar.json::<Value>().await {
-            if let Some(arr) = ajson.get("items").and_then(|i| i.as_array()) {
-                for item in arr {
-                    if let Some(alb) = parse_sp_album(item) {
-                        albums.push(alb);
+        if ar.status().is_success() {
+            if let Ok(ajson) = ar.json::<Value>().await {
+                if let Some(arr) = ajson.get("items").and_then(|i| i.as_array()) {
+                    for item in arr {
+                        if let Some(alb) = parse_sp_album(item) {
+                            albums.push(alb);
+                        }
                     }
                 }
             }
@@ -631,4 +722,36 @@ pub fn parse_sp_track(v: &Value) -> Option<Track> {
         fckcensor_applied: false,
         slopless: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jwt_expiry_reads_exp_claim() {
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(r#"{"exp":1893456000,"sub":"x"}"#);
+        let tok = format!("eyJhbGciOiJub25lIn0.{payload}.sig");
+        assert_eq!(jwt_expiry(&tok), Some(1893456000));
+        assert_eq!(jwt_expiry("opaque-token"), None);
+    }
+
+    #[test]
+    fn token_bundle_parses_refresh_and_expiry() {
+        let v: Value = serde_json::from_str(
+            r#"{"access_token":"a","refresh_token":"r","expires_in":3600}"#,
+        )
+        .unwrap();
+        let b = parse_token_bundle(&v).unwrap();
+        assert_eq!(b.access_token, "a");
+        assert_eq!(b.refresh_token.as_deref(), Some("r"));
+        assert_eq!(b.expires_in, 3600);
+    }
+
+    #[test]
+    fn token_bundle_requires_access_token() {
+        let v: Value = serde_json::from_str(r#"{"error":"invalid_client"}"#).unwrap();
+        assert!(parse_token_bundle(&v).is_err());
+    }
 }

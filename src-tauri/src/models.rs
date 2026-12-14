@@ -193,6 +193,8 @@ pub struct AppSettings {
     pub spotify_client_id: String,
     pub spotify_client_secret: String,
     pub spotify_proxy: String,
+    /// Unix time (seconds) when spotify_access_token expires; 0 = unknown.
+    pub spotify_token_expires_at: i64,
     // Built-in DPI bypass proxy
     pub dpi_bypass_enabled: bool,
     pub dpi_strategy: String,
@@ -271,6 +273,7 @@ impl Default for AppSettings {
             spotify_client_id: String::new(),
             spotify_client_secret: String::new(),
             spotify_proxy: String::new(),
+            spotify_token_expires_at: 0,
             dpi_bypass_enabled: true,
             dpi_strategy: "tls_rec_sni".to_string(),
             dpi_use_doh: true,
@@ -355,6 +358,9 @@ pub struct SearchResults {
     pub yandex_tracks: Vec<Track>,
     pub soundcloud_tracks: Vec<Track>,
     pub spotify_tracks: Vec<Track>,
+    /// Non-empty when the Spotify part of the search failed (token missing/expired, geo-block, ...).
+    #[serde(default)]
+    pub spotify_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
