@@ -320,6 +320,10 @@ class PlayerStore {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private playSeq = 0;
   private skinBusy = false;
+  sloplessMap = $state<Record<string, SloplessResult>>({});
+  private sloplessPending = new Set<string>();
+  private sloplessQueue: Track[] = [];
+  private sloplessActive = 0;
   likedIds = $state<Set<string>>(new Set());
   skinWipe = $state<{
     active: boolean;
@@ -421,6 +425,14 @@ class PlayerStore {
 
     await listen<Track>('slopless-skipped', (ev) => {
       this.showToast(`Slopless: пропущен ИИ-трек «${ev.payload.title}»`);
+    });
+
+    await listen<{ track_id: string; result: SloplessResult }>('slopless-result', (ev) => {
+      const { track_id, result } = ev.payload;
+      this.sloplessMap = { ...this.sloplessMap, [track_id]: result };
+      if (this.currentTrack?.id === track_id) {
+        this.currentTrack = { ...this.currentTrack, slopless: result };
+      }
     });
 
     await listen<{ token: string; account: YandexAccountInfo }>('yandex-auth-success', (ev) => {
@@ -666,6 +678,39 @@ class PlayerStore {
       this.skinWipe = { ...this.skinWipe, active: false };
       this.skinBusy = false;
     }, 1020);
+  }
+
+  checkTrackSlopless(track: Track) {
+    if (track.source !== 'yandex' || !this.addons.slopless.enabled) return;
+    if (track.slopless || this.sloplessMap[track.id] !== undefined) return;
+    if (this.sloplessPending.has(track.id)) return;
+    this.sloplessPending.add(track.id);
+    this.sloplessQueue.push(track);
+    this.pumpSloplessQueue();
+  }
+
+  private pumpSloplessQueue() {
+    while (this.sloplessActive < 4 && this.sloplessQueue.length > 0) {
+      const t = this.sloplessQueue.shift()!;
+      this.sloplessActive += 1;
+      invoke<SloplessResult | null>('check_slopless_track', {
+        trackId: t.id,
+        artistIds: t.artists.map((a) => a.id),
+      })
+        .then((res) => {
+          const val: SloplessResult = res ?? { is_ai: false, score: 0 };
+          this.sloplessMap = { ...this.sloplessMap, [t.id]: val };
+          if (this.currentTrack?.id === t.id) {
+            this.currentTrack = { ...this.currentTrack, slopless: val };
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.sloplessPending.delete(t.id);
+          this.sloplessActive = Math.max(0, this.sloplessActive - 1);
+          this.pumpSloplessQueue();
+        });
+    }
   }
 
   async loadYmPlaylists() {

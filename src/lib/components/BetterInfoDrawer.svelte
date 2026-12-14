@@ -4,6 +4,7 @@
   import { player, formatTime } from '../stores/player.svelte';
 
   const track = $derived(player.currentTrack);
+  const slopless = $derived(track ? (track.slopless ?? player.sloplessMap[track.id]) : undefined);
 
   let ovTitle = $state('');
   let ovArtist = $state('');
@@ -75,8 +76,8 @@
         <div class="kv">
           <span><Sparkles size={13} /> Slopless</span>
           <b>
-            {#if track.slopless}
-              {track.slopless.is_ai ? `ИИ (${track.slopless.score}%)` : 'Живой артист'}
+            {#if slopless}
+              {slopless.is_ai ? `ИИ (${slopless.score}%)` : 'Живой артист'}
             {:else}
               Не проверено / Чисто
             {/if}

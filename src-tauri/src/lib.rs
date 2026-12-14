@@ -557,6 +557,24 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
         return Err("SLOPLESS_SKIP".into());
     }
 
+    // Non-blocking background Slopless check for badge mode (so playback starts immediately)
+    if settings.slopless_enabled && track.source == TrackSource::Yandex && track.slopless.is_none() {
+        let ym_c = state.ym_client.clone();
+        let db_c = state.db.clone();
+        let tid = track.id.clone();
+        let a_ids: Vec<String> = track.artists.iter().map(|a| a.id.clone()).collect();
+        let thresh = settings.slopless_threshold;
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(res) = slopless::check_track(&ym_c, &db_c, &tid, &a_ids, thresh).await {
+                let _ = app_c.emit(
+                    "slopless-result",
+                    serde_json::json!({ "track_id": tid, "result": res }),
+                );
+            }
+        });
+    }
+
     let cache_key = format!("{:?}:{}:{}", track.source, track.id, settings.audio_quality);
     let cached = {
         let guard = state.audio_cache.lock().unwrap();
@@ -1223,6 +1241,26 @@ async fn delete_fckcensor_override(
 #[tauri::command]
 async fn list_fckcensor_overrides(state: State<'_, AppState>) -> Result<Vec<FckCensorOverride>, String> {
     Ok(state.db.load_fckcensor_overrides())
+}
+
+#[tauri::command]
+async fn check_slopless_track(
+    state: State<'_, AppState>,
+    track_id: String,
+    artist_ids: Vec<String>,
+) -> Result<Option<models::SloplessResult>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    if !settings.slopless_enabled {
+        return Ok(None);
+    }
+    Ok(slopless::check_track(
+        &state.ym_client,
+        &state.db,
+        &track_id,
+        &artist_ids,
+        settings.slopless_threshold,
+    )
+    .await)
 }
 
 #[tauri::command]
@@ -2452,6 +2490,7 @@ pub fn run() {
             save_fckcensor_override,
             delete_fckcensor_override,
             list_fckcensor_overrides,
+            check_slopless_track,
             get_listening_stats,
             discover_sc_client_id,
             open_yandex_auth,

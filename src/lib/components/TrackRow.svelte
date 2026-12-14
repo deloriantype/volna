@@ -8,9 +8,16 @@
   let { track, index, list }: { track: Track; index: number; list: Track[] } = $props();
 
   const isActive = $derived(player.currentTrack?.id === track.id);
+  const slopless = $derived(track.slopless ?? player.sloplessMap[track.id]);
   let plMenuOpen = $state(false);
   let copied = $state(false);
   let dlDrop = $state(false);
+
+  $effect(() => {
+    if (track.source === 'yandex' && player.addons.slopless.enabled && player.addons.slopless.showLabels) {
+      player.checkTrackSlopless(track);
+    }
+  });
 
   async function copyName(e: MouseEvent) {
     e.stopPropagation();
@@ -78,8 +85,8 @@
       <span class="badge-src {track.source === 'yandex' ? 'ym' : track.source === 'spotify' ? 'sp' : 'sc'}">
         {track.source === 'yandex' ? 'YM' : track.source === 'spotify' ? 'SP' : 'SC'}
       </span>
-      {#if track.slopless?.is_ai && player.addons.slopless.enabled && player.addons.slopless.showLabels}
-        <span class="badge-ai">ИИ</span>
+      {#if slopless?.is_ai && player.addons.slopless.enabled && player.addons.slopless.showLabels}
+        <span class="badge-ai" title="ИИ-трек ({slopless.score}%)">ИИ</span>
       {/if}
     </div>
     <div class="artists">

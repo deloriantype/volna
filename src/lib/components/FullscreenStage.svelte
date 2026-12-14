@@ -39,19 +39,8 @@
   let seekDragging = $state(false);
   let seekPreviewRatio = $state<number | null>(null);
   let userScrolling = $state(false);
-  let controlsHidden = $state(false);
-  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let controlsHover = $state(false);
   let scrollRaf = 0;
-
-  function bumpIdle() {
-    controlsHidden = false;
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      if (!menuOpen && !seekDragging) {
-        controlsHidden = true;
-      }
-    }, 2400);
-  }
 
   let spinBtn = $state<'shuffle' | 'repeat' | null>(null);
   let wobbleBtn = $state<'prev' | 'next' | 'queue' | null>(null);
@@ -277,13 +266,12 @@
     class="fs-root bg-{bgMode} fx-{bgStyle} lp-{lyrPulse}"
     class:is-split={isSplit}
     class:is-mirror={isSplit && mirror}
-    class:controls-hidden={controlsHidden && !menuOpen && !seekDragging}
+    class:controls-hidden={!controlsHover && !menuOpen && !seekDragging}
     style="--dw-fp: {bass}; --dw-glowc: {glowColor};"
     role="dialog"
     tabindex="-1"
-    onmousemove={bumpIdle}
-    onclick={() => { menuOpen = false; bumpIdle(); }}
-    onkeydown={(e) => { bumpIdle(); if (e.key === 'Escape') player.fullscreenOpen = false; }}
+    onclick={() => (menuOpen = false)}
+    onkeydown={(e) => { if (e.key === 'Escape') player.fullscreenOpen = false; }}
   >
     {#if bgMode === 'cover' && track.cover_url}
       <canvas
@@ -355,8 +343,18 @@
             ></video>
           {/if}
 
-          <!-- На обложке только кнопка очереди (появляется только при наведении на неё) -->
+          <!-- На обложке только текст и очередь (появляются только при наведении на саму кнопку) -->
           <div class="poster-controls">
+            <div class="pc-tl">
+              <button
+                class="pc-btn"
+                class:active={sidePanel === 'lyrics'}
+                onclick={() => togglePanel('lyrics')}
+                title="Текст песни"
+              >
+                <AlignLeft size={18} />
+              </button>
+            </div>
             <div class="pc-tr">
               <button
                 class="pc-btn"
@@ -412,79 +410,15 @@
         <span class="tc-time tc-end">{formatTime(dur)}</span>
       </div>
 
-      <!-- Чистые контролы Apple Music под прогресс-баром -->
+      <!-- Зона контролов: показывается только при наведении на неё -->
+      <div
+        class="fs-controls-zone"
+        role="presentation"
+        onpointerenter={() => (controlsHover = true)}
+        onpointerleave={() => (controlsHover = false)}
+      >
       <div class="fs-am-controls" role="presentation" onclick={(e) => e.stopPropagation()}>
         <div class="am-side am-left">
-          <button
-            class="am-ctl sm"
-            class:active={sidePanel === 'lyrics'}
-            onclick={() => togglePanel('lyrics')}
-            title="Текст песни"
-          >
-            <AlignLeft size={16} />
-          </button>
-          <button
-            class="am-ctl sm"
-            class:active={player.shuffle}
-            class:anim-spin={spinBtn === 'shuffle'}
-            onclick={() => {
-              player.shuffle = !player.shuffle;
-              spinBtn = 'shuffle';
-              setTimeout(() => (spinBtn = null), 600);
-            }}
-            title="Перемешать"
-          >
-            <Shuffle size={15} />
-          </button>
-          <button
-            class="am-ctl"
-            onclick={() => {
-              wobbleBtn = 'prev';
-              setTimeout(() => (wobbleBtn = null), 500);
-              player.prev();
-            }}
-            title="Предыдущий трек"
-          >
-            <SkipBack size={21} fill="currentColor" />
-          </button>
-        </div>
-        <button
-          class="am-play"
-          onclick={() => {
-            beatPlay = true;
-            setTimeout(() => (beatPlay = false), 500);
-            player.togglePlay();
-          }}
-          title={player.isPlaying ? 'Пауза' : 'Играть'}
-        >
-          {#if player.isPlaying}
-            <Pause size={24} fill="currentColor" />
-          {:else}
-            <Play size={24} fill="currentColor" style="margin-left:2px" />
-          {/if}
-        </button>
-        <div class="am-side am-right">
-          <button
-            class="am-ctl"
-            onclick={() => {
-              wobbleBtn = 'next';
-              setTimeout(() => (wobbleBtn = null), 500);
-              player.next();
-            }}
-            title="Следующий трек"
-          >
-            <SkipForward size={21} fill="currentColor" />
-          </button>
-          <button
-            class="am-ctl sm"
-            class:active={player.repeat !== 'none'}
-            class:anim-spin={spinBtn === 'repeat'}
-            onclick={toggleRepeat}
-            title="Повтор: {player.repeat}"
-          >
-            <Repeat size={15} />
-          </button>
-          <LikeButton {track} size={18} />
           <div class="am-more-wrap">
             <button
               class="am-ctl sm"
@@ -574,6 +508,68 @@
               </div>
             {/if}
           </div>
+          <button
+            class="am-ctl sm"
+            class:active={player.shuffle}
+            class:anim-spin={spinBtn === 'shuffle'}
+            onclick={() => {
+              player.shuffle = !player.shuffle;
+              spinBtn = 'shuffle';
+              setTimeout(() => (spinBtn = null), 600);
+            }}
+            title="Перемешать"
+          >
+            <Shuffle size={15} />
+          </button>
+          <button
+            class="am-ctl"
+            onclick={() => {
+              wobbleBtn = 'prev';
+              setTimeout(() => (wobbleBtn = null), 500);
+              player.prev();
+            }}
+            title="Предыдущий трек"
+          >
+            <SkipBack size={21} fill="currentColor" />
+          </button>
+        </div>
+        <button
+          class="am-play"
+          onclick={() => {
+            beatPlay = true;
+            setTimeout(() => (beatPlay = false), 500);
+            player.togglePlay();
+          }}
+          title={player.isPlaying ? 'Пауза' : 'Играть'}
+        >
+          {#if player.isPlaying}
+            <Pause size={24} fill="currentColor" />
+          {:else}
+            <Play size={24} fill="currentColor" style="margin-left:2px" />
+          {/if}
+        </button>
+        <div class="am-side am-right">
+          <button
+            class="am-ctl"
+            onclick={() => {
+              wobbleBtn = 'next';
+              setTimeout(() => (wobbleBtn = null), 500);
+              player.next();
+            }}
+            title="Следующий трек"
+          >
+            <SkipForward size={21} fill="currentColor" />
+          </button>
+          <button
+            class="am-ctl sm"
+            class:active={player.repeat !== 'none'}
+            class:anim-spin={spinBtn === 'repeat'}
+            onclick={toggleRepeat}
+            title="Повтор: {player.repeat}"
+          >
+            <Repeat size={15} />
+          </button>
+          <LikeButton {track} size={18} />
         </div>
       </div>
 
@@ -588,6 +584,7 @@
           oninput={(e) => player.setVolume(Number((e.target as HTMLInputElement).value))}
           aria-label="Громкость"
         />
+      </div>
       </div>
     </div>
 
@@ -940,20 +937,24 @@
     inset: 0;
     z-index: 4;
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
     align-items: flex-start;
     padding: 16px;
     pointer-events: none;
   }
 
+  .pc-tl,
   .pc-tr {
     pointer-events: auto;
   }
 
+  .pc-tl .pc-btn,
   .pc-tr .pc-btn {
     opacity: 0;
     transition: opacity 0.18s ease, transform 0.16s ease, background-color 0.16s ease, color 0.16s ease;
   }
+  .pc-tl:hover .pc-btn,
+  .pc-tl .pc-btn:focus-visible,
   .pc-tr:hover .pc-btn,
   .pc-tr .pc-btn:focus-visible {
     opacity: 1;
@@ -985,7 +986,8 @@
 
   .pc-menu {
     position: absolute;
-    right: 0;
+    left: 0;
+    right: auto;
     bottom: calc(100% + 10px);
     min-width: 224px;
     padding: 6px;
@@ -1106,6 +1108,16 @@
     height: 100%;
     transform-origin: left center;
     background: #fff;
+  }
+
+  .fs-controls-zone {
+    width: var(--poster-size);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 8px;
+    min-height: 112px;
+    pointer-events: auto;
   }
 
   .fs-am-controls {

@@ -42,6 +42,7 @@
   let showSourceBadge = $state(false);
 
   const track = $derived(player.currentTrack);
+  const slopless = $derived(track ? (track.slopless ?? player.sloplessMap[track.id]) : undefined);
   const qualityBadge = $derived(
     player.settings?.audio_quality === 'lossless'
       ? 'FLAC'
@@ -191,8 +192,8 @@
                 {track.source === 'yandex' ? 'YM' : track.source === 'spotify' ? 'SP' : 'SC'}
               </span>
             {/if}
-            {#if track.slopless?.is_ai && player.addons.slopless.enabled && player.addons.slopless.showLabels}
-              <span class="badge-ai" title="ИИ-трек ({track.slopless.score}%)">ИИ</span>
+            {#if slopless?.is_ai && player.addons.slopless.enabled && player.addons.slopless.showLabels}
+              <span class="badge-ai" title="ИИ-трек ({slopless.score}%)">ИИ</span>
             {/if}
           </div>
           <div class="artist">
