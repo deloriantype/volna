@@ -342,6 +342,19 @@ class PlayerStore {
   private consecutiveErrors = 0;
   private prevVolume = 0.8;
   likedIds = $state<Set<string>>(new Set());
+  likedYm = $state<Track[]>([]);
+  likedSc = $state<Track[]>([]);
+  likedSp = $state<Track[]>([]);
+  likedLoading = $state<{ yandex: boolean; soundcloud: boolean; spotify: boolean }>({
+    yandex: false,
+    soundcloud: false,
+    spotify: false,
+  });
+  likedLoaded = $state<{ yandex: boolean; soundcloud: boolean; spotify: boolean }>({
+    yandex: false,
+    soundcloud: false,
+    spotify: false,
+  });
   skinWipe = $state<{
     active: boolean;
     style: 'apple' | 'persona';
@@ -393,6 +406,7 @@ class PlayerStore {
           this.loadYmPlaylists();
           this.loadPinnedArtists();
           this.loadLikedIds();
+          this.loadLikedTracks('yandex', true);
         })
         .catch(() => {});
     }
@@ -401,6 +415,7 @@ class PlayerStore {
       invoke<SoundCloudAccountInfo>('verify_soundcloud_token')
         .then((acc) => {
           this.scAccount = acc;
+          this.loadLikedTracks('soundcloud', true);
         })
         .catch(() => {});
     }
@@ -409,6 +424,7 @@ class PlayerStore {
       invoke<SpotifyAccountInfo>('verify_spotify_token')
         .then((acc) => {
           this.spAccount = acc;
+          this.loadLikedTracks('spotify', true);
         })
         .catch(() => {});
     }
@@ -1254,6 +1270,43 @@ class PlayerStore {
     } catch {}
   }
 
+  async loadLikedTracks(src: 'yandex' | 'soundcloud' | 'spotify', silent = false) {
+    if (!silent && !this.likedLoaded[src]) {
+      this.likedLoading = { ...this.likedLoading, [src]: true };
+    }
+    try {
+      const cmd =
+        src === 'yandex'
+          ? 'get_liked_tracks'
+          : src === 'spotify'
+            ? 'get_spotify_liked_tracks'
+            : 'get_soundcloud_liked_tracks';
+      const list = await invoke<Track[]>(cmd);
+      if (src === 'yandex') this.likedYm = list;
+      else if (src === 'spotify') this.likedSp = list;
+      else this.likedSc = list;
+      this.likedLoaded = { ...this.likedLoaded, [src]: true };
+
+      const nextIds = new Set(this.likedIds);
+      for (const t of list) nextIds.add(`${t.source}:${t.id}`);
+      this.likedIds = nextIds;
+    } catch (e) {
+      if (!silent) {
+        this.showToast(`Не удалось загрузить Любимые: ${e}`);
+      }
+    } finally {
+      this.likedLoading = { ...this.likedLoading, [src]: false };
+    }
+  }
+
+  private updateLikedListCache(track: Track, liked: boolean) {
+    const apply = (arr: Track[]) =>
+      liked ? [track, ...arr.filter((t) => t.id !== track.id)] : arr.filter((t) => t.id !== track.id);
+    if (track.source === 'yandex') this.likedYm = apply(this.likedYm);
+    else if (track.source === 'spotify') this.likedSp = apply(this.likedSp);
+    else this.likedSc = apply(this.likedSc);
+  }
+
   async toggleLike(track: Track): Promise<boolean> {
     const key = `${track.source}:${track.id}`;
     const was = this.likedIds.has(key);
@@ -1261,6 +1314,7 @@ class PlayerStore {
     if (was) next.delete(key);
     else next.add(key);
     this.likedIds = next;
+    this.updateLikedListCache(track, !was);
     try {
       await invoke('toggle_like_track', { track, liked: !was });
       this.showToast(was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые');
@@ -1269,6 +1323,7 @@ class PlayerStore {
       if (was) rollback.add(key);
       else rollback.delete(key);
       this.likedIds = rollback;
+      this.updateLikedListCache(track, was);
       this.showToast(`Ошибка лайка: ${e}`);
     }
     return !was;

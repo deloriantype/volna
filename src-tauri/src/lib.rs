@@ -1395,8 +1395,8 @@ async fn set_mini_player(
         if win.is_maximized().unwrap_or(false) {
             let _ = win.unmaximize();
         }
-        let _ = win.set_min_size(Some(tauri::LogicalSize::new(340.0, 124.0)));
-        let _ = win.set_size(tauri::LogicalSize::new(388.0, 134.0));
+        let _ = win.set_min_size(Some(tauri::LogicalSize::new(280.0, 110.0)));
+        let _ = win.set_size(tauri::LogicalSize::new(380.0, 136.0));
         let _ = win.set_always_on_top(true);
     } else {
         let _ = win.set_always_on_top(false);

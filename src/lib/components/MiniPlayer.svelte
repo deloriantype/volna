@@ -2,7 +2,6 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { Play, Pause, SkipBack, SkipForward, Maximize2, Sparkles, X } from 'lucide-svelte';
   import { player } from '../stores/player.svelte';
-  import { startWindowDrag } from '../utils/windowDrag';
   import LikeButton from './LikeButton.svelte';
 
   const appWindow = getCurrentWindow();
@@ -25,7 +24,28 @@
   {#if track?.cover_url}
     <div class="mini-bg-art" style="background-image: url('{track.cover_url}');"></div>
   {/if}
-  <div class="mini-cover" style="transform: scale({1 + bass * 0.05});">
+  <div class="mini-glow"></div>
+
+  <div class="mini-win">
+    <button
+      class="btn-ghost mbtn"
+      title="Сцена (Stage)"
+      onclick={async () => {
+        await player.toggleMiniMode(false);
+        if (track) player.stageOpen = true;
+      }}
+    >
+      <Sparkles size={13} />
+    </button>
+    <button class="btn-ghost mbtn" title="Развернуть Volna" onclick={() => player.toggleMiniMode(false)}>
+      <Maximize2 size={13} />
+    </button>
+    <button class="btn-ghost mbtn close" title="Свернуть в трей" onclick={() => appWindow.close()}>
+      <X size={13} />
+    </button>
+  </div>
+
+  <div class="mini-cover" style="transform: scale({1 + bass * 0.05});" data-tauri-drag-region>
     {#if track?.cover_url}
       <img src={track.cover_url} alt={track.title} />
     {:else}
@@ -34,39 +54,24 @@
   </div>
 
   <div class="mini-main" data-tauri-drag-region>
-    <div class="mini-top" data-tauri-drag-region>
-      <div class="mini-meta" data-tauri-drag-region>
-        <div class="mini-title" title={track?.title ?? 'Volna'}>
-          {track?.title ?? 'Нет активного трека'}
-        </div>
-        <div class="mini-art">
-          {track ? track.artists.map((a) => a.name).join(', ') : 'Откройте Volna для выбора'}
-        </div>
+    <div class="mini-meta" data-tauri-drag-region>
+      <div class="mini-title" title={track?.title ?? 'Volna'}>
+        {track?.title ?? 'Нет активного трека'}
       </div>
-      <div class="mini-win">
-        <button
-          class="btn-ghost mbtn"
-          title="Stage"
-          onclick={async () => {
-            await player.toggleMiniMode(false);
-            if (track) player.stageOpen = true;
-          }}
-        >
-          <Sparkles size={13} />
-        </button>
-        <button class="btn-ghost mbtn" title="Развернуть Volna" onclick={() => player.toggleMiniMode(false)}>
-          <Maximize2 size={14} />
-        </button>
-        <button class="btn-ghost mbtn" title="Свернуть в трей" onclick={() => appWindow.close()}>
-          <X size={14} />
-        </button>
+      <div class="mini-art">
+        {track ? track.artists.map((a) => a.name).join(', ') : 'Откройте Volna для выбора'}
       </div>
     </div>
 
     <div class="mini-controls">
-      <button class="btn-ghost mbtn" title="Назад" onclick={() => player.prev()}>
-        <SkipBack size={16} fill="currentColor" />
-      </button>
+      <div class="mc-side mc-left">
+        {#if track}
+          <LikeButton {track} size={15} testId={false} />
+        {/if}
+        <button class="btn-ghost mbtn" title="Назад" onclick={() => player.prev()}>
+          <SkipBack size={16} fill="currentColor" />
+        </button>
+      </div>
       <button class="mplay" title={player.isPlaying ? 'Пауза' : 'Играть'} onclick={() => player.togglePlay()} disabled={!track}>
         {#if player.isPlaying}
           <Pause size={16} fill="currentColor" />
@@ -74,12 +79,21 @@
           <Play size={16} fill="currentColor" style="margin-left:2px" />
         {/if}
       </button>
-      <button class="btn-ghost mbtn" title="Вперёд" onclick={() => player.next()}>
-        <SkipForward size={16} fill="currentColor" />
-      </button>
-      {#if track}
-        <LikeButton {track} size={15} testId={false} />
-      {/if}
+      <div class="mc-side mc-right">
+        <button class="btn-ghost mbtn" title="Вперёд" onclick={() => player.next()}>
+          <SkipForward size={16} fill="currentColor" />
+        </button>
+        <button
+          class="btn-ghost mbtn"
+          title="Открыть сцену"
+          onclick={async () => {
+            await player.toggleMiniMode(false);
+            if (track) player.stageOpen = true;
+          }}
+        >
+          <Sparkles size={14} />
+        </button>
+      </div>
     </div>
   </div>
 
@@ -114,25 +128,51 @@
     position: fixed;
     inset: 0;
     border-radius: 14px;
-    background: rgba(14, 14, 20, 0.9);
-    backdrop-filter: blur(28px) saturate(1.8);
-    padding: 12px 14px 14px;
+    background: rgba(12, 12, 18, 0.92);
+    backdrop-filter: blur(32px) saturate(1.9);
+    padding: clamp(10px, 3vh, 18px) clamp(12px, 3vw, 20px) clamp(12px, 3.5vh, 20px);
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: clamp(10px, 3vw, 18px);
     overflow: hidden;
     z-index: 600;
   }
 
   .mini-bg-art {
     position: absolute;
-    inset: -20%;
+    inset: -24%;
     background-size: cover;
     background-position: center;
-    filter: blur(28px) saturate(1.85) brightness(0.45);
-    opacity: 0.42;
+    filter: blur(34px) saturate(2.05) brightness(0.5);
+    opacity: 0.56;
     pointer-events: none;
     z-index: 0;
+  }
+
+  .mini-glow {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(60% 60% at 15% 20%, rgba(var(--dw-a), 0.28), transparent 65%),
+      radial-gradient(60% 60% at 85% 85%, rgba(var(--dw-b), 0.24), transparent 65%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .mini-win {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0.48;
+    transition: opacity 0.16s ease;
+  }
+
+  .mini-shell:hover .mini-win {
+    opacity: 1;
   }
 
   .mini-cover,
@@ -142,13 +182,13 @@
   }
 
   .mini-cover {
-    width: 78px;
-    height: 78px;
+    width: clamp(64px, calc(100vh - 28px), 124px);
+    height: clamp(64px, calc(100vh - 28px), 124px);
     border-radius: 12px;
     overflow: hidden;
     flex-shrink: 0;
     background: rgba(255, 255, 255, 0.08);
-    box-shadow: 0 10px 24px -8px rgba(var(--dw-a), 0.65);
+    box-shadow: 0 10px 26px -8px rgba(var(--dw-a), 0.72), 0 0 0 1px rgba(255, 255, 255, 0.12);
     transition: transform 0.08s linear;
   }
 
@@ -156,6 +196,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
   }
 
   .no-cov {
@@ -171,28 +212,21 @@
   .mini-main {
     flex: 1;
     min-width: 0;
-    height: 78px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-  }
-
-  .mini-top {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-    min-width: 0;
+    justify-content: center;
+    gap: clamp(6px, 2vh, 12px);
   }
 
   .mini-meta {
     min-width: 0;
-    flex: 1;
+    padding-right: 76px;
   }
 
   .mini-title {
-    font-size: 13.5px;
-    font-weight: 700;
+    font-size: clamp(12.5px, 2.8vw, 16px);
+    font-weight: 800;
+    letter-spacing: -0.015em;
     color: #fff;
     white-space: nowrap;
     overflow: hidden;
@@ -200,19 +234,12 @@
   }
 
   .mini-art {
-    font-size: 11.5px;
-    color: rgba(255, 255, 255, 0.58);
+    font-size: clamp(11px, 2.2vw, 13px);
+    color: rgba(255, 255, 255, 0.62);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     margin-top: 2px;
-  }
-
-  .mini-win {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    flex-shrink: 0;
   }
 
   .mbtn {
@@ -221,15 +248,34 @@
     border-radius: 8px;
   }
 
+  .mbtn.close:hover {
+    background: rgba(239, 68, 68, 0.25);
+    color: #fca5a5;
+  }
+
   .mini-controls {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 8px;
+    width: 100%;
+  }
+
+  .mc-side {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .mc-left {
+    justify-content: flex-end;
+  }
+  .mc-right {
+    justify-content: flex-start;
   }
 
   .mplay {
-    width: 32px;
-    height: 32px;
+    width: clamp(32px, 6.5vh, 42px);
+    height: clamp(32px, 6.5vh, 42px);
     border-radius: 50%;
     border: none;
     background: #fff;
@@ -238,6 +284,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
     transition: transform 0.14s ease;
   }
   .mplay:hover { transform: scale(1.07); }
@@ -245,12 +292,19 @@
 
   .mini-prog-hit {
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 6px;
-    background: rgba(255, 255, 255, 0.1);
+    left: 10px;
+    right: 10px;
+    bottom: 4px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
     cursor: pointer;
+    z-index: 4;
+    transition: height 0.15s ease;
+  }
+  .mini-prog-hit:hover {
+    height: 6px;
   }
 
   .mini-prog-fill {
@@ -258,5 +312,33 @@
     height: 100%;
     transform-origin: left center;
     background: linear-gradient(90deg, rgb(var(--dw-a)), rgb(var(--dw-b)));
+    pointer-events: none;
+  }
+
+  /* Вертикальная карточка при увеличении высоты окна (>= 200px) */
+  @media (min-height: 200px) {
+    .mini-shell {
+      flex-direction: column;
+      justify-content: center;
+      text-align: center;
+      padding: 28px 18px 20px;
+      gap: clamp(10px, 3vh, 16px);
+    }
+
+    .mini-cover {
+      width: clamp(100px, min(50vh, 72vw), 240px);
+      height: clamp(100px, min(50vh, 72vw), 240px);
+      border-radius: 16px;
+    }
+
+    .mini-main {
+      width: 100%;
+      flex: 0 0 auto;
+      gap: 12px;
+    }
+
+    .mini-meta {
+      padding-right: 0;
+    }
   }
 </style>

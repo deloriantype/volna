@@ -195,25 +195,55 @@ pub async fn get_tracks_meta(
     if ids.is_empty() {
         return Ok(vec![]);
     }
-    let mut all = Vec::new();
-    for chunk in ids.chunks(100) {
-        let joined = chunk.join(",");
-        let resp = client
-            .post(format!("{YM_API}/tracks"))
-            .header("Authorization", auth_header(token))
-            .form(&[("track-ids", joined.as_str())])
-            .send()
-            .await?;
-        if resp.status().is_success() {
-            let json: Value = resp.json().await?;
-            if let Some(arr) = json.get("result").and_then(|r| r.as_array()) {
-                for item in arr {
-                    if let Some(t) = parse_ym_track(item) {
-                        all.push(t);
+    let chunks: Vec<(usize, String)> = ids
+        .chunks(250)
+        .enumerate()
+        .map(|(i, c)| (i, c.join(",")))
+        .collect();
+
+    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(6));
+    let mut set = tokio::task::JoinSet::new();
+    for (idx, joined) in chunks {
+        let c = client.clone();
+        let tok = token.to_string();
+        let sem_c = sem.clone();
+        set.spawn(async move {
+            let _permit = sem_c.acquire_owned().await.ok();
+            let mut out = Vec::new();
+            if let Ok(resp) = c
+                .post(format!("{YM_API}/tracks"))
+                .header("Authorization", auth_header(&tok))
+                .form(&[("track-ids", joined.as_str())])
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        if let Some(arr) = json.get("result").and_then(|r| r.as_array()) {
+                            for item in arr {
+                                if let Some(t) = parse_ym_track(item) {
+                                    out.push(t);
+                                }
+                            }
+                        }
                     }
                 }
             }
+            (idx, out)
+        });
+    }
+
+    let mut parts: Vec<(usize, Vec<Track>)> = Vec::new();
+    while let Some(res) = set.join_next().await {
+        if let Ok(pair) = res {
+            parts.push(pair);
         }
+    }
+    parts.sort_by_key(|(idx, _)| *idx);
+    let total_len: usize = parts.iter().map(|(_, v)| v.len()).sum();
+    let mut all = Vec::with_capacity(total_len);
+    for (_, v) in parts {
+        all.extend(v);
     }
     Ok(all)
 }

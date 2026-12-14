@@ -21,22 +21,8 @@
   const selectedPlaylist = $derived(player.selectedPlaylist);
   const bi = $derived(player.addons.betterinfo);
 
-  async function loadLiked(src: 'yandex' | 'soundcloud' | 'spotify') {
-    loading = true;
-    tracks = [];
-    try {
-      if (src === 'yandex') {
-        tracks = await invoke<Track[]>('get_liked_tracks');
-      } else if (src === 'spotify') {
-        tracks = await invoke<Track[]>('get_spotify_liked_tracks');
-      } else {
-        tracks = await invoke<Track[]>('get_soundcloud_liked_tracks');
-      }
-    } catch (e) {
-      player.showToast(`Не удалось загрузить Любимые: ${e}`);
-    } finally {
-      loading = false;
-    }
+  function loadLiked(src: 'yandex' | 'soundcloud' | 'spotify') {
+    player.loadLikedTracks(src, player.likedLoaded[src]);
   }
 
   async function loadPlaylists() {
@@ -115,10 +101,31 @@
     player.playTrack(list[startIdx], list, startIdx);
   }
 
+  const activeTracks = $derived.by(() => {
+    if (!selectedPlaylist && !selectedCustomPl) {
+      if (subTab === 'liked_ym') return player.likedYm;
+      if (subTab === 'liked_sc') return player.likedSc;
+      if (subTab === 'liked_sp') return player.likedSp;
+    }
+    return tracks;
+  });
+
+  const isLoading = $derived(
+    !selectedPlaylist && !selectedCustomPl
+      ? subTab === 'liked_ym'
+        ? player.likedLoading.yandex
+        : subTab === 'liked_sc'
+          ? player.likedLoading.soundcloud
+          : subTab === 'liked_sp'
+            ? player.likedLoading.spotify
+            : loading
+      : loading
+  );
+
   const filteredTracks = $derived.by(() => {
     const q = filterText.trim().toLowerCase();
-    if (!q) return tracks;
-    return tracks.filter(
+    if (!q) return activeTracks;
+    return activeTracks.filter(
       (t) =>
         t.title.toLowerCase().includes(q) ||
         t.artists.some((a) => a.name.toLowerCase().includes(q))
@@ -343,7 +350,7 @@
           <LogIn size={14} /> Войти в SoundCloud
         </button>
       </div>
-    {:else if loading}
+    {:else if isLoading}
       <div class="loading">Загрузка...</div>
     {:else}
       <div class="track-list">
