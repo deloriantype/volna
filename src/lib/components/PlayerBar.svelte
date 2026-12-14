@@ -21,6 +21,7 @@
     ListOrdered,
     AlignLeft,
     PictureInPicture2,
+    MoreHorizontal,
   } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -37,6 +38,7 @@
 
   let titleBox: HTMLDivElement | undefined = $state();
   let titleOverflow = $state(false);
+  let moreOpen = $state(false);
 
   const track = $derived(player.currentTrack);
   const qualityBadge = $derived(
@@ -119,7 +121,9 @@
   class:accent-bd={dw.enabled && dw.bordersPlayer && dw.borders !== 'none'}
 >
   {#if dw.enabled && dw.progressBg}
-    <div class="bg-prog" style="transform: scaleX({progressRatio}); opacity: {(dw.progressOpacity ?? 22) / 100};"></div>
+    <div class="bg-prog-clip">
+      <div class="bg-prog" style="transform: scaleX({progressRatio}); opacity: {(dw.progressOpacity ?? 22) / 100};"></div>
+    </div>
   {/if}
 
   <!-- Полоса прогресса по всей ширине верхнего края плеера (как в десктопной ЯМ) -->
@@ -186,45 +190,6 @@
 
         <div class="quick-actions">
           <LikeButton {track} size={17} />
-          {#if track.source === 'yandex'}
-            <button class="btn-ghost icon-sm" title="Не нравится (пропустить)" onclick={() => player.dislikeCurrentTrack()}>
-              <ThumbsDown size={15} />
-            </button>
-          {/if}
-          {#if player.addons.copy_track_name.enabled}
-            <button
-              class="btn-ghost icon-sm"
-              class:anim-done={copied}
-              title="CopyTrackName (Ctrl+Shift+C)"
-              onclick={onCopyClick}
-            >
-              {#if copied}<Check size={14} />{:else}<Copy size={14} />{/if}
-            </button>
-          {/if}
-          {#if player.addons.cover_downloader.enabled}
-            <button
-              class="btn-ghost icon-sm"
-              class:anim-drop={dlDrop}
-              title="CoverDownloader (скачать обложку)"
-              onclick={onDlClick}
-            >
-              <Download size={14} />
-            </button>
-          {/if}
-          <button
-            class="btn-ghost icon-sm"
-            title="Скачать трек"
-            onclick={() => track && player.downloadTrack(track)}
-          >
-            <ArrowDownToLine size={14} />
-          </button>
-          <button
-            class="btn-ghost icon-sm"
-            title="BetterInfo"
-            onclick={() => (player.betterInfoOpen = !player.betterInfoOpen)}
-          >
-            <Info size={14} />
-          </button>
         </div>
       {:else}
         <div class="empty-track">Выбери трек или включи «Мою волну»</div>
@@ -336,28 +301,11 @@
       </button>
       <button
         class="btn-ghost icon-sm"
-        title="Полноэкранный плеер Apple Music"
-        onclick={() => (player.fullscreenOpen = true)}
-        disabled={!track}
-      >
-        <Maximize2 size={15} />
-      </button>
-      <button
-        class="btn-ghost icon-sm"
         title="Сцена DrainWave (Ctrl+Shift+B)"
         onclick={() => (player.stageOpen = true)}
         disabled={!track}
       >
         <Sparkles size={15} />
-      </button>
-      <button
-        class="btn-ghost icon-sm"
-        class:active-toggle={player.zenMode}
-        title="Zen режим (Ctrl+Shift+Z)"
-        onclick={() => (player.zenMode = !player.zenMode)}
-        disabled={!track}
-      >
-        <Eye size={15} />
       </button>
       <button
         class="btn-ghost icon-sm"
@@ -394,6 +342,49 @@
         class="slider vol-slider"
         aria-label="Громкость"
       />
+      <div class="pb-more-wrap">
+        <button
+          class="btn-ghost icon-sm"
+          class:active-toggle={moreOpen}
+          title="Дополнительно"
+          onclick={() => (moreOpen = !moreOpen)}
+        >
+          <MoreHorizontal size={16} />
+        </button>
+        {#if moreOpen}
+          <div class="pb-more-menu liquid-glass" role="menu" tabindex="-1">
+            {#if track}
+              <button class="pb-mi" onclick={() => { moreOpen = false; player.downloadTrack(track); }}>
+                <ArrowDownToLine size={14} /> Скачать трек
+              </button>
+              {#if player.addons.cover_downloader.enabled && track.cover_url}
+                <button class="pb-mi" onclick={() => { moreOpen = false; onDlClick(); }}>
+                  <Download size={14} /> Скачать обложку
+                </button>
+              {/if}
+              {#if player.addons.copy_track_name.enabled}
+                <button class="pb-mi" onclick={() => { moreOpen = false; onCopyClick(); }}>
+                  <Copy size={14} /> Копировать название
+                </button>
+              {/if}
+              <button class="pb-mi" onclick={() => { moreOpen = false; player.fullscreenOpen = true; }}>
+                <Maximize2 size={14} /> Полноэкранный плеер
+              </button>
+              <button class="pb-mi" onclick={() => { moreOpen = false; player.zenMode = !player.zenMode; }}>
+                <Eye size={14} /> Zen режим
+              </button>
+              <button class="pb-mi" onclick={() => { moreOpen = false; player.betterInfoOpen = !player.betterInfoOpen; }}>
+                <Info size={14} /> BetterInfo
+              </button>
+              {#if track.source === 'yandex'}
+                <button class="pb-mi danger" onclick={() => { moreOpen = false; player.dislikeCurrentTrack(); }}>
+                  <ThumbsDown size={14} /> Не нравится
+                </button>
+              {/if}
+            {/if}
+          </div>
+        {/if}
+      </div>
     </div>
   </div>
 </div>
@@ -401,7 +392,7 @@
 <style>
   .playerbar {
     position: relative;
-    overflow: hidden;
+    overflow: visible;
     width: 100%;
     height: 76px;
     flex-shrink: 0;
@@ -409,6 +400,15 @@
     display: flex;
     flex-direction: column;
     z-index: 20;
+  }
+
+  .bg-prog-clip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 0;
   }
 
   .playerbar.glow {
@@ -486,10 +486,44 @@
     min-height: 0;
     padding: 0 18px;
     display: grid;
-    grid-template-columns: minmax(280px, 1.5fr) auto minmax(220px, 1fr);
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 14px;
   }
+
+  .pb-more-wrap {
+    position: relative;
+  }
+
+  .pb-more-menu {
+    position: absolute;
+    right: 0;
+    bottom: 38px;
+    min-width: 210px;
+    padding: 6px;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 80;
+  }
+
+  .pb-mi {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 12.5px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .pb-mi:hover { background: rgba(255, 255, 255, 0.12); }
+  .pb-mi.danger:hover { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
 
   .left-info,
   .center-controls,

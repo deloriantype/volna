@@ -320,6 +320,11 @@ fn launch_installed(exe_path: String) {
     let _ = Command::new(exe_path).spawn();
 }
 
+#[tauri::command]
+fn close_installer(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -341,7 +346,8 @@ fn main() {
             run_install,
             update_from_github,
             uninstall_app,
-            launch_installed
+            launch_installed,
+            close_installer
         ])
         .run(tauri::generate_context!())
         .expect("error running Volna Setup");

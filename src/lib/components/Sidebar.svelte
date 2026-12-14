@@ -16,7 +16,7 @@
 </script>
 
 <aside class="sidebar NavbarDesktop_root liquid-glass">
-  <div class="brand" data-tauri-drag-region role="presentation" onmousedown={startWindowDrag}>
+  <div class="brand" data-tauri-drag-region role="presentation">
     <div class="logo-box NavbarDesktop_logo__" class:tinted={dw.enabled && dw.logoAccent}>
       <svg class="logo" viewBox="0 0 40 40" aria-label="Volna">
         <defs>

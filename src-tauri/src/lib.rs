@@ -132,26 +132,30 @@ async fn get_wave_tracks(
     if should_mix_sp && !tracks.is_empty() {
         let sp_c = state.sp_client.lock().unwrap().clone();
         let sp_tok = ensure_spotify_token(&state, &sp_c, &settings).await;
-        if !sp_tok.is_empty() {
-            let mut seen_norm: std::collections::HashSet<String> = tracks
-                .iter()
-                .map(|t| format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase()))
-                .collect();
-            for q in &queries {
-                if let Ok(found) = spotify::search_tracks(&sp_c, &sp_tok, q, 6).await {
-                    for t in found {
-                        let k = format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase());
-                        if seen_norm.insert(k) {
-                            sp_pool.push(t);
-                            if sp_pool.len() >= 6 {
-                                break;
-                            }
-                        }
+        let mut seen_norm: std::collections::HashSet<String> = tracks
+            .iter()
+            .map(|t| format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase()))
+            .collect();
+        for q in &queries {
+            let found = if !sp_tok.is_empty() {
+                match spotify::search_tracks(&sp_c, &sp_tok, q, 6).await {
+                    Ok(v) if !v.is_empty() => v,
+                    _ => spotify::search_tracks_fallback(&sp_c, q, 6).await.unwrap_or_default(),
+                }
+            } else {
+                spotify::search_tracks_fallback(&sp_c, q, 6).await.unwrap_or_default()
+            };
+            for t in found {
+                let k = format!("{}|{}", t.artists.first().map(|a| a.name.to_lowercase()).unwrap_or_default(), t.title.to_lowercase());
+                if seen_norm.insert(k) {
+                    sp_pool.push(t);
+                    if sp_pool.len() >= 6 {
+                        break;
                     }
                 }
-                if sp_pool.len() >= 6 {
-                    break;
-                }
+            }
+            if sp_pool.len() >= 6 {
+                break;
             }
         }
     }
@@ -433,11 +437,14 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         &query,
     );
     let sp_fut = async {
-        if sp_tok.is_empty() {
-            Ok(vec![])
-        } else {
-            spotify::search_tracks(&sp_client, &sp_tok, &query, 20).await
+        if !sp_tok.is_empty() {
+            if let Ok(v) = spotify::search_tracks(&sp_client, &sp_tok, &query, 20).await {
+                if !v.is_empty() {
+                    return Ok(v);
+                }
+            }
         }
+        spotify::search_tracks_fallback(&sp_client, &query, 20).await
     };
 
     let (ym_res, sc_res, sp_res) = tokio::join!(ym_fut, sc_fut, sp_fut);
@@ -515,39 +522,69 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
             sc_bytes
         }
         TrackSource::Yandex => {
-            let (stream_url, client_to_use) =
-                if settings.fckcensor_enabled {
-                    if let Some(override_url) = state.fckcensor.get_audio_replacement(&track.id) {
-                        let sc_c = state.sc_client.lock().unwrap().clone();
-                        (override_url, sc_c)
-                    } else {
-                        let (url, bitrate, codec) =
-                            yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &track.id, &settings.audio_quality)
-                                .await
-                                .map_err(|e| e.to_string())?;
-                        track.bitrate = Some(bitrate);
-                        track.codec = Some(codec);
-                        (url, state.ym_client.clone())
-                    }
-                } else {
-                    let (url, bitrate, codec) =
-                        yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &track.id, &settings.audio_quality)
-                            .await
-                            .map_err(|e| e.to_string())?;
+            if settings.fckcensor_enabled {
+                if let Some(override_url) = state.fckcensor.get_audio_replacement(&track.id) {
+                    let sc_c = state.sc_client.lock().unwrap().clone();
+                    sc_c.get(&override_url)
+                        .send()
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .bytes()
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .to_vec()
+                } else if let Ok((url, bitrate, codec)) = yandex::get_stream_url(
+                    &state.ym_client,
+                    &settings.yandex_token,
+                    &track.id,
+                    &settings.audio_quality,
+                )
+                .await
+                {
                     track.bitrate = Some(bitrate);
                     track.codec = Some(codec);
-                    (url, state.ym_client.clone())
-                };
-
-            client_to_use
-                .get(&stream_url)
-                .send()
-                .await
-                .map_err(|e| e.to_string())?
-                .bytes()
-                .await
-                .map_err(|e| e.to_string())?
-                .to_vec()
+                    state
+                        .ym_client
+                        .get(&url)
+                        .send()
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .bytes()
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .to_vec()
+                } else {
+                    let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
+                    track.bitrate = Some(128);
+                    track.codec = Some(sc_codec);
+                    sc_b
+                }
+            } else if let Ok((url, bitrate, codec)) = yandex::get_stream_url(
+                &state.ym_client,
+                &settings.yandex_token,
+                &track.id,
+                &settings.audio_quality,
+            )
+            .await
+            {
+                track.bitrate = Some(bitrate);
+                track.codec = Some(codec);
+                state
+                    .ym_client
+                    .get(&url)
+                    .send()
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .bytes()
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .to_vec()
+            } else {
+                let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
+                track.bitrate = Some(128);
+                track.codec = Some(sc_codec);
+                sc_b
+            }
         }
         TrackSource::Spotify => {
             let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
@@ -697,33 +734,63 @@ async fn download_track(
             .map_err(|e| e.to_string())?
         }
         TrackSource::Yandex => {
-            let (stream_url, client_to_use, codec) = if settings.fckcensor_enabled {
+            if settings.fckcensor_enabled {
                 if let Some(override_url) = state.fckcensor.get_audio_replacement(&track.id) {
-                    (override_url, state.sc_client.lock().unwrap().clone(), "mp3".to_string())
-                } else {
-                    let (url, _, codec) =
-                        yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &track.id, &settings.audio_quality)
-                            .await
-                            .map_err(|e| e.to_string())?;
-                    (url, state.ym_client.clone(), codec)
-                }
-            } else {
-                let (url, _, codec) =
-                    yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &track.id, &settings.audio_quality)
+                    let sc_c = state.sc_client.lock().unwrap().clone();
+                    let b = sc_c
+                        .get(&override_url)
+                        .send()
                         .await
-                        .map_err(|e| e.to_string())?;
-                (url, state.ym_client.clone(), codec)
-            };
-            let b = client_to_use
-                .get(&stream_url)
-                .send()
+                        .map_err(|e| e.to_string())?
+                        .bytes()
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .to_vec();
+                    (b, "mp3".to_string())
+                } else if let Ok((url, _, codec)) = yandex::get_stream_url(
+                    &state.ym_client,
+                    &settings.yandex_token,
+                    &track.id,
+                    &settings.audio_quality,
+                )
                 .await
-                .map_err(|e| e.to_string())?
-                .bytes()
-                .await
-                .map_err(|e| e.to_string())?
-                .to_vec();
-            (b, codec)
+                {
+                    let b = state
+                        .ym_client
+                        .get(&url)
+                        .send()
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .bytes()
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .to_vec();
+                    (b, codec)
+                } else {
+                    resolve_via_soundcloud_fallback(&state, &settings, &track).await?
+                }
+            } else if let Ok((url, _, codec)) = yandex::get_stream_url(
+                &state.ym_client,
+                &settings.yandex_token,
+                &track.id,
+                &settings.audio_quality,
+            )
+            .await
+            {
+                let b = state
+                    .ym_client
+                    .get(&url)
+                    .send()
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .bytes()
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .to_vec();
+                (b, codec)
+            } else {
+                resolve_via_soundcloud_fallback(&state, &settings, &track).await?
+            }
         }
         TrackSource::Spotify => {
             let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
@@ -1539,6 +1606,41 @@ async fn get_spotify_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Trac
     Ok(merged)
 }
 
+async fn resolve_via_soundcloud_fallback(
+    state: &State<'_, AppState>,
+    settings: &AppSettings,
+    track: &Track,
+) -> Result<(Vec<u8>, String), String> {
+    let sc_c = state.sc_client.lock().unwrap().clone();
+    let mut cid = settings.soundcloud_client_id.clone();
+    if cid.is_empty() {
+        if let Ok(discovered) = soundcloud::discover_client_id(&sc_c).await {
+            cid = discovered;
+        }
+    }
+    if cid.is_empty() {
+        return Err("Нет доступа к потоку (нужен SoundCloud client_id или подписка)".into());
+    }
+    let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+    let q = format!("{artist_q} {}", track.title).trim().to_string();
+    let found = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q)
+        .await
+        .map_err(|e| e.to_string())?;
+    let best = found
+        .into_iter()
+        .find(|t| t.available)
+        .ok_or_else(|| "Трек не найден в бесплатных источниках".to_string())?;
+    soundcloud::fetch_track_audio_bytes(
+        &sc_c,
+        &cid,
+        &settings.soundcloud_oauth_token,
+        &best.id,
+        best.stream_url.as_deref(),
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
 async fn ensure_spotify_token(
     state: &State<'_, AppState>,
     sp_client: &reqwest::Client,
@@ -1546,6 +1648,17 @@ async fn ensure_spotify_token(
 ) -> String {
     if !settings.spotify_access_token.trim().is_empty() {
         return settings.spotify_access_token.clone();
+    }
+    if !settings.spotify_client_id.trim().is_empty() && !settings.spotify_client_secret.trim().is_empty() {
+        if let Ok(tok) = spotify::get_client_credentials_token(
+            sp_client,
+            &settings.spotify_client_id,
+            &settings.spotify_client_secret,
+        )
+        .await
+        {
+            return tok;
+        }
     }
     if let Ok(tok) = spotify::get_web_access_token(sp_client, &settings.spotify_sp_dc).await {
         let mut s = state.settings.lock().unwrap();

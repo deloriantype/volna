@@ -128,7 +128,7 @@
         <main
           class="content Content_main__ liquid-glass border-{borderMode}"
         >
-          <div class="content-topbar" data-tauri-drag-region role="presentation" onmousedown={startWindowDrag}>
+          <div class="content-topbar" data-tauri-drag-region role="presentation">
             <div class="nav-arrows">
               <button
                 class="btn-ghost nav-arr"

@@ -16,7 +16,7 @@
   onmouseenter={() => (hovered = true)}
   onmouseleave={() => (hovered = false)}
 >
-  <div class="drag-area" data-tauri-drag-region role="presentation" onmousedown={startWindowDrag}></div>
+  <div class="drag-area" data-tauri-drag-region role="presentation"></div>
   <div class="win-controls" class:auto-hide={hideButtons && !hovered}>
     <button class="win-btn" title="Свернуть" onclick={() => appWindow.minimize()}>
       <Minus size={14} />

@@ -189,6 +189,8 @@ pub struct AppSettings {
     pub soundcloud_proxy: String,
     pub spotify_access_token: String,
     pub spotify_sp_dc: String,
+    pub spotify_client_id: String,
+    pub spotify_client_secret: String,
     pub spotify_proxy: String,
     // DrainWave Visuals
     pub shader_bg: bool,
@@ -259,6 +261,8 @@ impl Default for AppSettings {
             soundcloud_proxy: String::new(),
             spotify_access_token: String::new(),
             spotify_sp_dc: String::new(),
+            spotify_client_id: String::new(),
+            spotify_client_secret: String::new(),
             spotify_proxy: String::new(),
             shader_bg: true,
             bass_quake: true,

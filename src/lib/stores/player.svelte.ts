@@ -144,6 +144,8 @@ export interface AppSettings {
   soundcloud_proxy: string;
   spotify_access_token: string;
   spotify_sp_dc: string;
+  spotify_client_id: string;
+  spotify_client_secret: string;
   spotify_proxy: string;
   shader_bg: boolean;
   bass_quake: boolean;

@@ -1132,7 +1132,7 @@
     tabindex="-1"
     ondblclick={() => (player.stageOpen = false)}
   >
-    <div class="dws-top-drag" data-tauri-drag-region role="presentation" onmousedown={startWindowDrag}></div>
+    <div class="dws-top-drag" data-tauri-drag-region role="presentation"></div>
 
     <!-- Фон: видео трека или предзапечённая размытая обложка -->
     {#if stageBgSource === 'video' && track.background_video_url}

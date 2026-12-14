@@ -223,8 +223,12 @@
     let mode = 'install'; // 'install' | 'manage' | 'done'
     let installDir = '';
 
-    document.getElementById('minBtn').onclick = () => win.minimize();
-    document.getElementById('closeBtn').onclick = () => win.close();
+    const safeClose = () => {
+      win.close().catch(() => invoke('close_installer'));
+    };
+
+    document.getElementById('minBtn').onclick = () => win.minimize().catch(() => {});
+    document.getElementById('closeBtn').onclick = safeClose;
 
     invoke('get_install_status').then((st) => {
       installDir = st.install_dir;
@@ -272,7 +276,7 @@
         mode = 'done';
         primaryBtn.disabled = false;
         primaryBtn.textContent = 'Готово';
-        if (launch) setTimeout(() => win.close(), 900);
+        if (launch) setTimeout(safeClose, 900);
       } catch (e) {
         progFill.style.width = '100%';
         progTitle.textContent = 'Ошибка установки';
@@ -301,7 +305,7 @@
         mode = 'done';
         primaryBtn.disabled = false;
         primaryBtn.textContent = 'Готово';
-        if (launch) setTimeout(() => win.close(), 1000);
+        if (launch) setTimeout(safeClose, 1000);
       } catch (e) {
         progFill.style.width = '100%';
         progTitle.textContent = 'Ошибка обновления';
@@ -347,7 +351,7 @@
 
     primaryBtn.onclick = () => {
       if (mode === 'done') {
-        win.close();
+        safeClose();
       } else if (mode === 'manage') {
         doUpdate();
       } else {

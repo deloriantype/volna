@@ -21,7 +21,7 @@
   }
 </script>
 
-<div class="mini-shell liquid-glass" data-tauri-drag-region role="presentation" onmousedown={startWindowDrag}>
+<div class="mini-shell liquid-glass" data-tauri-drag-region role="presentation">
   <div class="mini-cover" style="transform: scale({1 + bass * 0.05});">
     {#if track?.cover_url}
       <img src={track.cover_url} alt={track.title} />

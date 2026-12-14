@@ -1,5 +1,6 @@
 use crate::models::{Album, Artist, ArtistDetail, SpotifyAccountInfo, Track, TrackSource};
 use anyhow::{anyhow, Result};
+use base64::Engine;
 use serde_json::Value;
 
 const SP_API: &str = "https://api.spotify.com/v1";
@@ -74,6 +75,99 @@ fn extract_token_from_html(html: &str) -> Option<String> {
     } else {
         Some(tok)
     }
+}
+
+pub async fn get_client_credentials_token(
+    client: &reqwest::Client,
+    client_id: &str,
+    client_secret: &str,
+) -> Result<String> {
+    if client_id.trim().is_empty() || client_secret.trim().is_empty() {
+        return Err(anyhow!("Spotify client_id/secret empty"));
+    }
+    let creds = format!("{}:{}", client_id.trim(), client_secret.trim());
+    let b64 = base64::engine::general_purpose::STANDARD.encode(creds.as_bytes());
+    let resp = client
+        .post("https://accounts.spotify.com/api/token")
+        .header("Authorization", format!("Basic {b64}"))
+        .form(&[("grant_type", "client_credentials")])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Spotify client_credentials status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    json.get("access_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| anyhow!("Missing access_token in client_credentials"))
+}
+
+pub async fn search_tracks_fallback(
+    client: &reqwest::Client,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Track>> {
+    let resp = client
+        .get("https://api.deezer.com/search")
+        .query(&[("q", query), ("limit", &limit.min(30).to_string())])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Fallback search status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    let mut out = Vec::new();
+    if let Some(arr) = json.get("data").and_then(|d| d.as_array()) {
+        for item in arr {
+            let Some(id) = item.get("id").and_then(|i| i.as_u64()) else { continue };
+            let title = item.get("title").and_then(|t| t.as_str()).unwrap_or("Untitled").to_string();
+            let art_id = item.get("artist").and_then(|a| a.get("id")).and_then(|i| i.as_u64()).map(|n| n.to_string()).unwrap_or_default();
+            let art_name = item.get("artist").and_then(|a| a.get("name")).and_then(|n| n.as_str()).unwrap_or("Artist").to_string();
+            let alb_id = item.get("album").and_then(|a| a.get("id")).and_then(|i| i.as_u64()).map(|n| format!("sp:{n}")).unwrap_or_default();
+            let alb_title = item.get("album").and_then(|a| a.get("title")).and_then(|t| t.as_str()).unwrap_or("").to_string();
+            let cover_url = item
+                .get("album")
+                .and_then(|a| a.get("cover_xl").or_else(|| a.get("cover_big")).or_else(|| a.get("cover_medium")))
+                .and_then(|u| u.as_str())
+                .map(|s| s.to_string());
+            let duration_ms = item.get("duration").and_then(|d| d.as_u64()).unwrap_or(0) * 1000;
+            let explicit = item.get("explicit_lyrics").and_then(|e| e.as_bool()).unwrap_or(false);
+            let preview = item.get("preview").and_then(|u| u.as_str()).map(|s| s.to_string());
+            out.push(Track {
+                id: format!("sp:{id}"),
+                source: TrackSource::Spotify,
+                title,
+                version: None,
+                artists: vec![Artist { id: art_id, name: art_name, cover_url: None }],
+                album: if alb_title.is_empty() {
+                    None
+                } else {
+                    Some(Album {
+                        id: alb_id,
+                        title: alb_title,
+                        artist_name: None,
+                        year: None,
+                        release_date: None,
+                        genre: None,
+                        cover_url: cover_url.clone(),
+                        label: None,
+                    })
+                },
+                cover_url,
+                duration_ms,
+                explicit,
+                available: true,
+                bitrate: Some(320),
+                codec: Some("mp3".to_string()),
+                stream_url: preview,
+                background_video_url: None,
+                fckcensor_applied: false,
+                slopless: None,
+            });
+        }
+    }
+    Ok(out)
 }
 
 pub async fn verify_token(

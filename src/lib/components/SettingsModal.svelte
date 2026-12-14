@@ -254,9 +254,17 @@
             {/if}
 
             <details class="manual-token">
-              <summary>Ручной access_token / sp_dc и прокси Spotify</summary>
+              <summary>Ручной Client ID / access_token / sp_dc и прокси Spotify</summary>
               <label style="margin-top:8px">
-                Spotify access_token (Bearer, если автологин не сработал)
+                Spotify Client ID (бесплатный, с developer.spotify.com)
+                <input bind:value={draft.spotify_client_id} placeholder="32-символьный Client ID" />
+              </label>
+              <label style="margin-top:8px">
+                Spotify Client Secret
+                <input type="password" bind:value={draft.spotify_client_secret} placeholder="Client Secret" />
+              </label>
+              <label style="margin-top:8px">
+                Spotify access_token (Bearer, опционально)
                 <input type="password" bind:value={draft.spotify_access_token} placeholder="BQ..." />
               </label>
               <label style="margin-top:8px">

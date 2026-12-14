@@ -269,7 +269,7 @@
     {/if}
 
     <!-- Верхняя полоса перетаскивания окна + единственная кнопка закрытия справа (1-в-1 ЯМ) -->
-    <div class="fs-top-drag" data-tauri-drag-region role="presentation" onmousedown={startWindowDrag}>
+    <div class="fs-top-drag" data-tauri-drag-region role="presentation">
       <button
         class="fs-close-btn"
         onclick={() => (player.fullscreenOpen = false)}
