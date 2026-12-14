@@ -36,22 +36,12 @@
   let dpiTesting = $state(false);
   let dpiAutoSelecting = $state(false);
 
-  // SoundCloud proxy hint popover (slides out under the title on click)
-  let scHintOpen = $state(false);
-  let scTitleBtn = $state<HTMLButtonElement | undefined>();
-  let scHintPos = $state({ left: 0, top: 0 });
+  // SoundCloud proxy field: collapsed by default, the input row slides out
+  // when its title is clicked.
+  let scProxyOpen = $state(false);
 
-  function toggleScHint() {
-    if (!scHintOpen && scTitleBtn) {
-      const r = scTitleBtn.getBoundingClientRect();
-      const w = 340;
-      scHintPos = {
-        left: Math.max(8, Math.min(r.left, window.innerWidth - w - 8)),
-        top: Math.round(r.bottom + 6),
-      };
-    }
-    scHintOpen = !scHintOpen;
-    if (scHintOpen) prioOpen = false;
+  function toggleScProxy() {
+    scProxyOpen = !scProxyOpen;
   }
 
   // Priority like account dropdown (custom styled popover instead of a native select)
@@ -82,7 +72,6 @@
       };
     }
     prioOpen = !prioOpen;
-    if (prioOpen) scHintOpen = false;
   }
 
   function choosePrio(id: string) {
@@ -106,31 +95,8 @@
   $effect(() => {
     if (!draft) {
       prioOpen = false;
-      scHintOpen = false;
+      scProxyOpen = false;
     }
-  });
-
-  $effect(() => {
-    if (!scHintOpen) return;
-    const close = (e: PointerEvent) => {
-      const t = e.target as Element | null;
-      if (t && t.closest && (t.closest('[data-sc-pop]') || t.closest('[data-sc-title]'))) return;
-      scHintOpen = false;
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') scHintOpen = false;
-    };
-    const onResize = () => {
-      scHintOpen = false;
-    };
-    window.addEventListener('pointerdown', close, true);
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('resize', onResize);
-    return () => {
-      window.removeEventListener('pointerdown', close, true);
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('resize', onResize);
-    };
   });
 
   $effect(() => {
@@ -228,6 +194,8 @@
         },
       };
       recordingKey = null;
+      // show the SoundCloud proxy field right away if a proxy is already configured
+      scProxyOpen = !!player.settings.soundcloud_proxy.trim();
       refreshDpiStatus();
     }
   });
@@ -666,31 +634,22 @@
             <button
               type="button"
               class="sc-proxy-title"
-              class:open={scHintOpen}
-              data-sc-title
-              bind:this={scTitleBtn}
-              onclick={toggleScHint}
-              aria-expanded={scHintOpen}
+              class:open={scProxyOpen}
+              onclick={toggleScProxy}
+              aria-expanded={scProxyOpen}
             >
               <span>Прокси только для SoundCloud (SOCKS5 / HTTP, опционально)</span>
               <span class="sc-proxy-chev"><ChevronDown size={13} /></span>
             </button>
-            <input bind:value={draft.soundcloud_proxy} placeholder="socks5://127.0.0.1:10808 или http://127.0.0.1:8080" />
-          </div>
-
-          {#if scHintOpen}
-            <div
-              use:portal
-              class="sc-proxy-pop"
-              data-sc-pop
-              style={`left:${scHintPos.left}px; top:${scHintPos.top}px`}
-            >
-              <b>Прокси только для SoundCloud</b>
-              Через него идут стриминг, поиск и лайки SoundCloud. Яндекс Музыка и Spotify его не используют.
-              Формат: <code>socks5://host:port</code> или <code>http://host:port</code>. Если поле пустое —
-              используется встроенный обход DPI Volna Proxy.
+            <div class="sc-proxy-slide" class:open={scProxyOpen}>
+              <div class="sc-proxy-slide-inner">
+                <input
+                  bind:value={draft.soundcloud_proxy}
+                  placeholder="socks5://127.0.0.1:10808 или http://127.0.0.1:8080"
+                />
+              </div>
             </div>
-          {/if}
+          </div>
 
           <label class="chk" style="margin-top:6px">
             <input type="checkbox" bind:checked={draft.minimize_to_tray} />
@@ -943,7 +902,6 @@
   .sc-proxy {
     display: flex;
     flex-direction: column;
-    gap: 6px;
   }
   .sc-proxy-title {
     display: flex;
@@ -969,49 +927,35 @@
   .sc-proxy-chev {
     display: inline-flex;
     opacity: 0.6;
-    transition: transform 0.18s ease;
+    transition: transform 0.2s ease;
   }
   .sc-proxy-title.open .sc-proxy-chev {
     transform: rotate(180deg);
   }
-  .sc-proxy-pop {
-    position: fixed;
-    z-index: 10000;
-    width: 340px;
-    padding: 12px 13px;
-    border-radius: 12px;
-    background: rgba(20, 20, 28, 0.97);
-    backdrop-filter: blur(18px);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow:
-      0 18px 42px -12px rgba(0, 0, 0, 0.75),
-      inset 0 1px 0 rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.82);
-    font-size: 12px;
-    line-height: 1.5;
-    animation: scPopIn 0.18s ease-out;
+  .sc-proxy-slide {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
+    transition:
+      grid-template-rows 0.24s ease,
+      margin-top 0.24s ease,
+      opacity 0.2s ease;
   }
-  @keyframes scPopIn {
-    from {
-      opacity: 0;
-      transform: translateY(-6px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+  .sc-proxy-slide.open {
+    grid-template-rows: 1fr;
+    margin-top: 6px;
+    opacity: 1;
   }
-  .sc-proxy-pop b {
-    display: block;
-    color: #fff;
-    font-size: 12.5px;
-    margin-bottom: 4px;
+  .sc-proxy-slide-inner {
+    overflow: hidden;
+    min-height: 0;
+    padding: 1px;
+    margin: -1px;
   }
-  .sc-proxy-pop code {
-    background: rgba(255, 255, 255, 0.1);
-    padding: 1px 5px;
-    border-radius: 5px;
-    font-size: 11px;
+  .sc-proxy-slide input {
+    width: 100%;
+    box-sizing: border-box;
   }
 
   .prio-select {
