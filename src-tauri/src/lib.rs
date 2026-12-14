@@ -1431,6 +1431,191 @@ async fn audio_volume(state: State<'_, AppState>, volume: f32) -> Result<(), Str
     Ok(())
 }
 
+fn clean_genius_query(title: &str) -> String {
+    let mut s = title.to_string();
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        while let Some(st) = s.find(open) {
+            if let Some(rel_end) = s[st..].find(close) {
+                let inner = s[st + 1..st + rel_end].to_lowercase();
+                if inner.contains("feat")
+                    || inner.contains("ft.")
+                    || inner.contains("prod")
+                    || inner.contains("official")
+                    || inner.contains("video")
+                    || inner.contains("audio")
+                    || inner.contains("slowed")
+                    || inner.contains("reverb")
+                {
+                    s.replace_range(st..=st + rel_end, " ");
+                    continue;
+                }
+            }
+            break;
+        }
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn decode_html_entities(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+}
+
+fn extract_genius_lyrics_from_html(html: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = html;
+    let marker = r#"data-lyrics-container="true""#;
+    while let Some(pos) = rest.find(marker) {
+        let after = &rest[pos + marker.len()..];
+        let Some(gt) = after.find('>') else { break };
+        let inner_start = &after[gt + 1..];
+        let mut depth: i32 = 1;
+        let mut i = 0;
+        let bytes = inner_start.as_bytes();
+        let mut end_idx = None;
+        while i < bytes.len() {
+            if bytes[i] == b'<' {
+                if inner_start[i..].starts_with("<div") {
+                    depth += 1;
+                } else if inner_start[i..].starts_with("</div") {
+                    depth -= 1;
+                    if depth == 0 {
+                        end_idx = Some(i);
+                        break;
+                    }
+                }
+            }
+            i += 1;
+        }
+        let Some(end) = end_idx else { break };
+        let block = &inner_start[..end];
+        let with_nl = block
+            .replace("<br/>", "\n")
+            .replace("<br />", "\n")
+            .replace("<br>", "\n");
+        let mut plain = String::with_capacity(with_nl.len());
+        let mut in_tag = false;
+        for ch in with_nl.chars() {
+            match ch {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                _ if !in_tag => plain.push(ch),
+                _ => {}
+            }
+        }
+        let decoded = decode_html_entities(&plain);
+        if !decoded.trim().is_empty() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(decoded.trim());
+        }
+        rest = &inner_start[end + 6..];
+    }
+
+    let cleaned: Vec<&str> = out
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if cleaned.len() < 3 {
+        None
+    } else {
+        Some(cleaned.join("\n"))
+    }
+}
+
+async fn fetch_genius_lyrics(
+    client: &reqwest::Client,
+    title: &str,
+    artist: &str,
+) -> Option<String> {
+    let q_title = clean_genius_query(title);
+    let q = format!("{} {}", artist.trim(), q_title).trim().to_string();
+    if q.is_empty() {
+        return None;
+    }
+    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let search_url = format!("https://genius.com/api/search/multi?q={}", url_encode(&q));
+    let resp = client
+        .get(&search_url)
+        .header("User-Agent", ua)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let json: serde_json::Value = resp.json().await.ok()?;
+    let sections = json
+        .get("response")?
+        .get("sections")?
+        .as_array()?;
+
+    let mut song_url: Option<String> = None;
+    for sec in sections {
+        let sec_type = sec.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        if sec_type != "song" && sec_type != "top_hit" {
+            continue;
+        }
+        if let Some(hits) = sec.get("hits").and_then(|h| h.as_array()) {
+            for hit in hits {
+                let hit_type = hit.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                if hit_type == "song" {
+                    if let Some(u) = hit
+                        .get("result")
+                        .and_then(|r| r.get("url"))
+                        .and_then(|u| u.as_str())
+                    {
+                        song_url = Some(u.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        if song_url.is_some() {
+            break;
+        }
+    }
+
+    let page_url = song_url?;
+    let page_resp = client
+        .get(&page_url)
+        .header("User-Agent", ua)
+        .send()
+        .await
+        .ok()?;
+    if !page_resp.status().is_success() {
+        return None;
+    }
+    let html = page_resp.text().await.ok()?;
+    extract_genius_lyrics_from_html(&html)
+}
+
+fn text_overlap_ratio(a: &str, b: &str) -> f64 {
+    use std::collections::HashSet;
+    let tokenize = |s: &str| -> HashSet<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 2)
+            .map(|w| w.to_string())
+            .collect()
+    };
+    let a_words = tokenize(a);
+    let b_words = tokenize(b);
+    let denom = a_words.len().min(b_words.len());
+    if denom < 10 {
+        return 0.0;
+    }
+    let common = a_words.intersection(&b_words).count();
+    common as f64 / denom as f64
+}
+
 #[tauri::command]
 async fn get_lyrics(
     state: State<'_, AppState>,
@@ -1451,25 +1636,76 @@ async fn get_lyrics(
     )
     .await
     {
-        return Ok(Some(found));
+        if found.synced && !found.lines.is_empty() {
+            return Ok(Some(found));
+        }
+        if !track_id.starts_with("sc:") {
+            return Ok(Some(found));
+        }
     }
 
-    if track_id.starts_with("sc:") && !settings.soundcloud_client_id.is_empty() {
-        if let Some(desc) = soundcloud::get_track_description(
-            &sc_c,
-            &settings.soundcloud_client_id,
-            &settings.soundcloud_oauth_token,
-            &track_id,
-        )
-        .await
-        {
-            return Ok(Some(LyricsData {
-                synced: false,
-                lines: vec![],
-                plain: Some(desc),
-                source: "soundcloud-description".to_string(),
-            }));
+    if track_id.starts_with("sc:") {
+        let desc_fut = async {
+            if settings.soundcloud_client_id.is_empty() {
+                None
+            } else {
+                soundcloud::get_track_description(
+                    &sc_c,
+                    &settings.soundcloud_client_id,
+                    &settings.soundcloud_oauth_token,
+                    &track_id,
+                )
+                .await
+            }
+        };
+        let genius_fut = fetch_genius_lyrics(&sc_c, &title, &artist);
+        let (desc_opt, genius_opt) = tokio::join!(desc_fut, genius_fut);
+
+        match (desc_opt, genius_opt) {
+            (Some(desc), Some(genius)) => {
+                if text_overlap_ratio(&desc, &genius) >= 0.30 {
+                    return Ok(Some(LyricsData {
+                        synced: false,
+                        lines: vec![],
+                        plain: Some(desc),
+                        source: "soundcloud-description".to_string(),
+                    }));
+                } else {
+                    return Ok(Some(LyricsData {
+                        synced: false,
+                        lines: vec![],
+                        plain: Some(genius),
+                        source: "genius".to_string(),
+                    }));
+                }
+            }
+            (None, Some(genius)) => {
+                return Ok(Some(LyricsData {
+                    synced: false,
+                    lines: vec![],
+                    plain: Some(genius),
+                    source: "genius".to_string(),
+                }));
+            }
+            (Some(desc), None) => {
+                if desc.lines().filter(|l| !l.trim().is_empty()).count() >= 4 {
+                    return Ok(Some(LyricsData {
+                        synced: false,
+                        lines: vec![],
+                        plain: Some(desc),
+                        source: "soundcloud-description".to_string(),
+                    }));
+                }
+            }
+            (None, None) => {}
         }
+    } else if let Some(genius) = fetch_genius_lyrics(&sc_c, &title, &artist).await {
+        return Ok(Some(LyricsData {
+            synced: false,
+            lines: vec![],
+            plain: Some(genius),
+            source: "genius".to_string(),
+        }));
     }
 
     Ok(None)

@@ -19,18 +19,24 @@
 
   const dw = $derived(player.addons.drainwave);
   const track = $derived(player.currentTrack);
-  const layout = $derived(dw.stageLayout ?? 'crt');
+  const rawLayout = $derived(dw.stageLayout ?? 'crt');
+  const layout = $derived<'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
+    rawLayout === 'minimal' || rawLayout === 'vinyl' || rawLayout === 'visualizer' ? rawLayout : 'crt'
+  );
   const stageBgSource = $derived(dw.stageBgSource ?? 'video');
   const sceneBlur = $derived(dw.sceneBlur ?? 4);
   const bgIntensity = $derived((dw.bgIntensity ?? 85) / 100);
   const showControls = $derived(dw.controls ?? true);
   const showProgress = $derived(dw.stageProgress ?? true);
+  const liveCamera = $derived(dw.liveCamera ?? true);
 
   let vidOk = $state(false);
   let seekDragging = $state(false);
   let seekPreviewRatio = $state<number | null>(null);
   let hudText = $state('');
 
+  let stageRootEl: HTMLDivElement | undefined = $state();
+  let dropLightEl: HTMLDivElement | undefined = $state();
   let backdropCanvas: HTMLCanvasElement | undefined = $state();
   let speakerCanvas: HTMLCanvasElement | undefined = $state();
   let lyrEl: HTMLDivElement | undefined = $state();
@@ -46,6 +52,33 @@
   const progressRatio = $derived(Math.min(1, Math.max(0, player.telemetry.position_sec / Math.max(1, dur))));
   const displayRatio = $derived(seekPreviewRatio ?? progressRatio);
   const bass = $derived(player.isPlaying ? player.telemetry.bass : 0);
+
+  // #1 Auto-teleprompter for plain unsynced lyrics (SoundCloud / Genius)
+  const effectiveLines = $derived.by(() => {
+    const lyr = player.lyrics;
+    if (lyr?.synced && lyr.lines.length > 0) return lyr.lines;
+    if (lyr?.plain) {
+      const rawLines = lyr.plain
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && !/^\[.*\]$/.test(l));
+      if (rawLines.length > 0) {
+        const totalMs = Math.max(15000, dur * 1000);
+        const startMs = totalMs * 0.05;
+        const spanMs = totalMs * 0.88;
+        return rawLines.map((text, i) => ({
+          time_ms: Math.round(startMs + (i / rawLines.length) * spanMs),
+          text,
+        }));
+      }
+    }
+    return [] as { time_ms: number; text: string }[];
+  });
+
+  // #6 Pure visualizer mode automatically activates when a track has no lyrics
+  const effectiveLayout = $derived<'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
+    effectiveLines.length === 0 && layout !== 'visualizer' ? 'visualizer' : layout
+  );
 
   let circleImg: HTMLCanvasElement | null = null;
   let lastTrackKey = '';
@@ -180,6 +213,46 @@
 
     let lastDirFx = 0;
     const lastTagFx: Record<string, number> = Object.create(null);
+
+    interface SpecParticle {
+      ang: number;
+      rad: number;
+      spd: number;
+      sz: number;
+      a: number;
+      c: number;
+    }
+
+    const specParticles: SpecParticle[] = [];
+    let vinylAngle = 0;
+
+    const hardResetLyrics = () => {
+      dropLine();
+      endIntro();
+      clearFx();
+      if (lyrEl) {
+        lyrEl.querySelectorAll('.dws-line').forEach((n) => n.remove());
+      }
+      if (ghostEl) {
+        ghostEl.classList.remove('go', 'gone');
+        ghostEl.textContent = '';
+      }
+      if (kPrevEl) {
+        kPrevEl.textContent = '';
+        kPrevEl.style.opacity = '0';
+      }
+      if (kNextEl) {
+        kNextEl.textContent = '';
+        kNextEl.style.opacity = '0';
+      }
+      curLine = null;
+      lastIdx = -2;
+      introKey = '';
+      introState = null;
+      cdNum = 0;
+      lastLineChange = 0;
+      durs.length = 0;
+    };
 
     const rings: ShockRing[] = [];
     let lastImpulse = 0;
@@ -467,9 +540,8 @@
         lyrEl.style.setProperty('--cam-ry', `${((Math.random() * 2 - 1) * 3.5).toFixed(2)}deg`);
       }
 
-      const curLayout = dw.stageLayout ?? 'crt';
+      const curLayout = layout;
       const use3d =
-        curLayout === 'wall3d' ||
         effComp === 'wall' ||
         effComp === 'fly3d' ||
         (effComp === 'kinetic' && (el.dataset.kin === '0' || el.dataset.kin === '1'));
@@ -614,7 +686,7 @@
         const ow = el.offsetWidth;
         const oh = el.offsetHeight;
         const maxW = W * (use3d ? 0.72 : 0.82);
-        const maxH = H * (use3d ? 0.62 : effComp === 'top' && curLayout === 'sub' ? 0.28 : 0.72);
+        const maxH = H * (use3d ? 0.62 : 0.72);
         let fit = 1;
         if (ow > maxW || oh > maxH) {
           fit = Math.min(maxW / Math.max(1, ow), maxH / Math.max(1, oh));
@@ -646,8 +718,9 @@
     onResize();
     window.addEventListener('resize', onResize);
 
-    const drawSubwoofer = (nowSec: number, dt: number, pulse: number, kick: number) => {
-      if (!speakerCanvas || (dw.stageLayout ?? 'crt') !== 'sub') return;
+    const drawVinylAndSpectrum = (nowSec: number, dt: number, pulse: number, kick: number) => {
+      const mode = effectiveLayout;
+      if (!speakerCanvas || (mode !== 'vinyl' && mode !== 'visualizer')) return;
       if (speakerCanvas !== cachedSpeakerEl) {
         cachedSpeakerEl = speakerCanvas;
         cachedSpeakerCtx = speakerCanvas.getContext('2d');
@@ -663,17 +736,70 @@
       g.clearRect(0, 0, W, H);
 
       let cx = W / 2;
-      let cy = H / 2;
+      let cy = H * (effectiveLines.length > 0 ? 0.52 : 0.48);
       if (dw.shake ?? true) {
-        const k = kick * kick * ((dw.quakeAmp ?? 100) / 100) * 7;
+        const k = kick * kick * ((dw.quakeAmp ?? 100) / 100) * 6;
         cx += Math.sin(nowSec * 83) * k;
         cy += Math.cos(nowSec * 97) * k;
       }
-      const R = Math.min(W, H) * 0.2;
+
+      const R = Math.min(W, H) * (effectiveLines.length > 0 ? 0.165 : 0.21);
       const colA = player.colors.a;
       const colB = player.colors.b;
       const colC = player.colors.c;
 
+      // Radial 64-band FFT spectrum ring
+      const spec = player.telemetry.spectrum;
+      const bars = 64;
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < bars; i++) {
+        const ang = (i / bars) * Math.PI * 2 - Math.PI / 2 + nowSec * 0.15;
+        const raw = spec.length > 0 ? (spec[i % spec.length] ?? 0) : 0.06;
+        const amp = (player.isPlaying ? raw : 0.05) * (0.65 + pulse * 0.85);
+        const len = 6 + amp * R * 0.92;
+        const r0 = R * (1.06 + pulse * 0.06);
+        const r1 = r0 + len;
+        const c = i % 3 === 0 ? colB : i % 3 === 1 ? colA : colC;
+        g.strokeStyle = rgba(c, 0.38 + Math.min(0.55, amp));
+        g.lineWidth = Math.max(2, R * 0.042);
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+        g.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+        g.stroke();
+      }
+      g.restore();
+
+      // Bass particle bursts flying outward from spectrum
+      if (player.isPlaying && kick > 0.30 && specParticles.length < 48) {
+        const count = 3 + ((kick * 5) | 0);
+        for (let i = 0; i < count; i++) {
+          specParticles.push({
+            ang: Math.random() * Math.PI * 2,
+            rad: R * 1.08,
+            spd: 70 + Math.random() * 140 + kick * 120,
+            sz: 2 + Math.random() * 3.5,
+            a: 0.75 + Math.random() * 0.25,
+            c: i % 2,
+          });
+        }
+      }
+      for (let i = specParticles.length - 1; i >= 0; i--) {
+        const p = specParticles[i];
+        p.rad += p.spd * dt;
+        p.a *= Math.exp(-dt * 1.9);
+        if (p.a < 0.03 || p.rad > Math.max(W, H) * 0.65) {
+          specParticles.splice(i, 1);
+          continue;
+        }
+        g.fillStyle = rgba(p.c ? colB : colA, p.a);
+        g.beginPath();
+        g.arc(cx + Math.cos(p.ang) * p.rad, cy + Math.sin(p.ang) * p.rad, p.sz, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      // Shockwave rings
       if ((dw.shockwaves ?? false) && kick > 0.35 && lastImpulse <= 0.35 && rings.length < 5) {
         const sp: [number, number, number][] = [];
         for (let i = 0; i < 8; i++) sp.push([Math.random() * 6.2832, 0.7 + Math.random() * 1.4, Math.random()]);
@@ -694,123 +820,90 @@
       const maxR = Math.hypot(W, H) * 0.6;
       for (let i = rings.length - 1; i >= 0; i--) {
         const r = rings[i];
-        r.r += r.v * dt * 1.6 * (1.25 - Math.min(0.5, r.r * 0.06));
+        r.r += r.v * dt * 1.6;
         r.a *= Math.exp(-dt * 1.85);
         const rad = R * r.r;
         if (r.a < 0.025 || rad > maxR) {
           rings.splice(i, 1);
           continue;
         }
-        if ((dw.waveStyle ?? 'neon') === 'classic') {
-          g.lineWidth = r.w * (1 + r.r * 0.4);
-          g.strokeStyle = rgba(r.c ? colB : colA, r.a);
+        g.lineWidth = r.w * (1 + r.r * 0.35);
+        g.strokeStyle = rgba(r.c ? colB : colA, r.a);
+        g.beginPath();
+        g.arc(cx, cy, rad, 0, 6.2832);
+        g.stroke();
+      }
+
+      const discR = R * (1 + pulse * 0.05);
+      if (player.isPlaying) {
+        vinylAngle += dt * (1.2 + pulse * 0.9);
+      }
+
+      if (mode === 'vinyl') {
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(vinylAngle);
+
+        const grad = g.createRadialGradient(0, 0, discR * 0.25, 0, 0, discR);
+        grad.addColorStop(0, '#1c1c24');
+        grad.addColorStop(0.65, '#0b0b10');
+        grad.addColorStop(1, '#181822');
+        g.fillStyle = grad;
+        g.beginPath();
+        g.arc(0, 0, discR, 0, Math.PI * 2);
+        g.fill();
+
+        g.strokeStyle = 'rgba(255,255,255,0.07)';
+        g.lineWidth = 1;
+        for (let gr = 0.48; gr < 0.95; gr += 0.09) {
           g.beginPath();
-          g.arc(cx, cy, rad, 0, 6.2832);
+          g.arc(0, 0, discR * gr, 0, Math.PI * 2);
           g.stroke();
+        }
+
+        const sheen = g.createLinearGradient(-discR, -discR, discR, discR);
+        sheen.addColorStop(0, 'rgba(255,255,255,0.14)');
+        sheen.addColorStop(0.5, 'rgba(255,255,255,0)');
+        sheen.addColorStop(1, 'rgba(255,255,255,0.10)');
+        g.fillStyle = sheen;
+        g.beginPath();
+        g.arc(0, 0, discR, 0, Math.PI * 2);
+        g.fill();
+
+        const cap = discR * 0.44;
+        if (circleImg) {
+          g.drawImage(circleImg, -cap, -cap, cap * 2, cap * 2);
         } else {
-          const c1 = r.c ? colB : colA;
-          const c2 = r.c ? colA : colB;
-          const life = Math.min(1, (r.r - 1) / 4);
-          const front = Math.max(6, R * 0.11 * (0.6 + r.k));
-          const wob = R * 0.016 * (1 - life) * (0.5 + r.k);
-          g.globalCompositeOperation = 'lighter';
+          g.fillStyle = rgba(colA, 0.85);
           g.beginPath();
-          for (let j = 0; j <= 48; j++) {
-            const t = (j / 48) * 6.2832;
-            const rr = rad + Math.sin(t * r.n + r.ph + r.r * 2) * wob;
-            const x = cx + Math.cos(t) * rr;
-            const y = cy + Math.sin(t) * rr;
-            if (j) g.lineTo(x, y);
-            else g.moveTo(x, y);
-          }
-          g.lineWidth = r.w * 2.6;
-          g.strokeStyle = rgba(c1, r.a * 0.18);
-          g.stroke();
-          g.lineWidth = r.w * 1.1;
-          g.strokeStyle = rgba(c2, r.a * 0.58);
-          g.stroke();
-          g.lineWidth = Math.max(1, r.w * 0.35);
-          g.strokeStyle = `rgba(255,255,255,${(r.a * 0.85).toFixed(3)})`;
-          g.stroke();
-          g.lineWidth = Math.max(1, r.w * 0.45);
-          g.strokeStyle = rgba(colC, r.a * 0.3);
-          g.beginPath();
-          g.arc(cx + 2, cy, rad * 1.01, 0, 6.2832);
-          g.stroke();
-          g.fillStyle = `rgba(255,255,255,${Math.min(1, r.a * 1.2).toFixed(3)})`;
-          for (const [ang, sz, off] of r.sp) {
-            const rr = rad + (off - 0.5) * front * 0.8;
-            const s = sz * (1 + r.k) * (1 - life * 0.6);
-            g.fillRect(cx + Math.cos(ang + r.r * 0.05) * rr - s / 2, cy + Math.sin(ang + r.r * 0.05) * rr - s / 2, s, s);
-          }
-          g.globalCompositeOperation = 'source-over';
+          g.arc(0, 0, cap, 0, Math.PI * 2);
+          g.fill();
         }
-      }
-
-      const spec = player.telemetry.spectrum;
-      const n = spec.length || 32;
-      const r0 = R * (1.12 + pulse * 0.1);
-      g.lineCap = 'round';
-      g.beginPath();
-      for (let i = 0; i < n; i++) {
-        const v = spec[i] || 0;
-        const len = R * (0.03 + v * v * 1.15);
-        for (let side = -1; side <= 1; side += 2) {
-          const ang = Math.PI / 2 + side * ((i + 0.5) / n) * Math.PI;
-          const c = Math.cos(ang);
-          const s = Math.sin(ang);
-          g.moveTo(cx + c * r0, cy + s * r0);
-          g.lineTo(cx + c * (r0 + len), cy + s * (r0 + len));
-        }
-      }
-      g.lineWidth = Math.max(4, R * 0.06);
-      g.strokeStyle = rgba(colA, 0.22);
-      g.stroke();
-      g.lineWidth = Math.max(1.5, R * 0.022);
-      g.strokeStyle = rgba(colB, 0.95);
-      g.stroke();
-
-      g.lineWidth = R * 0.07;
-      g.strokeStyle = rgba(colA, 0.55 + kick * 0.45);
-      g.beginPath();
-      g.arc(cx, cy, R * 1.02, 0, 6.2832);
-      g.stroke();
-
-      const cone = R * (0.9 + pulse * 0.08);
-      g.fillStyle = 'rgba(10,10,15,0.82)';
-      g.beginPath();
-      g.arc(cx, cy, cone, 0, 6.2832);
-      g.fill();
-      g.lineWidth = 1.5;
-      g.strokeStyle = rgba(colB, 0.14 + pulse * 0.25);
-      g.beginPath();
-      for (let i = 1; i <= 3; i++) {
-        const rr = cone * (0.55 + i * 0.12 + pulse * 0.03 * i);
-        g.moveTo(cx + rr, cy);
-        g.arc(cx, cy, rr, 0, 6.2832);
-      }
-      g.stroke();
-
-      const cap = R * (0.42 + pulse * 0.16);
-      if (circleImg) {
-        g.drawImage(circleImg, cx - cap, cy - cap, cap * 2, cap * 2);
+        g.fillStyle = '#08080c';
+        g.beginPath();
+        g.arc(0, 0, discR * 0.055, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
       } else {
-        g.fillStyle = rgba(colA, 0.6);
+        const cap = discR * 0.72;
+        g.save();
+        g.shadowColor = rgba(colA, 0.85);
+        g.shadowBlur = 38 + pulse * 36;
+        if (circleImg) {
+          g.drawImage(circleImg, cx - cap, cy - cap, cap * 2, cap * 2);
+        } else {
+          g.fillStyle = rgba(colA, 0.8);
+          g.beginPath();
+          g.arc(cx, cy, cap, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.restore();
+        g.lineWidth = Math.max(2, R * 0.03);
+        g.strokeStyle = rgba(colB, 0.85);
         g.beginPath();
-        g.arc(cx, cy, cap, 0, 6.2832);
-        g.fill();
+        g.arc(cx, cy, cap, 0, Math.PI * 2);
+        g.stroke();
       }
-      if (kick > 0.08) {
-        g.fillStyle = `rgba(255,255,255,${(kick * 0.22).toFixed(3)})`;
-        g.beginPath();
-        g.arc(cx, cy, cap, 0, 6.2832);
-        g.fill();
-      }
-      g.lineWidth = Math.max(2, R * 0.025);
-      g.strokeStyle = rgba(colB, 0.85);
-      g.beginPath();
-      g.arc(cx, cy, cap, 0, 6.2832);
-      g.stroke();
     };
 
     let raf = 0;
@@ -834,6 +927,7 @@
 
       // Interpolate audio position & smooth bass/kick for 120fps+ fluidity
       const telPos = player.telemetry.position_sec;
+      const playSpeed = player.settings?.playback_speed ?? 1.0;
       if (Math.abs(telPos - lastTelPos) > 0.001) {
         if (Math.abs(telPos - smoothPos) > 0.25 || !player.isPlaying) {
           smoothPos = telPos;
@@ -842,7 +936,7 @@
         }
         lastTelPos = telPos;
       } else if (player.isPlaying) {
-        smoothPos += dt;
+        smoothPos += dt * playSpeed;
       }
 
       const rawPulse = player.isPlaying ? player.telemetry.bass : 0;
@@ -858,37 +952,50 @@
         backdropCanvas.style.transform = `translate3d(0,0,0) scale(${(1.2 + pulse * 0.06).toFixed(3)})`;
       }
 
-      // Track change reset
+      // #2 Live Camera & Drop Lights
+      if (stageRootEl) {
+        if (liveCamera && player.isPlaying) {
+          const camZoom = (1 + pulse * 0.032 + kick * 0.018).toFixed(4);
+          const camSx = (Math.sin(nowSec * 0.55) * (6 + pulse * 8)).toFixed(2);
+          const camSy = (Math.cos(nowSec * 0.42) * (4 + pulse * 6)).toFixed(2);
+          const camSr = (Math.sin(nowSec * 0.35) * (0.4 + pulse * 0.9)).toFixed(2);
+          stageRootEl.style.setProperty('--cam-zoom', camZoom);
+          stageRootEl.style.setProperty('--cam-sx', `${camSx}px`);
+          stageRootEl.style.setProperty('--cam-sy', `${camSy}px`);
+          stageRootEl.style.setProperty('--cam-sr', `${camSr}deg`);
+        } else {
+          stageRootEl.style.setProperty('--cam-zoom', '1');
+          stageRootEl.style.setProperty('--cam-sx', '0px');
+          stageRootEl.style.setProperty('--cam-sy', '0px');
+          stageRootEl.style.setProperty('--cam-sr', '0deg');
+        }
+      }
+      if (dropLightEl) {
+        dropLightEl.style.opacity = liveCamera && player.isPlaying && kick > 0.28
+          ? Math.min(0.85, kick * 0.9).toFixed(3)
+          : '0';
+      }
+
+      // Track & lyrics change hard reset (prevents stale lines from previous tracks)
       const tk = track?.id ?? '';
       if (tk !== curTrackId) {
         curTrackId = tk;
-        lastIdx = -2;
-        durs.length = 0;
-        lastLineChange = 0;
-        introKey = '';
-        dropLine();
-        endIntro();
-        clearFx();
-        clearGhost();
+        hardResetLyrics();
         for (const k in lastTagFx) delete lastTagFx[k];
       }
 
       if (player.lyrics !== curLyricsRef) {
         curLyricsRef = player.lyrics;
-        dirPlan = curLyricsRef?.lines?.length ? buildDirectorPlan(curLyricsRef.lines) : [];
+        hardResetLyrics();
+        dirPlan = effectiveLines.length ? buildDirectorPlan(effectiveLines) : [];
       }
 
-      // Camera reactive tilt
+      // Camera reactive tilt + #5 Smart Typography drop energy
       if (lyrEl) {
-        const curLay = dw.stageLayout ?? 'crt';
-        if (kick > 0.36) {
-          if (curLay === 'crt' || curLay === 'tiktok') {
-            lyrEl.style.setProperty('--cam-r', `${((Math.random() < 0.5 ? -1 : 1) * (0.8 + kick * 1.4)).toFixed(2)}deg`);
-          }
-          if (curLay === 'wall3d' || (dw.lyricsLayout ?? 'mix') === 'wall' || (dw.lyricsLayout ?? 'mix') === 'fly3d') {
-            lyrEl.style.setProperty('--cam-rx', `${((Math.random() * 2 - 1) * (2 + kick * 5)).toFixed(2)}deg`);
-            lyrEl.style.setProperty('--cam-ry', `${((Math.random() * 2 - 1) * (3 + kick * 7)).toFixed(2)}deg`);
-          }
+        const curLay = effectiveLayout;
+        lyrEl.classList.toggle('is-drop', player.isPlaying && (pulse > 0.55 || kick > 0.38));
+        if (kick > 0.36 && curLay === 'crt') {
+          lyrEl.style.setProperty('--cam-r', `${((Math.random() < 0.5 ? -1 : 1) * (0.8 + kick * 1.4)).toFixed(2)}deg`);
         }
         const pStr = pulse.toFixed(3);
         if (pStr !== lastLyrP) {
@@ -920,8 +1027,8 @@
         }
       }
 
-      // Lyrics polling & waiting countdown / intro phrase
-      const lines = player.lyrics?.synced ? player.lyrics.lines : null;
+      // Lyrics polling & waiting countdown / intro phrase (synced OR auto-teleprompter)
+      const lines = effectiveLines.length > 0 ? effectiveLines : null;
       const offsetSec = (dw.lyricsOffset ?? 100) / 1000;
       const tPos = smoothPos + offsetSec;
 
@@ -947,14 +1054,14 @@
 
         if (idx !== lastIdx) {
           if (lastLineChange && lastIdx >= 0) {
-            const ldt = nowSec - lastLineChange;
+            const ldt = tPos - lastLineChange;
             if (ldt > 0.8 && ldt < 12) {
               durs.push(ldt);
               if (durs.length > 12) durs.shift();
             }
           }
           lastIdx = idx;
-          lastLineChange = nowSec;
+          lastLineChange = tPos;
           const text = idx >= 0 ? (lines[idx].text || '').replace(/\s+/g, ' ').trim() : '';
           if (idx >= 0) {
             endIntro();
@@ -968,8 +1075,7 @@
             const med = durs.length ? durs.slice().sort((a, b) => a - b)[durs.length >> 1] : 3.2;
             const rawDur = Number.isFinite(nxStartSec) && nxStartSec - curStartSec > 0.4 ? nxStartSec - curStartSec : med;
             const lineDur = clamp(rawDur, 0.8, 9);
-            const elapsed = clamp(tPos - curStartSec, 0, lineDur);
-            showLine(text, lineDur, nowSec - elapsed, idx);
+            showLine(text, lineDur, curStartSec, idx);
           }
         }
 
@@ -1016,9 +1122,9 @@
         endIntro();
       }
 
-      // Word-by-word progressive reveal inside current line
+      // Word-by-word progressive reveal inside current line (anchored to track time tPos)
       if (curLine) {
-        const elapsed = nowSec - curLine.start;
+        const elapsed = Math.max(0, tPos - curLine.start);
         let lastShown = -1;
         for (let i = 0; i < curLine.words.length; i++) {
           const w = curLine.words[i];
@@ -1057,7 +1163,7 @@
         }
       }
 
-      drawSubwoofer(nowSec, dt, pulse, kick);
+      drawVinylAndSpectrum(nowSec, dt, pulse, kick);
 
       fpsFrames++;
       if (ts - fpsTimer > 1000) {
@@ -1126,13 +1232,15 @@
 
 {#if player.stageOpen && track}
   <div
-    class="dws-root dws-lay-{layout} dws-comp-{dw.lyricsLayout ?? 'mix'}"
+    bind:this={stageRootEl}
+    class="dws-root dws-lay-{effectiveLayout} dws-comp-{dw.lyricsLayout ?? 'mix'}"
     class:dws-vid-ok={vidOk}
     role="dialog"
     tabindex="-1"
     ondblclick={() => (player.stageOpen = false)}
   >
     <div class="dws-top-drag" data-tauri-drag-region role="presentation"></div>
+    <div bind:this={dropLightEl} class="dws-drop-lights"></div>
 
     <!-- Фон: видео трека или предзапечённая размытая обложка -->
     {#if stageBgSource === 'video' && track.background_video_url}
@@ -1159,7 +1267,7 @@
 
     <div class="dws-lay-overlay"></div>
 
-    {#if layout === 'sub'}
+    {#if effectiveLayout === 'vinyl' || effectiveLayout === 'visualizer'}
       <canvas bind:this={speakerCanvas} class="dws-canvas"></canvas>
       {#if showControls}
         <div class="dws-ctl" onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()} role="presentation">
@@ -1240,6 +1348,41 @@
       <pre class="dws-hud">{hudText}</pre>
     {/if}
 
+    <!-- #4 Скрытый быстрый переключатель пресетов (появляется при наведении в угол) -->
+    <div
+      class="dws-quick-zone"
+      role="presentation"
+      onclick={(e) => e.stopPropagation()}
+      ondblclick={(e) => e.stopPropagation()}
+    >
+      <div class="dws-quick-bar">
+        {#each [
+          ['crt', 'CRT'],
+          ['minimal', 'Минимал'],
+          ['vinyl', '3D-Винил'],
+          ['visualizer', 'Визуал'],
+        ] as [id, label]}
+          <button
+            type="button"
+            class="dws-qbtn"
+            class:active={layout === id}
+            onclick={() => player.updateAddon('drainwave', { stageLayout: id })}
+          >
+            {label}
+          </button>
+        {/each}
+        <button
+          type="button"
+          class="dws-qbtn"
+          class:active={liveCamera}
+          onclick={() => player.updateAddon('drainwave', { liveCamera: !liveCamera })}
+          title="Живая камера и световые дропы"
+        >
+          Камера
+        </button>
+      </div>
+    </div>
+
     <button class="dws-close" onclick={() => (player.stageOpen = false)} title="Закрыть сцену (Esc / Ctrl+Shift+B)">
       <X size={18} />
     </button>
@@ -1301,7 +1444,65 @@
     object-fit: cover;
     pointer-events: none;
     z-index: 1;
+    transform: translate3d(var(--cam-sx, 0px), var(--cam-sy, 0px), 0) scale(var(--cam-zoom, 1)) rotate(var(--cam-sr, 0deg));
     will-change: transform, opacity;
+  }
+
+  .dws-drop-lights {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0;
+    background:
+      radial-gradient(50% 50% at 20% 25%, rgba(var(--dw-a), 0.42), transparent 65%),
+      radial-gradient(50% 50% at 80% 75%, rgba(var(--dw-b), 0.38), transparent 65%);
+    mix-blend-mode: screen;
+    transition: opacity 0.1s linear;
+  }
+
+  .dws-quick-zone {
+    position: fixed;
+    left: 22px;
+    bottom: 22px;
+    z-index: 30;
+    padding: 8px;
+  }
+  .dws-quick-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 99px;
+    background: rgba(12, 12, 18, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(16px);
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .dws-quick-zone:hover .dws-quick-bar {
+    opacity: 1;
+    transform: none;
+  }
+  .dws-qbtn {
+    padding: 5px 10px;
+    border-radius: 99px;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .dws-qbtn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .dws-qbtn.active {
+    background: rgb(var(--dw-b));
+    color: #fff;
   }
 
   .dws-video {
@@ -1323,13 +1524,13 @@
     z-index: 2;
   }
 
-  .dws-lay-tiktok .dws-lay-overlay {
-    box-shadow: inset 0 5.5vh 0 #000, inset 0 -5.5vh 0 #000, inset 0 0 110px rgba(0, 0, 0, 0.65);
-  }
-
   .dws-lay-crt .dws-lay-overlay {
     background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 4px);
     box-shadow: inset 0 0 140px rgba(0, 0, 0, 0.78);
+  }
+
+  .dws-lyrics.is-drop :global(.dws-line) {
+    transform: scale(calc(1 + var(--p, 0) * 0.04));
   }
 
   .dws-canvas {

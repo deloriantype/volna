@@ -308,7 +308,7 @@ impl Default for AppSettings {
             glass_opacity: 0.45,
             vinyl_mode: true,
             hide_titlebar_buttons: true,
-            stage_layout: "sub".to_string(),
+            stage_layout: "crt".to_string(),
             lyrics_style: "grad".to_string(),
             lyrics_blur_focus: true,
             lyrics_offset_ms: 0,
