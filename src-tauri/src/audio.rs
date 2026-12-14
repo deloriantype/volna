@@ -19,7 +19,9 @@ use tauri::{AppHandle, Emitter};
 
 const RING_CAPACITY: usize = 44100 * 2 * 4; // ~4 sec stereo buffer
 const FFT_SIZE: usize = 1024;
-const EQ_FREQS: [f32; 5] = [60.0, 230.0, 910.0, 3600.0, 14000.0];
+const EQ_FREQS: [f32; 10] = [
+    32.0, 64.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
+];
 
 #[derive(Clone, Copy)]
 struct BiquadBand {
@@ -62,7 +64,7 @@ impl BiquadBand {
         }
         let a = 10.0f32.powf(gain_db / 40.0);
         let w0 = 2.0 * std::f32::consts::PI * (freq / sr.max(8000.0)).min(0.45);
-        let alpha = w0.sin() / (2.0 * 1.0); // Q = 1.0
+        let alpha = w0.sin() / (2.0 * 1.41); // Q = 1.41 for 10-band graphic EQ
         let cos_w0 = w0.cos();
 
         let b0 = 1.0 + alpha * a;
@@ -89,6 +91,120 @@ impl BiquadBand {
         self.z1_r = self.b1 * r - self.a1 * out_r + self.z2_r;
         self.z2_r = self.b2 * r - self.a2 * out_r;
         (out_l, out_r)
+    }
+}
+
+struct CombFilter {
+    buf: Vec<f32>,
+    idx: usize,
+    filterstore: f32,
+}
+
+impl CombFilter {
+    fn new(len: usize) -> Self {
+        Self {
+            buf: vec![0.0; len.max(16)],
+            idx: 0,
+            filterstore: 0.0,
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, input: f32, feedback: f32, damp1: f32, damp2: f32) -> f32 {
+        let output = self.buf[self.idx];
+        self.filterstore = output * damp2 + self.filterstore * damp1;
+        self.buf[self.idx] = input + self.filterstore * feedback;
+        self.idx += 1;
+        if self.idx >= self.buf.len() {
+            self.idx = 0;
+        }
+        output
+    }
+}
+
+struct AllpassFilter {
+    buf: Vec<f32>,
+    idx: usize,
+}
+
+impl AllpassFilter {
+    fn new(len: usize) -> Self {
+        Self {
+            buf: vec![0.0; len.max(8)],
+            idx: 0,
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, input: f32) -> f32 {
+        let bufout = self.buf[self.idx];
+        let output = -input + bufout;
+        self.buf[self.idx] = input + bufout * 0.5;
+        self.idx += 1;
+        if self.idx >= self.buf.len() {
+            self.idx = 0;
+        }
+        output
+    }
+}
+
+struct StereoReverb {
+    combs_l: [CombFilter; 4],
+    combs_r: [CombFilter; 4],
+    allpass_l: [AllpassFilter; 2],
+    allpass_r: [AllpassFilter; 2],
+}
+
+impl StereoReverb {
+    fn new(sr: u32) -> Self {
+        let scale = sr as f32 / 44100.0;
+        let sc = |n: usize| ((n as f32) * scale).round().max(16.0) as usize;
+        let spread = ((23.0) * scale).round() as usize;
+        Self {
+            combs_l: [
+                CombFilter::new(sc(1116)),
+                CombFilter::new(sc(1188)),
+                CombFilter::new(sc(1277)),
+                CombFilter::new(sc(1356)),
+            ],
+            combs_r: [
+                CombFilter::new(sc(1116) + spread),
+                CombFilter::new(sc(1188) + spread),
+                CombFilter::new(sc(1277) + spread),
+                CombFilter::new(sc(1356) + spread),
+            ],
+            allpass_l: [AllpassFilter::new(sc(556)), AllpassFilter::new(sc(441))],
+            allpass_r: [
+                AllpassFilter::new(sc(556) + spread),
+                AllpassFilter::new(sc(441) + spread),
+            ],
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, l: f32, r: f32, mix: f32) -> (f32, f32) {
+        let mono_in = (l + r) * 0.015;
+        let feedback = 0.84;
+        let damp1 = 0.25;
+        let damp2 = 1.0 - damp1;
+
+        let mut out_l = 0.0f32;
+        let mut out_r = 0.0f32;
+        for c in &mut self.combs_l {
+            out_l += c.process(mono_in, feedback, damp1, damp2);
+        }
+        for c in &mut self.combs_r {
+            out_r += c.process(mono_in, feedback, damp1, damp2);
+        }
+        for ap in &mut self.allpass_l {
+            out_l = ap.process(out_l);
+        }
+        for ap in &mut self.allpass_r {
+            out_r = ap.process(out_r);
+        }
+        let dry = 1.0 - mix * 0.35;
+        let wet = mix * 1.45;
+        (l * dry + out_l * wet, r * dry + out_r * wet)
     }
 }
 
@@ -140,8 +256,10 @@ pub struct AudioEngine {
     is_playing: Arc<AtomicBool>,
     volume_bits: Arc<AtomicU64>,
     eq_enabled: Arc<AtomicBool>,
-    eq_bands: Arc<Mutex<[f32; 5]>>,
+    eq_bands: Arc<Mutex<[f32; 10]>>,
     eq_version: Arc<AtomicU64>,
+    speed_bits: Arc<AtomicU64>,
+    reverb_bits: Arc<AtomicU64>,
     seek_req_ms: Arc<Mutex<Option<u64>>>,
     stop_flag: Arc<AtomicBool>,
     position_ms: Arc<AtomicU64>,
@@ -157,8 +275,10 @@ impl AudioEngine {
             is_playing: Arc::new(AtomicBool::new(false)),
             volume_bits: Arc::new(AtomicU64::new((initial_volume.clamp(0.0, 1.0) as f64).to_bits())),
             eq_enabled: Arc::new(AtomicBool::new(false)),
-            eq_bands: Arc::new(Mutex::new([0.0; 5])),
+            eq_bands: Arc::new(Mutex::new([0.0; 10])),
             eq_version: Arc::new(AtomicU64::new(1)),
+            speed_bits: Arc::new(AtomicU64::new(1.0f64.to_bits())),
+            reverb_bits: Arc::new(AtomicU64::new(0.0f64.to_bits())),
             seek_req_ms: Arc::new(Mutex::new(None)),
             stop_flag: Arc::new(AtomicBool::new(false)),
             position_ms: Arc::new(AtomicU64::new(0)),
@@ -167,13 +287,36 @@ impl AudioEngine {
         }
     }
 
-    pub fn set_eq(&self, enabled: bool, bands: [f32; 5]) {
+    pub fn set_eq(
+        &self,
+        enabled: bool,
+        bands: &[f32],
+        speed: Option<f32>,
+        reverb_mix: Option<f32>,
+    ) {
         self.eq_enabled.store(enabled, Ordering::Relaxed);
         let mut g = self.eq_bands.lock().unwrap();
-        for (i, v) in bands.iter().enumerate() {
-            g[i] = v.clamp(-12.0, 12.0);
+        if bands.len() == 5 {
+            // Map legacy 5-band array onto 10 bands
+            for i in 0..5 {
+                let v = bands[i].clamp(-12.0, 12.0);
+                g[i * 2] = v;
+                g[i * 2 + 1] = v;
+            }
+        } else {
+            for i in 0..10 {
+                g[i] = bands.get(i).copied().unwrap_or(0.0).clamp(-12.0, 12.0);
+            }
         }
         self.eq_version.fetch_add(1, Ordering::Relaxed);
+        if let Some(sp) = speed {
+            let clamped = (sp.clamp(0.70, 1.35)) as f64;
+            self.speed_bits.store(clamped.to_bits(), Ordering::Relaxed);
+        }
+        if let Some(rv) = reverb_mix {
+            let clamped = (rv.clamp(0.0, 1.0)) as f64;
+            self.reverb_bits.store(clamped.to_bits(), Ordering::Relaxed);
+        }
     }
 
     pub fn set_volume(&self, vol: f32) {
@@ -219,6 +362,8 @@ impl AudioEngine {
         let eq_enabled = self.eq_enabled.clone();
         let eq_bands = self.eq_bands.clone();
         let eq_version = self.eq_version.clone();
+        let speed_bits = self.speed_bits.clone();
+        let reverb_bits = self.reverb_bits.clone();
         let seek_req = self.seek_req_ms.clone();
         let position_ms = self.position_ms.clone();
         let duration_ms = self.duration_ms.clone();
@@ -236,6 +381,8 @@ impl AudioEngine {
                 eq_enabled,
                 eq_bands,
                 eq_version,
+                speed_bits,
+                reverb_bits,
                 seek_req,
                 position_ms,
                 duration_ms,
@@ -262,8 +409,10 @@ fn run_playback_thread(
     is_playing: Arc<AtomicBool>,
     volume_bits: Arc<AtomicU64>,
     eq_enabled: Arc<AtomicBool>,
-    eq_bands: Arc<Mutex<[f32; 5]>>,
+    eq_bands: Arc<Mutex<[f32; 10]>>,
     eq_version: Arc<AtomicU64>,
+    speed_bits: Arc<AtomicU64>,
+    reverb_bits: Arc<AtomicU64>,
     seek_req: Arc<Mutex<Option<u64>>>,
     position_ms: Arc<AtomicU64>,
     duration_ms: Arc<AtomicU64>,
@@ -323,8 +472,12 @@ fn run_playback_thread(
     let played_frames_cb = played_frames.clone();
     let flush_ring = Arc::new(AtomicBool::new(false));
     let flush_ring_cb = flush_ring.clone();
-    let mut biquads = [BiquadBand::default(); 5];
+    let speed_bits_cb = speed_bits.clone();
+    let reverb_bits_cb = reverb_bits.clone();
+    let mut biquads = [BiquadBand::default(); 10];
+    let mut reverb = StereoReverb::new(out_sr);
     let mut local_eq_ver = 0u64;
+    let mut played_frac = 0.0f64;
 
     let stream = device.build_output_stream(
         &config,
@@ -349,6 +502,8 @@ fn run_playback_thread(
                 }
             }
             let vol = f64::from_bits(volume_cb.load(Ordering::Relaxed)) as f32;
+            let rev_mix = (f64::from_bits(reverb_bits_cb.load(Ordering::Relaxed)) as f32).clamp(0.0, 1.0);
+            let sp_cb = f64::from_bits(speed_bits_cb.load(Ordering::Relaxed)).clamp(0.70, 1.35);
             let frame_count = data.len() / out_ch;
             let mut mono_samples = Vec::with_capacity(frame_count);
             let mut actual_popped: u64 = 0;
@@ -367,6 +522,11 @@ fn run_playback_thread(
                     l = l.clamp(-1.0, 1.0);
                     r = r.clamp(-1.0, 1.0);
                 }
+                if rev_mix > 0.005 {
+                    (l, r) = reverb.process(l, r, rev_mix);
+                    l = l.clamp(-1.0, 1.0);
+                    r = r.clamp(-1.0, 1.0);
+                }
                 if out_ch == 1 {
                     chunk[0] = (l + r) * 0.5;
                 } else {
@@ -379,7 +539,12 @@ fn run_playback_thread(
                 mono_samples.push((l + r) * 0.5);
             }
             if actual_popped > 0 {
-                played_frames_cb.fetch_add(actual_popped, Ordering::Relaxed);
+                played_frac += (actual_popped as f64) * sp_cb;
+                let whole = played_frac as u64;
+                if whole > 0 {
+                    played_frac -= whole as f64;
+                    played_frames_cb.fetch_add(whole, Ordering::Relaxed);
+                }
             }
             if let Ok(mut buf) = fft_ring_cb.try_lock() {
                 let take = mono_samples.len().min(FFT_SIZE);
@@ -458,7 +623,8 @@ fn run_playback_thread(
                         }
                         sbuf.copy_interleaved_ref(decoded);
                         let samples = sbuf.samples();
-                        if src_sr == out_sr {
+                        let speed_now = f64::from_bits(speed_bits.load(Ordering::Relaxed)).clamp(0.70, 1.35);
+                        if src_sr == out_sr && (speed_now - 1.0).abs() <= 0.002 {
                             if channels == 1 {
                                 for &s in samples {
                                     let _ = prod.try_push(s);
@@ -471,6 +637,7 @@ fn run_playback_thread(
                                 }
                             }
                         } else {
+                            let eff_ratio = ratio * speed_now;
                             let num_frames = samples.len() / channels;
                             if num_frames > 0 {
                                 while resample_pos < num_frames as f64 {
@@ -491,7 +658,7 @@ fn run_playback_thread(
                                     let r1 = if channels > 1 { samples[next_base + 1] } else { l1 };
                                     let _ = prod.try_push(l0 + (l1 - l0) * frac);
                                     let _ = prod.try_push(r0 + (r1 - r0) * frac);
-                                    resample_pos += ratio;
+                                    resample_pos += eff_ratio;
                                 }
                                 resample_pos -= num_frames as f64;
                                 let last_base = (num_frames - 1) * channels;

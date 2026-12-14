@@ -61,6 +61,11 @@
       });
       if (autoPlay && waveTracks.length > 0) {
         await player.playTrack(waveTracks[0], waveTracks, 0);
+      } else if (player.currentTrack && waveTracks.length > 0) {
+        // Immediately replace upcoming queue with the newly filtered Wave tracks
+        const cur = player.currentTrack;
+        player.queue = [cur, ...waveTracks.filter((t) => t.id !== cur.id)];
+        player.queueIndex = 0;
       }
     } catch (e) {
       error = String(e);

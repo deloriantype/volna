@@ -632,3 +632,160 @@ pub fn parse_sp_track(v: &Value) -> Option<Track> {
         slopless: None,
     })
 }
+
+fn parse_deezer_track(item: &Value) -> Option<Track> {
+    let id = item.get("id").and_then(|i| i.as_u64())?;
+    let title = item.get("title").and_then(|t| t.as_str()).unwrap_or("Untitled").to_string();
+    let art_id = item.get("artist").and_then(|a| a.get("id")).and_then(|i| i.as_u64()).map(|n| n.to_string()).unwrap_or_default();
+    let art_name = item.get("artist").and_then(|a| a.get("name")).and_then(|n| n.as_str()).unwrap_or("Artist").to_string();
+    let alb_id = item.get("album").and_then(|a| a.get("id")).and_then(|i| i.as_u64()).map(|n| format!("sp:{n}")).unwrap_or_default();
+    let alb_title = item.get("album").and_then(|a| a.get("title")).and_then(|t| t.as_str()).unwrap_or("").to_string();
+    let cover_url = item
+        .get("album")
+        .and_then(|a| a.get("cover_xl").or_else(|| a.get("cover_big")).or_else(|| a.get("cover_medium")))
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string());
+    let duration_ms = item.get("duration").and_then(|d| d.as_u64()).unwrap_or(0) * 1000;
+    let explicit = item.get("explicit_lyrics").and_then(|e| e.as_bool()).unwrap_or(false);
+    let preview = item.get("preview").and_then(|u| u.as_str()).map(|s| s.to_string());
+    Some(Track {
+        id: format!("sp:{id}"),
+        source: TrackSource::Spotify,
+        title,
+        version: None,
+        artists: vec![Artist { id: art_id, name: art_name, cover_url: None }],
+        album: if alb_title.is_empty() {
+            None
+        } else {
+            Some(Album {
+                id: alb_id,
+                title: alb_title,
+                artist_name: None,
+                year: None,
+                release_date: None,
+                genre: None,
+                cover_url: cover_url.clone(),
+                label: None,
+            })
+        },
+        cover_url,
+        duration_ms,
+        explicit,
+        available: true,
+        bitrate: Some(320),
+        codec: Some("mp3".to_string()),
+        stream_url: preview,
+        background_video_url: None,
+        fckcensor_applied: false,
+        slopless: None,
+    })
+}
+
+pub async fn get_related_tracks_for_artist(
+    client: &reqwest::Client,
+    access_token: &str,
+    artist_id: &str,
+) -> Result<Vec<Track>> {
+    let clean = artist_id.strip_prefix("sp:").unwrap_or(artist_id);
+    if access_token.trim().is_empty() || clean.is_empty() || clean.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(Vec::new());
+    }
+    let resp = client
+        .get(format!("{SP_API}/artists/{clean}/related-artists"))
+        .bearer_auth(access_token.trim())
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Ok(Vec::new());
+    }
+    let json: Value = resp.json().await?;
+    let mut out = Vec::new();
+    if let Some(artists) = json.get("artists").and_then(|a| a.as_array()) {
+        for art in artists.iter().take(3) {
+            let Some(rel_id) = art.get("id").and_then(|i| i.as_str()) else { continue };
+            if let Ok(top_resp) = client
+                .get(format!("{SP_API}/artists/{rel_id}/top-tracks"))
+                .query(&[("market", "US")])
+                .bearer_auth(access_token.trim())
+                .send()
+                .await
+            {
+                if top_resp.status().is_success() {
+                    if let Ok(tj) = top_resp.json::<Value>().await {
+                        if let Some(arr) = tj.get("tracks").and_then(|t| t.as_array()) {
+                            for item in arr.iter().take(4) {
+                                if let Some(t) = parse_sp_track(item) {
+                                    out.push(t);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub async fn get_deezer_discovery(
+    client: &reqwest::Client,
+    seed_query: &str,
+    limit: usize,
+) -> Result<Vec<Track>> {
+    let resp = client
+        .get("https://api.deezer.com/search/artist")
+        .query(&[("q", seed_query), ("limit", "3")])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Ok(Vec::new());
+    }
+    let json: Value = resp.json().await?;
+    let Some(artist_id) = json
+        .get("data")
+        .and_then(|d| d.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|a| a.get("id"))
+        .and_then(|i| i.as_u64())
+    else {
+        return Ok(Vec::new());
+    };
+
+    let rel_resp = client
+        .get(format!("https://api.deezer.com/artist/{artist_id}/related"))
+        .query(&[("limit", "6")])
+        .send()
+        .await?;
+    if !rel_resp.status().is_success() {
+        return Ok(Vec::new());
+    }
+    let rel_json: Value = rel_resp.json().await?;
+    let mut out = Vec::new();
+    if let Some(rel_arr) = rel_json.get("data").and_then(|d| d.as_array()) {
+        for rel in rel_arr.iter().take(4) {
+            let Some(rid) = rel.get("id").and_then(|i| i.as_u64()) else { continue };
+            if let Ok(top_resp) = client
+                .get(format!("https://api.deezer.com/artist/{rid}/top"))
+                .query(&[("limit", "4")])
+                .send()
+                .await
+            {
+                if top_resp.status().is_success() {
+                    if let Ok(tj) = top_resp.json::<Value>().await {
+                        if let Some(tracks) = tj.get("data").and_then(|d| d.as_array()) {
+                            for item in tracks {
+                                if let Some(t) = parse_deezer_track(item) {
+                                    out.push(t);
+                                    if out.len() >= limit {
+                                        return Ok(out);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}

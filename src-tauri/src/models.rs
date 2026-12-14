@@ -262,8 +262,10 @@ pub struct AppSettings {
     pub minimize_to_tray: bool,
     pub audio_quality: String, // "lossless" | "high" | "normal"
     pub eq_enabled: bool,
-    pub eq_bands: [f32; 5],
+    pub eq_bands: Vec<f32>,
     pub eq_preset: String,
+    pub playback_speed: f32,
+    pub reverb_mix: f32,
     pub addons_config: serde_json::Value,
 }
 
@@ -337,8 +339,10 @@ impl Default for AppSettings {
             minimize_to_tray: true,
             audio_quality: "lossless".to_string(),
             eq_enabled: false,
-            eq_bands: [0.0, 0.0, 0.0, 0.0, 0.0],
+            eq_bands: vec![0.0; 10],
             eq_preset: "flat".to_string(),
+            playback_speed: 1.0,
+            reverb_mix: 0.0,
             addons_config: serde_json::json!({}),
         }
     }

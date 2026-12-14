@@ -504,7 +504,7 @@
     z-index: 1;
     flex: 1;
     min-height: 0;
-    padding: 0 18px;
+    padding: 4px 18px 10px;
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
@@ -705,10 +705,11 @@
   }
 
   .center-controls {
+    position: relative;
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 3px;
+    justify-content: center;
+    height: 100%;
   }
 
   .transport {
@@ -748,12 +749,19 @@
   }
 
   .time-readout {
+    position: absolute;
+    bottom: -4px;
+    left: 50%;
+    transform: translateX(-50%);
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: 9.5px;
+    line-height: 1;
     color: rgba(255, 255, 255, 0.5);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
   }
 
   .time-readout .sep {

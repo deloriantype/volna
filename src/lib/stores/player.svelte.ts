@@ -208,6 +208,8 @@ export interface AppSettings {
   eq_enabled: boolean;
   eq_bands: number[];
   eq_preset: string;
+  playback_speed?: number;
+  reverb_mix?: number;
   addons_config?: any;
 }
 
@@ -1001,15 +1003,26 @@ class PlayerStore {
     }
   }
 
-  async setEq(enabled: boolean, bands: number[], preset: string) {
-    const clamped = bands.slice(0, 5).map((v) => Math.max(-12, Math.min(12, v)));
-    await invoke('set_eq', { enabled, bands: clamped, preset });
+  async setEq(enabled: boolean, bands: number[], preset: string, speed?: number, reverbMix?: number) {
+    const norm = Array.from({ length: 10 }, (_, i) => {
+      const raw = bands.length === 5 ? bands[Math.floor(i / 2)] : (bands[i] ?? 0);
+      return Math.max(-12, Math.min(12, raw));
+    });
+    await invoke('set_eq', {
+      enabled,
+      bands: norm,
+      preset,
+      speed: speed ?? this.settings?.playback_speed ?? 1.0,
+      reverbMix: reverbMix ?? this.settings?.reverb_mix ?? 0.0,
+    });
     if (this.settings) {
       this.settings = {
         ...this.settings,
         eq_enabled: enabled,
-        eq_bands: clamped,
+        eq_bands: norm,
         eq_preset: preset,
+        playback_speed: speed ?? this.settings.playback_speed ?? 1.0,
+        reverb_mix: reverbMix ?? this.settings.reverb_mix ?? 0.0,
       };
     }
   }

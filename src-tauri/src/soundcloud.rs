@@ -159,6 +159,43 @@ pub async fn search_tracks(
     Ok(tracks)
 }
 
+pub async fn get_related_tracks(
+    client: &reqwest::Client,
+    client_id: &str,
+    oauth_token: &str,
+    track_id: &str,
+    limit: usize,
+) -> Result<Vec<Track>> {
+    if client_id.is_empty() {
+        return Err(anyhow!("SoundCloud client_id is empty"));
+    }
+    let clean_id = track_id.strip_prefix("sc:").unwrap_or(track_id);
+    if clean_id.is_empty() {
+        return Ok(Vec::new());
+    }
+    let lim_str = limit.clamp(1, 50).to_string();
+    let mut req = client
+        .get(format!("{SC_API_V2}/tracks/{clean_id}/related"))
+        .query(&[("client_id", client_id), ("limit", lim_str.as_str())]);
+    if !oauth_token.trim().is_empty() {
+        req = req.header("Authorization", format!("OAuth {oauth_token}"));
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("SoundCloud related status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    let mut tracks = Vec::new();
+    if let Some(arr) = json.get("collection").and_then(|c| c.as_array()) {
+        for item in arr {
+            if let Some(t) = parse_sc_track(item) {
+                tracks.push(t);
+            }
+        }
+    }
+    Ok(tracks)
+}
+
 pub fn parse_sc_track(v: &Value) -> Option<Track> {
     let raw_id = v.get("id").and_then(|i| i.as_u64())?;
     let title = v

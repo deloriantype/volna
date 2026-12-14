@@ -679,11 +679,11 @@
     position: fixed;
     inset: 0;
     z-index: 400;
-    --poster-size: min(400px, 46vh, 38vw);
-    --content-size: calc(var(--poster-size) + 72px);
-    background: radial-gradient(65% 65% at 18% 22%, rgba(var(--dw-a), 0.28), transparent 60%),
-      radial-gradient(65% 65% at 82% 78%, rgba(var(--dw-b), 0.24), transparent 60%),
-      rgba(8, 8, 14, 0.52);
+    --poster-size: clamp(240px, min(48vh, 30vw), 520px);
+    --content-size: calc(var(--poster-size) + clamp(48px, 5vw, 96px));
+    background: radial-gradient(65% 65% at 18% 22%, rgba(var(--dw-a), 0.36), transparent 62%),
+      radial-gradient(65% 65% at 82% 78%, rgba(var(--dw-b), 0.32), transparent 62%),
+      rgba(8, 8, 14, 0.44);
     backdrop-filter: blur(42px) saturate(1.75);
     overflow: hidden;
     isolation: isolate;
@@ -701,8 +701,8 @@
     z-index: -2;
     background-size: cover;
     background-position: center;
-    filter: blur(84px) saturate(1.8) brightness(0.42);
-    opacity: 0.38;
+    filter: blur(68px) saturate(2.15) brightness(0.58);
+    opacity: 0.72;
     pointer-events: none;
     transform: translate3d(0, 0, 0) scale(1.15);
     animation: amAmbientDrift 28s ease-in-out infinite alternate;
@@ -727,7 +727,7 @@
     position: absolute;
     inset: -30%;
     z-index: -1;
-    opacity: 0.68;
+    opacity: 0.88;
     pointer-events: none;
     will-change: transform, opacity;
     background:
@@ -884,6 +884,19 @@
     will-change: transform;
   }
 
+  .poster-box::before {
+    content: '';
+    position: absolute;
+    inset: -14%;
+    z-index: -1;
+    border-radius: 36px;
+    background: radial-gradient(circle, rgba(var(--dw-a), 0.78) 0%, rgba(var(--dw-b), 0.42) 48%, transparent 74%);
+    filter: blur(44px) saturate(1.6);
+    opacity: calc(0.65 + var(--dw-fp, 0) * 0.35);
+    pointer-events: none;
+    transition: opacity 0.14s linear;
+  }
+
   .poster-box.paused .poster-media {
     box-shadow:
       0 14px 36px -12px rgba(0, 0, 0, 0.68),
@@ -1030,7 +1043,7 @@
     min-width: 0;
   }
   .fs-meta h2 {
-    font-size: 22px;
+    font-size: clamp(18px, 1.6vw, 28px);
     font-weight: 800;
     letter-spacing: -0.02em;
     white-space: nowrap;
@@ -1047,7 +1060,7 @@
     flex-shrink: 0;
   }
   .fs-meta p {
-    font-size: 14.5px;
+    font-size: clamp(13px, 1.05vw, 17px);
     color: hsla(0, 0%, 86%, 0.56);
     margin-top: 4px;
     white-space: nowrap;
@@ -1251,7 +1264,7 @@
   .lyrics-list {
     display: flex;
     flex-direction: column;
-    gap: 26px;
+    gap: clamp(18px, 2.2vh, 32px);
     padding: 42vh 6%;
   }
 
@@ -1294,7 +1307,7 @@
     margin: 0 auto;
     text-align: center;
     font-family: 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-    font-size: clamp(28px, 2.75vw, 44px);
+    font-size: clamp(22px, 2.7vw, 48px);
     font-weight: 800;
     letter-spacing: -0.022em;
     line-height: 1.24;
