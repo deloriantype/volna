@@ -144,7 +144,7 @@ export const DEFAULT_ADDONS_CONFIG: AddonsConfig = {
     hotkeys: true,
     showButton: false,
     perfProfile: 'max',
-    fpsLimit: '60',
+    fpsLimit: 'native',
     debugHud: false,
   },
   betterinfo: {
@@ -539,6 +539,9 @@ export const ADDONS_META: AddonMeta[] = [
             name: 'Частота кадров',
             type: 'select',
             options: [
+              { value: 'native', label: 'Частота монитора (Авто)' },
+              { value: '144', label: '144 кадров/с' },
+              { value: '120', label: '120 кадров/с' },
               { value: '60', label: '60 кадров/с' },
               { value: '30', label: '30 кадров/с' },
             ],

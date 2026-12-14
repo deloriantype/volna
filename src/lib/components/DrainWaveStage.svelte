@@ -980,6 +980,7 @@
 
     let raf = 0;
     let prevTs = performance.now();
+    let lastDrawTs = 0;
     let cachedSpeakerEl: HTMLCanvasElement | null = null;
     let cachedSpeakerCtx: CanvasRenderingContext2D | null = null;
     let smoothBass = 0;
@@ -994,6 +995,16 @@
     const frame = (ts: number) => {
       raf = requestAnimationFrame(frame);
       if (!player.stageOpen) return;
+
+      const lim = dw.fpsLimit ?? 'native';
+      const minStep =
+        lim === '30' ? 32.0
+        : lim === '60' ? 15.8
+        : lim === '120' ? 7.8
+        : lim === '144' ? 6.4
+        : 0;
+      if (minStep > 0 && ts - lastDrawTs < minStep) return;
+      lastDrawTs = ts;
 
       const dt = Math.min(0.1, (ts - prevTs) / 1000 || 0.016);
       prevTs = ts;

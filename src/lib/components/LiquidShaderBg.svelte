@@ -201,13 +201,21 @@
       raf = requestAnimationFrame(frame);
       if (document.hidden || player.fullscreenOpen || player.stageOpen) return;
 
-      const minStep = dw.fpsLimit === '30' ? 31 : 0;
+      const lim = dw.fpsLimit ?? 'native';
+      const minStep =
+        lim === '30' ? 32.0
+        : lim === '60' ? 15.8
+        : lim === '120' ? 7.8
+        : lim === '144' ? 6.4
+        : 0;
       if (minStep > 0 && now - lastDraw < minStep) return;
+      const dt = Math.min(0.1, (now - (lastDraw || now)) / 1000 || 0.016);
       lastDraw = now;
 
       const enabled = dw.enabled;
       const targetBass = player.isPlaying ? player.telemetry.bass : 0;
-      smoothBass += (targetBass - smoothBass) * 0.18;
+      const bassAlpha = 1 - Math.exp(-dt * 12);
+      smoothBass += (targetBass - smoothBass) * bassAlpha;
 
       if (enabled && !isPersona) {
         const t = (now - start) / 1000;
@@ -221,8 +229,9 @@
       }
 
       if (coverWrapEl && enabled && dw.appBg) {
-        curPx += (targetPx - curPx) * 0.12;
-        curPy += (targetPy - curPy) * 0.12;
+        const panAlpha = 1 - Math.exp(-dt * 8);
+        curPx += (targetPx - curPx) * panAlpha;
+        curPy += (targetPy - curPy) * panAlpha;
         const sc = 1.1 + (dw.bgPulse && player.isPlaying ? smoothBass * 0.05 : 0);
         const tr = `translate3d(${curPx.toFixed(2)}px, ${curPy.toFixed(2)}px, 0) scale(${sc.toFixed(4)})`;
         if (tr !== lastCoverT) {
