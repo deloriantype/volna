@@ -152,6 +152,20 @@
     player.settingsOpen = false;
   }
 
+  function onPriorityToggle(enabled: boolean) {
+    if (!draft) return;
+    draft.like_priority_enabled = enabled;
+    if (enabled && !draft.like_priority_account) {
+      draft.like_priority_account = player.spAccount
+        ? 'spotify'
+        : player.account
+          ? 'yandex'
+          : player.scAccount
+            ? 'soundcloud'
+            : '';
+    }
+  }
+
   async function discoverSc() {
     if (!draft) return;
     try {
@@ -261,6 +275,42 @@
                 <input type="password" bind:value={draft.yandex_token} placeholder="y0_AgAAAA..." />
               </label>
             </details>
+          </div>
+
+          <div class="ym-auth-card">
+            <div class="ym-user">
+              <div>
+                <div class="ym-name">Куда сохранять лайки</div>
+                <div class="ym-sub">
+                  {#if draft.like_priority_enabled}
+                    Все лайки дублируются в выбранный аккаунт — с какой бы площадки трек ни был.
+                  {:else}
+                    Лайк сохраняется на площадке, где найден трек: ЯМ → Яндекс Музыка, SP → Spotify, SC → SoundCloud.
+                  {/if}
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:12px; margin-top:10px; flex-wrap:wrap">
+              <label style="display:flex; flex-direction:row; align-items:center; gap:8px; cursor:pointer; font-size:13px; width:auto">
+                <input
+                  type="checkbox"
+                  style="width:16px; height:16px; flex:none; margin:0; accent-color:#ff3b6b"
+                  checked={draft.like_priority_enabled}
+                  onchange={(e) => onPriorityToggle(e.currentTarget.checked)}
+                />
+                <span>Приоритетный аккаунт для всех лайков</span>
+              </label>
+              <select
+                bind:value={draft.like_priority_account}
+                disabled={!draft.like_priority_enabled}
+                style="width:auto; min-width:170px; height:32px;border-radius:9px;padding:0 10px;background:rgba(255,255,255,0.07);color:#fff;border:1px solid rgba(255,255,255,0.16);font:inherit;font-size:13px"
+              >
+                <option value="">— выберите —</option>
+                <option value="yandex">Яндекс Музыка{player.account ? '' : ' (не подключён)'}</option>
+                <option value="spotify">Spotify{player.spAccount ? '' : ' (не подключён)'}</option>
+                <option value="soundcloud">SoundCloud{player.scAccount ? '' : ' (не подключён)'}</option>
+              </select>
+            </div>
           </div>
 
           <div class="ym-auth-card">

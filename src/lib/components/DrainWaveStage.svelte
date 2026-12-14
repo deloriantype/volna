@@ -1182,10 +1182,7 @@
             <button
               class="dws-b dws-like"
               class:on={player.isLiked(track)}
-              onclick={(e) => {
-                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                player.toggleLike(track, { left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-              }}
+              onclick={() => player.toggleLike(track)}
               title="Нравится"
             >
               <Heart size={16} fill={player.isLiked(track) ? 'currentColor' : 'none'} />

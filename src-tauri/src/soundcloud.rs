@@ -86,6 +86,47 @@ pub async fn verify_token(
     })
 }
 
+/// Adds or removes a track from the user's SoundCloud favorites (track likes).
+/// SoundCloud track ids are stored as "sc:<numeric>"; the favorites API takes
+/// the numeric id in the URL path.
+pub async fn set_track_like(
+    client: &reqwest::Client,
+    client_id: &str,
+    oauth_token: &str,
+    user_id: u64,
+    track_id: &str,
+    liked: bool,
+) -> Result<()> {
+    if oauth_token.trim().is_empty() {
+        return Err(anyhow!("SoundCloud oauth_token is empty"));
+    }
+    let raw_id = track_id.strip_prefix("sc:").unwrap_or(track_id);
+    if raw_id.is_empty() || !raw_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err(anyhow!("SoundCloud: некорректный id трека для лайка: {track_id}"));
+    }
+    let url = format!("{SC_API_V2}/users/{user_id}/favorites/{raw_id}");
+    let method = if liked { reqwest::Method::PUT } else { reqwest::Method::DELETE };
+    let mut req = client
+        .request(method, &url)
+        .header("Authorization", format!("OAuth {oauth_token}"));
+    if !client_id.trim().is_empty() {
+        req = req.query(&[("client_id", client_id)]);
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        let status = resp.status().as_u16();
+        let body = resp.text().await.unwrap_or_default();
+        let short: String = body.chars().take(160).collect();
+        return Err(anyhow!(
+            "SoundCloud favorite {} HTTP {}: {}",
+            if liked { "add" } else { "remove" },
+            status,
+            short.trim()
+        ));
+    }
+    Ok(())
+}
+
 pub async fn get_liked_tracks(
     client: &reqwest::Client,
     client_id: &str,

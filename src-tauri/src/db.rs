@@ -63,6 +63,10 @@ impl Database {
                 track_key TEXT PRIMARY KEY,
                 yandex_id TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS soundcloud_like_links (
+                track_key TEXT PRIMARY KEY,
+                soundcloud_id TEXT NOT NULL
+            );
             ",
         )?;
 
@@ -424,6 +428,37 @@ impl Database {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "DELETE FROM yandex_like_links WHERE track_key = ?1",
+            params![track_key],
+        )?;
+        Ok(())
+    }
+
+    /// Remembers which SoundCloud track a liked track from another source was
+    /// mirrored to, so an unlike removes the same track.
+    pub fn set_soundcloud_like_link(&self, track_key: &str, soundcloud_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO soundcloud_like_links (track_key, soundcloud_id) VALUES (?1, ?2)
+             ON CONFLICT(track_key) DO UPDATE SET soundcloud_id = excluded.soundcloud_id",
+            params![track_key, soundcloud_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_soundcloud_like_link(&self, track_key: &str) -> Option<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT soundcloud_id FROM soundcloud_like_links WHERE track_key = ?1",
+            params![track_key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    }
+
+    pub fn remove_soundcloud_like_link(&self, track_key: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM soundcloud_like_links WHERE track_key = ?1",
             params![track_key],
         )?;
         Ok(())
