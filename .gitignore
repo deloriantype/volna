@@ -2,6 +2,7 @@ node_modules/
 dist/
 src-tauri/target/
 installer/src-tauri/target/
+installer/src-tauri/gen/
 Volna-Setup.exe
 Volna-PulseSync/node_modules/
 Volna-PulseSync/build-target*/
