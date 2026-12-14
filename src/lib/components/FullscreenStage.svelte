@@ -41,6 +41,10 @@
   let userScrolling = $state(false);
   let controlsHover = $state(false);
   let scrollRaf = 0;
+  let scrollTargetTop = 0;
+  let scrollCurTop = 0;
+  let scrollVel = 0;
+  let scrollLastTs = 0;
 
   let spinBtn = $state<'shuffle' | 'repeat' | null>(null);
   let wobbleBtn = $state<'prev' | 'next' | 'queue' | null>(null);
@@ -116,21 +120,22 @@
     }
   });
 
-  // Pre-bake blurred cover once for cover-bg mode
+  // Pre-bake blurred cover once for both cover-bg and ambient mesh modes (avoids live 68px CSS blur)
   $effect(() => {
     const open = player.fullscreenOpen;
     const mode = bgMode;
     const url = track?.cover_url;
     const cv = fsCoverCanvas;
-    if (!open || mode !== 'cover' || !url || !cv) return;
+    if (!open || !url || !cv) return;
 
     let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       if (cancelled) return;
-      const w = 512;
-      const h = 288;
+      const isCoverMode = mode === 'cover';
+      const w = isCoverMode ? 512 : 384;
+      const h = isCoverMode ? 288 : 216;
       if (cv.width !== w || cv.height !== h) {
         cv.width = w;
         cv.height = h;
@@ -140,7 +145,9 @@
       const sc = Math.max(w / img.width, h / img.height) * 1.1;
       const dwImg = img.width * sc;
       const dh = img.height * sc;
-      ctx.filter = 'blur(22px) saturate(1.6) brightness(0.45)';
+      ctx.filter = isCoverMode
+        ? 'blur(22px) saturate(1.6) brightness(0.45)'
+        : 'blur(26px) saturate(1.9) brightness(0.55)';
       ctx.drawImage(img, (w - dwImg) / 2, (h - dh) / 2, dwImg, dh);
       ctx.filter = 'none';
     };
@@ -150,7 +157,7 @@
     };
   });
 
-  // Bug-free SyncLyrics auto-centering with 3s manual-wheel pause & instant open jump
+  // Critically-damped spring auto-centering (zero hitch on rapid line changes)
   $effect(() => {
     const open = player.fullscreenOpen;
     const panel = sidePanel;
@@ -168,31 +175,48 @@
     if (userScrolling || idx < 0) return;
     const el = lyricsBox.querySelector(`[data-line="${idx}"]`) as HTMLElement | null;
     if (el) {
-      const boxRect = lyricsBox.getBoundingClientRect();
-      const elRect = el.getBoundingClientRect();
-      const targetTop = Math.max(
-        0,
-        lyricsBox.scrollTop + (elRect.top - boxRect.top) - boxRect.height / 2 + elRect.height / 2
-      );
+      const targetTop = Math.max(0, el.offsetTop + el.offsetHeight / 2 - lyricsBox.clientHeight / 2);
       if (needInstant) {
-        if (scrollRaf) cancelAnimationFrame(scrollRaf);
+        if (scrollRaf) {
+          cancelAnimationFrame(scrollRaf);
+          scrollRaf = 0;
+        }
         lyricsBox.scrollTop = targetTop;
+        scrollCurTop = targetTop;
+        scrollTargetTop = targetTop;
+        scrollVel = 0;
       } else {
-        if (scrollRaf) cancelAnimationFrame(scrollRaf);
-        const startTop = lyricsBox.scrollTop;
-        const delta = targetTop - startTop;
-        if (Math.abs(delta) < 1) return;
-        const startTs = performance.now();
-        const durMs = 480;
-        const box = lyricsBox;
-        const step = (now: number) => {
-          if (userScrolling) return;
-          const p = Math.min(1, (now - startTs) / durMs);
-          const ease = 1 - Math.pow(1 - p, 4);
-          box.scrollTop = startTop + delta * ease;
-          if (p < 1) scrollRaf = requestAnimationFrame(step);
-        };
-        scrollRaf = requestAnimationFrame(step);
+        scrollTargetTop = targetTop;
+        if (!scrollRaf) {
+          scrollCurTop = lyricsBox.scrollTop;
+          scrollLastTs = performance.now();
+          const box = lyricsBox;
+          const omega = 9.5;
+          const stiffness = omega * omega;
+          const damping = 2 * omega;
+          const step = (now: number) => {
+            if (userScrolling) {
+              scrollRaf = 0;
+              return;
+            }
+            const dt = Math.min(0.05, Math.max(0.001, (now - scrollLastTs) / 1000));
+            scrollLastTs = now;
+            const disp = scrollCurTop - scrollTargetTop;
+            const acc = -stiffness * disp - damping * scrollVel;
+            scrollVel += acc * dt;
+            scrollCurTop += scrollVel * dt;
+            box.scrollTop = scrollCurTop;
+            if (Math.abs(scrollTargetTop - scrollCurTop) < 0.4 && Math.abs(scrollVel) < 2) {
+              box.scrollTop = scrollTargetTop;
+              scrollCurTop = scrollTargetTop;
+              scrollVel = 0;
+              scrollRaf = 0;
+              return;
+            }
+            scrollRaf = requestAnimationFrame(step);
+          };
+          scrollRaf = requestAnimationFrame(step);
+        }
       }
     }
   });
@@ -203,7 +227,12 @@
 
   function onLyricsWheel() {
     userScrolling = true;
-    if (scrollRaf) cancelAnimationFrame(scrollRaf);
+    if (scrollRaf) {
+      cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
+    }
+    scrollVel = 0;
+    scrollCurTop = lyricsBox?.scrollTop ?? 0;
     if (scrollTimer) clearTimeout(scrollTimer);
     scrollTimer = setTimeout(() => {
       userScrolling = false;
@@ -267,7 +296,7 @@
     class:is-split={isSplit}
     class:is-mirror={isSplit && mirror}
     class:controls-hidden={!controlsHover && !menuOpen && !seekDragging}
-    style="--dw-fp: {bass}; --dw-glowc: {glowColor};"
+    style="--dw-glowc: {glowColor};"
     role="dialog"
     tabindex="-1"
     onclick={() => (menuOpen = false)}
@@ -281,10 +310,7 @@
       ></canvas>
     {:else}
       {#if track.cover_url}
-        <div
-          class="fs-am-ambient"
-          style="background-image: url('{track.cover_url.replace('400x400', '1000x1000')}');"
-        ></div>
+        <canvas bind:this={fsCoverCanvas} class="fs-am-ambient"></canvas>
       {/if}
       <div
         class="fs-grad-bg"
@@ -308,7 +334,7 @@
       <div
         class="poster-box"
         class:paused={!player.isPlaying}
-        style="transform: scale({(player.isPlaying ? 1 : 0.92) * (coverPulse && player.isPlaying ? 1 + bass * 0.035 : 1)});"
+        style="--dw-fp: {bass}; transform: scale({(player.isPlaying ? 1 : 0.92) * (coverPulse && player.isPlaying ? 1 + bass * 0.035 : 1)});"
       >
         <div
           class="poster-media"
@@ -683,8 +709,7 @@
     --content-size: calc(var(--poster-size) + clamp(48px, 5vw, 96px));
     background: radial-gradient(65% 65% at 18% 22%, rgba(var(--dw-a), 0.36), transparent 62%),
       radial-gradient(65% 65% at 82% 78%, rgba(var(--dw-b), 0.32), transparent 62%),
-      rgba(8, 8, 14, 0.44);
-    backdrop-filter: blur(42px) saturate(1.75);
+      rgba(8, 8, 14, 0.88);
     overflow: hidden;
     isolation: isolate;
     animation: fsIn 0.28s cubic-bezier(0.16, 1, 0.3, 1);
@@ -698,12 +723,12 @@
   .fs-am-ambient {
     position: absolute;
     inset: -15%;
+    width: 130%;
+    height: 130%;
     z-index: -2;
-    background-size: cover;
-    background-position: center;
-    filter: blur(68px) saturate(2.15) brightness(0.58);
     opacity: 0.72;
     pointer-events: none;
+    will-change: transform;
     transform: translate3d(0, 0, 0) scale(1.15);
     animation: amAmbientDrift 28s ease-in-out infinite alternate;
   }
@@ -1241,6 +1266,8 @@
     left: 50vw;
     width: 47vw;
     z-index: 4;
+    contain: layout style;
+    transform: translateZ(0);
     animation: addFadeIn 0.55s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .fs-root.is-mirror .fs-additional-pane {
@@ -1257,6 +1284,8 @@
     overflow-x: hidden;
     overflow-y: auto;
     padding: 0 24px;
+    contain: layout style;
+    transform: translateZ(0);
     mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
   }
@@ -1316,36 +1345,36 @@
     color: #fff;
     cursor: pointer;
     opacity: 0.24;
-    filter: blur(1.3px);
+    transform: translate3d(0, 0, 0) scale(0.94);
     transform-origin: center center;
-    transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.42s ease, filter 0.42s ease;
+    will-change: transform, opacity;
+    contain: layout style;
+    transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .fs-lyrics-scroller:hover .fs-line,
   .fs-lyrics-scroller.user-scrolling .fs-line {
-    filter: none !important;
     opacity: 0.78;
   }
 
   .fs-line.active {
     opacity: 1 !important;
-    filter: none !important;
     color: #fff !important;
-    transform: scale(1.13);
+    transform: translate3d(0, 0, 0) scale(1.12);
     text-shadow: 0 0 34px var(--dw-glowc), 0 2px 22px rgba(0, 0, 0, 0.65);
   }
 
   .lp-pulse .fs-line.active {
-    transform: scale(calc(1.13 + var(--dw-fp, 0) * 0.03));
+    transform: translate3d(0, 0, 0) scale(1.13);
     text-shadow: 0 0 28px var(--dw-glowc);
   }
 
-  .anim-spring .fs-line { transform: scale(0.92); }
-  .anim-spring .fs-line.active { transform: scale(1.13); }
+  .anim-spring .fs-line { transform: translate3d(0, 0, 0) scale(0.92); }
+  .anim-spring .fs-line.active { transform: translate3d(0, 0, 0) scale(1.13); }
 
-  .anim-wave .fs-line { transform: scale(0.92); }
+  .anim-wave .fs-line { transform: translate3d(0, 0, 0) scale(0.92); }
   .anim-wave .fs-line.active {
-    transform: scale(1.12);
+    transform: translate3d(0, 0, 0) scale(1.12);
     background: linear-gradient(105deg, rgba(255, 255, 255, 0.92) 30%, #fff 50%, rgb(var(--dw-b)) 65%, rgba(255, 255, 255, 0.95) 80%);
     background-size: 240% 100%;
     -webkit-background-clip: text;
@@ -1355,10 +1384,10 @@
   }
   @keyframes dwFsWaveSweep { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 
-  .anim-cinema .fs-line { opacity: 0.2; filter: blur(1.8px); transform: scale(0.91); }
-  .anim-cinema .fs-line.active { transform: scale(1.13); }
+  .anim-cinema .fs-line { opacity: 0.22; transform: translate3d(0, 0, 0) scale(0.91); }
+  .anim-cinema .fs-line.active { transform: translate3d(0, 0, 0) scale(1.13); }
 
-  .anim-neon .fs-line { position: relative; padding-bottom: 8px; transform: scale(0.92); }
+  .anim-neon .fs-line { position: relative; padding-bottom: 8px; transform: translate3d(0, 0, 0) scale(0.92); }
   .anim-neon .fs-line::after {
     content: '';
     position: absolute;
@@ -1373,11 +1402,11 @@
     transform: translateX(-50%) scaleX(0);
     transition: transform 0.28s cubic-bezier(0.22, 1.22, 0.36, 1), opacity 0.18s ease;
   }
-  .anim-neon .fs-line.active { transform: scale(1.12); }
+  .anim-neon .fs-line.active { transform: translate3d(0, 0, 0) scale(1.12); }
   .anim-neon .fs-line.active::after { opacity: 1; transform: translateX(-50%) scaleX(1); }
 
-  .anim-clean .fs-line { transform: scale(0.94); }
-  .anim-clean .fs-line.active { transform: scale(1.11); }
+  .anim-clean .fs-line { transform: translate3d(0, 0, 0) scale(0.94); }
+  .anim-clean .fs-line.active { transform: translate3d(0, 0, 0) scale(1.11); }
 
   .lyrics-plain { padding: 48px 0; white-space: pre-wrap; font-size: 18px; line-height: 1.65; color: rgba(255, 255, 255, 0.85); text-align: center; }
   .lyrics-empty { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 16px; color: rgba(255, 255, 255, 0.45); }
