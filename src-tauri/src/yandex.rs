@@ -1,5 +1,6 @@
 use crate::models::{
-    Album, AlbumDetail, Artist, ArtistDetail, LandingData, LyricsData, LyricsLine, Playlist, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, LandingData, LyricsData, LyricsLine, LyricsWord,
+    Playlist, Track,
     TrackSource, YandexAccountInfo,
 };
 use anyhow::{anyhow, Result};
@@ -1340,30 +1341,107 @@ fn clean_html_lyrics(raw: &str) -> String {
         .to_string()
 }
 
+fn parse_lrc_timestamp_ms(ts: &str) -> Option<u64> {
+    let parts: Vec<&str> = ts.trim().split(':').collect();
+    if parts.len() != 2 {
+        return None;
+    }
+    let mins = parts[0].parse::<u64>().ok()?;
+    let secs = parts[1].replace(',', ".").parse::<f64>().ok()?;
+    Some(mins * 60_000 + (secs * 1000.0).round() as u64)
+}
+
+fn parse_enhanced_lrc_words(raw_text: &str) -> (String, Vec<LyricsWord>) {
+    if !raw_text.contains('<') {
+        return (raw_text.trim().to_string(), Vec::new());
+    }
+    let mut clean = String::with_capacity(raw_text.len());
+    let mut words = Vec::new();
+    let mut rest = raw_text;
+    let mut current_ts: Option<u64> = None;
+
+    while let Some(lt) = rest.find('<') {
+        let before = &rest[..lt];
+        if !before.is_empty() {
+            clean.push_str(before);
+            if let Some(ts) = current_ts {
+                for tok in before.split_whitespace() {
+                    if !tok.is_empty() {
+                        words.push(LyricsWord {
+                            time_ms: ts,
+                            text: tok.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        let after_lt = &rest[lt + 1..];
+        if let Some(gt) = after_lt.find('>') {
+            let tag = &after_lt[..gt];
+            if let Some(ts) = parse_lrc_timestamp_ms(tag) {
+                current_ts = Some(ts);
+            } else {
+                // Keep non-timestamp angle brackets intact
+                clean.push('<');
+                clean.push_str(tag);
+                clean.push('>');
+            }
+            rest = &after_lt[gt + 1..];
+        } else {
+            clean.push_str(&rest[lt..]);
+            rest = "";
+            break;
+        }
+    }
+    if !rest.is_empty() {
+        clean.push_str(rest);
+        if let Some(ts) = current_ts {
+            for tok in rest.split_whitespace() {
+                if !tok.is_empty() {
+                    words.push(LyricsWord {
+                        time_ms: ts,
+                        text: tok.to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    let clean_text = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    (clean_text, words)
+}
+
 fn parse_lrc(raw: &str) -> Vec<LyricsLine> {
     let mut out = Vec::new();
     for line in raw.lines() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with('[') {
+        let mut rest = line.trim();
+        if !rest.starts_with('[') {
             continue;
         }
-        let Some(end) = trimmed.find(']') else {
-            continue;
-        };
-        let ts = &trimmed[1..end];
-        let text = trimmed[end + 1..].trim().to_string();
-        let parts: Vec<&str> = ts.split(':').collect();
-        if parts.len() != 2 {
+        let mut timestamps = Vec::new();
+        while rest.starts_with('[') {
+            let Some(end) = rest.find(']') else {
+                break;
+            };
+            let ts_str = &rest[1..end];
+            if let Some(ms) = parse_lrc_timestamp_ms(ts_str) {
+                timestamps.push(ms);
+                rest = rest[end + 1..].trim_start();
+            } else {
+                break;
+            }
+        }
+        if timestamps.is_empty() {
             continue;
         }
-        let Ok(mins) = parts[0].parse::<u64>() else {
-            continue;
-        };
-        let Ok(secs) = parts[1].parse::<f64>() else {
-            continue;
-        };
-        let time_ms = mins * 60_000 + (secs * 1000.0) as u64;
-        out.push(LyricsLine { time_ms, text });
+        let (clean_text, words) = parse_enhanced_lrc_words(rest);
+        for time_ms in timestamps {
+            out.push(LyricsLine {
+                time_ms,
+                text: clean_text.clone(),
+                words: words.clone(),
+            });
+        }
     }
     out.sort_by_key(|l| l.time_ms);
     out

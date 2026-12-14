@@ -114,9 +114,17 @@ pub struct Playlist {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LyricsWord {
+    pub time_ms: u64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LyricsLine {
     pub time_ms: u64,
     pub text: String,
+    #[serde(default)]
+    pub words: Vec<LyricsWord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

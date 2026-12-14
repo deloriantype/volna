@@ -140,6 +140,7 @@ export const DEFAULT_ADDONS_CONFIG: AddonsConfig = {
     chantFx: 'auto',
     lyricsStyle: 'apple',
     lyricsOffset: 100,
+    vocalSync: true,
     hotkeys: true,
     showButton: false,
     perfProfile: 'max',
@@ -433,6 +434,12 @@ export const ADDONS_META: AddonMeta[] = [
           { id: 'lyrics', name: 'Показывать текст', type: 'boolean' },
           { id: 'extLyrics', name: 'Текст из LRCLIB / Genius', type: 'boolean' },
           { id: 'autoLyrics', name: 'Открывать текст автоматически', type: 'boolean' },
+          {
+            id: 'vocalSync',
+            name: 'Аудио-привязка слов к вокалу',
+            description: 'Точная синхронизация слов по слогам, паузам и атакам вокала в FFT-спектре',
+            type: 'boolean',
+          },
           { id: 'smartDirector', name: 'Умный режиссёр по тексту', description: 'Анализ припевов, дропов, вопросов/ответов, криков и шёпота — автоподбор композиции, стиля и анимации слов', type: 'boolean' },
           {
             id: 'lyricsMode',

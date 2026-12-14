@@ -69,10 +69,11 @@
         return rawLines.map((text, i) => ({
           time_ms: Math.round(startMs + (i / rawLines.length) * spanMs),
           text,
+          words: undefined as { time_ms: number; text: string }[] | undefined,
         }));
       }
     }
-    return [] as { time_ms: number; text: string }[];
+    return [] as { time_ms: number; text: string; words?: { time_ms: number; text: string }[] }[];
   });
 
   // #6 Pure visualizer mode automatically activates when a track has no lyrics
@@ -172,6 +173,7 @@
       runTail: boolean;
       cens: boolean;
       kw: string;
+      exact?: boolean;
       bkText?: string;
       bkDur?: number;
     }
@@ -465,7 +467,13 @@
       else fxGlitch(r.rep, r.count, w.dur);
     };
 
-    const showLine = (text: string, lineDur: number, startAt: number, idx: number) => {
+    const showLine = (
+      text: string,
+      lineDur: number,
+      startAt: number,
+      idx: number,
+      lineWords?: { time_ms: number; text: string }[]
+    ) => {
       if (!lyrEl) return;
       dropLine();
 
@@ -596,14 +604,69 @@
         i = j;
       }
 
-      const wt = words.map((w, i) => {
+      const SHORT_FUNC_WORDS = new Set([
+        'в', 'с', 'к', 'и', 'а', 'у', 'о', 'я', 'на', 'не', 'но', 'да', 'то',
+        'по', 'за', 'из', 'от', 'до', 'бы', 'же', 'ли', 'a', 'i', 'in', 'on',
+        'to', 'of', 'it', 'is',
+      ]);
+
+      const wordWeight = (w: string, i: number): number => {
         const rp = rps[i];
-        return (rp && !rp.run ? rp.count * 3 + 2 : w.length + 2) * (toks[i].bk ? 0.8 : 1);
-      });
-      const total = wt.reduce((a, b) => a + b, 0) || 1;
+        const clean = w.toLowerCase().replace(/[^а-яёa-z0-9]/gi, '');
+        let base: number;
+        if (rp && !rp.run) {
+          const syl = clean.match(/[аеёиоуыэюяaeiouy]+/gi)?.length ?? 0;
+          base = Math.max(Math.max(1, syl), rp.count * 1.4);
+        } else if (SHORT_FUNC_WORDS.has(clean)) {
+          base = 0.55;
+        } else {
+          const syl = clean.match(/[аеёиоуыэюяaeiouy]+/gi)?.length ?? 0;
+          base = Math.max(1, syl);
+        }
+        if (toks[i].bk) base *= 0.78;
+        const lastCh = w.slice(-1);
+        let pause = 0;
+        if (lastCh === ',') pause = 0.55;
+        else if (lastCh === '—' || lastCh === '–') pause = 0.45;
+        else if (lastCh === ';' || lastCh === ':') pause = 0.65;
+        else if (lastCh === '.' || lastCh === '!' || lastCh === '?' || lastCh === '…') pause = 0.85;
+        return base + pause;
+      };
+
+      const wt = words.map((w, i) => wordWeight(w, i));
+      const totalWeight = wt.reduce((a, b) => a + b, 0) || 1;
+      const naturalSpan = Math.max(0.85, totalWeight * 0.25);
+      const activeSpan = Math.min(lineDur * 0.88, Math.max(lineDur * 0.42, naturalSpan));
       let acc = 0;
       const effMode = plan ? plan.mode : (dw.lyricsMode ?? 'words');
       const useCensor = dw.censorFx ?? true;
+
+      // Align Enhanced LRC exact word timestamps if present
+      const matchedExactTimes: (number | null)[] = new Array(words.length).fill(null);
+      if (lineWords && lineWords.length > 0 && effMode !== 'line') {
+        let lwPtr = 0;
+        for (let i = 0; i < words.length; i++) {
+          const tokNorm = norm(words[i]);
+          if (lwPtr < lineWords.length) {
+            let found = -1;
+            const limit = Math.min(lineWords.length, lwPtr + 3);
+            for (let j = lwPtr; j < limit; j++) {
+              const lwNorm = norm(lineWords[j].text);
+              if (lwNorm && tokNorm && (lwNorm === tokNorm || lwNorm.includes(tokNorm) || tokNorm.includes(lwNorm))) {
+                found = j;
+                break;
+              }
+            }
+            if (found >= 0) {
+              matchedExactTimes[i] = Math.max(0, lineWords[found].time_ms / 1000 - startAt);
+              lwPtr = found + 1;
+            } else if (lineWords.length === words.length) {
+              matchedExactTimes[i] = Math.max(0, lineWords[i].time_ms / 1000 - startAt);
+              lwPtr = i + 1;
+            }
+          }
+        }
+      }
 
       const list: WordEntry[] = words.map((w, i) => {
         const s = document.createElement('span');
@@ -645,9 +708,17 @@
         }
 
         el.appendChild(s);
-        const t = effMode === 'line' ? i * 0.045 : (acc / total) * lineDur * 0.82;
+        const exactT = matchedExactTimes[i];
+        const fallbackT = effMode === 'line' ? i * 0.045 : (acc / totalWeight) * activeSpan;
+        const t = exactT !== null ? exactT : fallbackT;
         acc += wt[i];
-        const wd = effMode === 'line' ? lineDur * 0.6 : (wt[i] / total) * lineDur * 0.82;
+        let wd: number;
+        if (exactT !== null) {
+          const nextExact = matchedExactTimes.slice(i + 1).find((x): x is number => x !== null);
+          wd = nextExact !== undefined ? Math.max(0.12, nextExact - exactT) : Math.max(0.2, lineDur - exactT);
+        } else {
+          wd = effMode === 'line' ? lineDur * 0.6 : (wt[i] / totalWeight) * activeSpan;
+        }
         const entry: WordEntry = {
           el: s,
           t,
@@ -658,6 +729,7 @@
           runTail: tail[i],
           cens,
           kw,
+          exact: exactT !== null,
         };
         if (toks[i].bk && toks[i].first) entry.bkText = toks[i].grpText;
         return entry;
@@ -914,6 +986,8 @@
     let smoothKick = 0;
     let smoothPos = 0;
     let lastTelPos = -1;
+    let prevVocalEnergy = 0;
+    let avgVocalFlux = 0.02;
     let lastCurText = '';
     let lastDurText = '';
 
@@ -928,16 +1002,29 @@
       // Interpolate audio position & smooth bass/kick for 120fps+ fluidity
       const telPos = player.telemetry.position_sec;
       const playSpeed = player.settings?.playback_speed ?? 1.0;
-      if (Math.abs(telPos - lastTelPos) > 0.001) {
-        if (Math.abs(telPos - smoothPos) > 0.25 || !player.isPlaying) {
-          smoothPos = telPos;
-        } else {
-          smoothPos += (telPos - smoothPos) * Math.min(1, dt * 12);
-        }
-        lastTelPos = telPos;
-      } else if (player.isPlaying) {
+      if (player.isPlaying) {
         smoothPos += dt * playSpeed;
       }
+      if (Math.abs(telPos - lastTelPos) > 0.001) {
+        if (Math.abs(telPos - smoothPos) > 0.14 || !player.isPlaying) {
+          smoothPos = telPos;
+        } else {
+          smoothPos += (telPos - smoothPos) * 0.35;
+        }
+        lastTelPos = telPos;
+      }
+
+      // Compute 300Hz-3.5kHz vocal band energy & onset flux from 60Hz FFT spectrum
+      const spec = player.telemetry.spectrum;
+      let vocalEnergy = 0;
+      if (player.isPlaying && spec && spec.length >= 16) {
+        let sum = 0;
+        for (let b = 4; b < 16; b++) sum += spec[b] ?? 0;
+        vocalEnergy = sum / 12;
+      }
+      const vocalFlux = Math.max(0, vocalEnergy - prevVocalEnergy);
+      prevVocalEnergy = vocalEnergy;
+      avgVocalFlux = avgVocalFlux * 0.92 + vocalFlux * 0.08;
 
       const rawPulse = player.isPlaying ? player.telemetry.bass : 0;
       const rawKick = player.isPlaying ? player.telemetry.beat_impulse : 0;
@@ -1075,7 +1162,7 @@
             const med = durs.length ? durs.slice().sort((a, b) => a - b)[durs.length >> 1] : 3.2;
             const rawDur = Number.isFinite(nxStartSec) && nxStartSec - curStartSec > 0.4 ? nxStartSec - curStartSec : med;
             const lineDur = clamp(rawDur, 0.8, 9);
-            showLine(text, lineDur, curStartSec, idx);
+            showLine(text, lineDur, curStartSec, idx, lines[idx].words);
           }
         }
 
@@ -1122,17 +1209,50 @@
         endIntro();
       }
 
-      // Word-by-word progressive reveal inside current line (anchored to track time tPos)
+      // Word-by-word progressive reveal inside current line (anchored to track time tPos + vocal FFT onset)
       if (curLine) {
         const elapsed = Math.max(0, tPos - curLine.start);
+        const useVocalSnap = (dw.vocalSync ?? true) && (dw.lyricsMode ?? 'words') !== 'line';
+        const vocalAttack = vocalFlux > Math.max(0.032, avgVocalFlux * 1.85);
         let lastShown = -1;
         for (let i = 0; i < curLine.words.length; i++) {
           const w = curLine.words[i];
-          if (!w.shown && w.t <= elapsed) {
-            w.shown = true;
-            w.el.classList.add('in');
-            if ((w.rp || w.cens || w.bkText || w.kw) && elapsed - w.t < 0.6) {
-              triggerFx(w);
+          if (!w.shown) {
+            if (w.exact || !useVocalSnap) {
+              if (w.t <= elapsed) {
+                w.shown = true;
+                w.el.classList.add('in');
+                if ((w.rp || w.cens || w.bkText || w.kw) && elapsed - w.t < 0.6) {
+                  triggerFx(w);
+                }
+              }
+            } else if (w.t <= elapsed) {
+              const holdSilence = i > 0 && vocalEnergy < 0.035 && elapsed - w.t < 0.075;
+              if (!holdSilence) {
+                w.shown = true;
+                w.el.classList.add('in');
+                if ((w.rp || w.cens || w.bkText || w.kw) && elapsed - w.t < 0.6) {
+                  triggerFx(w);
+                }
+              }
+            } else if (
+              i > 0 &&
+              curLine.words[i - 1].shown &&
+              w.t - elapsed <= 0.095 &&
+              (vocalAttack || (kick > 0.35 && w.t - elapsed <= 0.06))
+            ) {
+              const delta = (w.t - elapsed) * 0.35;
+              w.shown = true;
+              w.el.classList.add('in');
+              if ((w.rp || w.cens || w.bkText || w.kw) && elapsed - w.t < 0.6) {
+                triggerFx(w);
+              }
+              for (let k = i + 1; k < curLine.words.length; k++) {
+                const wk = curLine.words[k];
+                if (!wk.exact && !wk.shown) {
+                  wk.t = Math.max(elapsed + (k - i) * 0.05, wk.t - delta);
+                }
+              }
             }
           }
           if (w.shown) lastShown = i;
@@ -1348,41 +1468,6 @@
       <pre class="dws-hud">{hudText}</pre>
     {/if}
 
-    <!-- #4 Скрытый быстрый переключатель пресетов (появляется при наведении в угол) -->
-    <div
-      class="dws-quick-zone"
-      role="presentation"
-      onclick={(e) => e.stopPropagation()}
-      ondblclick={(e) => e.stopPropagation()}
-    >
-      <div class="dws-quick-bar">
-        {#each [
-          ['crt', 'CRT'],
-          ['minimal', 'Минимал'],
-          ['vinyl', '3D-Винил'],
-          ['visualizer', 'Визуал'],
-        ] as [id, label]}
-          <button
-            type="button"
-            class="dws-qbtn"
-            class:active={layout === id}
-            onclick={() => player.updateAddon('drainwave', { stageLayout: id })}
-          >
-            {label}
-          </button>
-        {/each}
-        <button
-          type="button"
-          class="dws-qbtn"
-          class:active={liveCamera}
-          onclick={() => player.updateAddon('drainwave', { liveCamera: !liveCamera })}
-          title="Живая камера и световые дропы"
-        >
-          Камера
-        </button>
-      </div>
-    </div>
-
     <button class="dws-close" onclick={() => (player.stageOpen = false)} title="Закрыть сцену (Esc / Ctrl+Shift+B)">
       <X size={18} />
     </button>
@@ -1459,50 +1544,6 @@
       radial-gradient(50% 50% at 80% 75%, rgba(var(--dw-b), 0.38), transparent 65%);
     mix-blend-mode: screen;
     transition: opacity 0.1s linear;
-  }
-
-  .dws-quick-zone {
-    position: fixed;
-    left: 22px;
-    bottom: 22px;
-    z-index: 30;
-    padding: 8px;
-  }
-  .dws-quick-bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-    border-radius: 99px;
-    background: rgba(12, 12, 18, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    backdrop-filter: blur(16px);
-    opacity: 0;
-    transform: translateY(6px);
-    transition: opacity 0.2s ease, transform 0.2s ease;
-  }
-  .dws-quick-zone:hover .dws-quick-bar {
-    opacity: 1;
-    transform: none;
-  }
-  .dws-qbtn {
-    padding: 5px 10px;
-    border-radius: 99px;
-    border: none;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.72);
-    font-size: 11.5px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-  }
-  .dws-qbtn:hover {
-    color: #fff;
-    background: rgba(255, 255, 255, 0.12);
-  }
-  .dws-qbtn.active {
-    background: rgb(var(--dw-b));
-    color: #fff;
   }
 
   .dws-video {
