@@ -514,7 +514,7 @@
     position: relative;
   }
 
-  .pb-more-menu {
+  .pb-more-wrap .pb-more-menu {
     position: absolute;
     right: 0;
     bottom: 38px;
@@ -525,6 +525,14 @@
     flex-direction: column;
     gap: 2px;
     z-index: 80;
+    /* own frosted backdrop so text behind the menu never bleeds through */
+    background: rgba(16, 16, 24, 0.9);
+    -webkit-backdrop-filter: blur(26px) saturate(1.5);
+    backdrop-filter: blur(26px) saturate(1.5);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      0 18px 44px -12px rgba(0, 0, 0, 0.78),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
 
   .pb-mi {
