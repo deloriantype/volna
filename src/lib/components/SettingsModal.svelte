@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, RefreshCw, DownloadCloud, LogIn, LogOut, ShieldCheck, Copy, Zap } from 'lucide-svelte';
+  import { X, RefreshCw, DownloadCloud, LogIn, LogOut, ShieldCheck, Copy, Zap, ChevronDown } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { check } from '@tauri-apps/plugin-updater';
   import { player, type AppSettings, type HotkeysConfig, type DpiTargetProbe } from '../stores/player.svelte';
@@ -35,6 +35,81 @@
   let dpiProbes = $state<DpiTargetProbe[]>([]);
   let dpiTesting = $state(false);
   let dpiAutoSelecting = $state(false);
+
+  // Priority like account dropdown (custom styled popover instead of a native select)
+  let prioOpen = $state(false);
+  let prioBtn = $state<HTMLButtonElement | undefined>();
+  let prioPos = $state({ right: 0, top: 0, width: 220 });
+
+  function prioOptions() {
+    return [
+      { id: 'yandex', label: 'Яндекс Музыка', connected: !!player.account },
+      { id: 'spotify', label: 'Spotify', connected: !!player.spAccount },
+      { id: 'soundcloud', label: 'SoundCloud', connected: !!player.scAccount },
+    ];
+  }
+
+  function prioLabel(id: string): string {
+    return prioOptions().find((o) => o.id === id)?.label || '— аккаунт —';
+  }
+
+  function togglePrioMenu() {
+    if (!draft || !draft.like_priority_enabled) return;
+    if (!prioOpen && prioBtn) {
+      const r = prioBtn.getBoundingClientRect();
+      prioPos = {
+        right: Math.max(8, Math.round(window.innerWidth - r.right)),
+        top: Math.round(r.bottom + 6),
+        width: Math.max(210, Math.round(r.width)),
+      };
+    }
+    prioOpen = !prioOpen;
+  }
+
+  function choosePrio(id: string) {
+    if (draft) {
+      draft.like_priority_account = id;
+      // the dropdown is disabled until the checkbox is on — selecting enables it
+      draft.like_priority_enabled = true;
+    }
+    prioOpen = false;
+  }
+
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
+
+  $effect(() => {
+    if (!draft) prioOpen = false;
+  });
+
+  $effect(() => {
+    if (!prioOpen) return;
+    const close = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (t && t.closest && (t.closest('[data-prio-pop]') || t.closest('[data-prio-btn]'))) return;
+      prioOpen = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') prioOpen = false;
+    };
+    const onResize = () => {
+      prioOpen = false;
+    };
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', onResize);
+    };
+  });
 
   async function refreshDpiStatus() {
     try {
@@ -279,7 +354,7 @@
 
           <div class="ym-auth-card">
             <div class="ym-user">
-              <div>
+              <div style="min-width:0">
                 <div class="ym-name">Куда сохранять лайки</div>
                 <div class="ym-sub">
                   {#if draft.like_priority_enabled}
@@ -289,29 +364,55 @@
                   {/if}
                 </div>
               </div>
-            </div>
-            <div style="display:flex; align-items:center; gap:12px; margin-top:10px; flex-wrap:wrap">
-              <label style="display:flex; flex-direction:row; align-items:center; gap:8px; cursor:pointer; font-size:13px; width:auto">
-                <input
-                  type="checkbox"
-                  style="width:16px; height:16px; flex:none; margin:0; accent-color:#ff3b6b"
-                  checked={draft.like_priority_enabled}
-                  onchange={(e) => onPriorityToggle(e.currentTarget.checked)}
-                />
-                <span>Приоритетный аккаунт для всех лайков</span>
-              </label>
-              <select
-                bind:value={draft.like_priority_account}
-                disabled={!draft.like_priority_enabled}
-                style="width:auto; min-width:170px; height:32px;border-radius:9px;padding:0 10px;background:rgba(255,255,255,0.07);color:#fff;border:1px solid rgba(255,255,255,0.16);font:inherit;font-size:13px"
+              <button
+                type="button"
+                class="sec-btn prio-select"
+                class:open={prioOpen}
+                class:off={!draft.like_priority_enabled}
+                data-prio-btn
+                bind:this={prioBtn}
+                onclick={togglePrioMenu}
               >
-                <option value="">— выберите —</option>
-                <option value="yandex">Яндекс Музыка{player.account ? '' : ' (не подключён)'}</option>
-                <option value="spotify">Spotify{player.spAccount ? '' : ' (не подключён)'}</option>
-                <option value="soundcloud">SoundCloud{player.scAccount ? '' : ' (не подключён)'}</option>
-              </select>
+                <span class="prio-val">{draft.like_priority_account ? prioLabel(draft.like_priority_account) : 'Выбрать аккаунт'}</span>
+                <ChevronDown size={14} />
+              </button>
             </div>
+            <label class="prio-check">
+              <input
+                type="checkbox"
+                style="width:16px; height:16px; flex:none; margin:0; accent-color:#ff3b6b"
+                checked={draft.like_priority_enabled}
+                onchange={(e) => onPriorityToggle(e.currentTarget.checked)}
+              />
+              <span>Приоритетный аккаунт для всех лайков</span>
+            </label>
           </div>
+
+          {#if prioOpen && draft}
+            <div
+              use:portal
+              data-prio-pop
+              class="prio-pop"
+              style={`right:${prioPos.right}px; top:${prioPos.top}px; min-width:${prioPos.width}px`}
+            >
+              {#each prioOptions() as opt}
+                <button
+                  type="button"
+                  class="prio-opt"
+                  class:active={draft.like_priority_account === opt.id}
+                  onclick={() => choosePrio(opt.id)}
+                >
+                  <span class="prio-opt-name">{opt.label}</span>
+                  {#if !opt.connected}
+                    <span class="prio-opt-note">не подключён</span>
+                  {/if}
+                  {#if draft.like_priority_account === opt.id}
+                    <span class="prio-opt-tick">✓</span>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
 
           <div class="ym-auth-card">
             {#if player.scAccount}
@@ -350,11 +451,6 @@
               </div>
             </details>
           </div>
-
-          <label>
-            Прокси только для SoundCloud (SOCKS5 / HTTP, опционально)
-            <input bind:value={draft.soundcloud_proxy} placeholder="socks5://127.0.0.1:10808 или http://127.0.0.1:8080" />
-          </label>
 
           <div class="ym-auth-card">
             {#if player.spAccount}
@@ -427,6 +523,11 @@
               </div>
             </details>
           </div>
+
+          <label>
+            Прокси только для SoundCloud (SOCKS5 / HTTP, опционально)
+            <input bind:value={draft.soundcloud_proxy} placeholder="socks5://127.0.0.1:10808 или http://127.0.0.1:8080" />
+          </label>
 
           <div class="ym-auth-card dpi-card">
             <div class="ym-user">
@@ -767,6 +868,98 @@
     font-size: 11px;
     color: rgba(255, 255, 255, 0.58);
     margin-top: 2px;
+  }
+
+  .prio-select {
+    margin-left: auto;
+    flex: none;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 178px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+  }
+  .prio-select.open {
+    border-color: rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .prio-select.off {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .prio-val {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .prio-check {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.85);
+    width: fit-content;
+  }
+  .prio-pop {
+    position: fixed;
+    z-index: 10000;
+    padding: 6px;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: rgba(20, 20, 28, 0.97);
+    backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 18px 42px -12px rgba(0, 0, 0, 0.75),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    animation: prioIn 0.14s ease-out;
+  }
+  @keyframes prioIn {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .prio-opt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .prio-opt:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .prio-opt.active {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .prio-opt-name {
+    flex: 1;
+  }
+  .prio-opt-note {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.42);
+  }
+  .prio-opt-tick {
+    color: #ff5c8a;
+    font-weight: 800;
   }
 
   .ym-login-btn {
