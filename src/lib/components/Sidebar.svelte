@@ -149,7 +149,7 @@
         <span class="acc-name">{player.account.display_name}</span>
       {:else}
         <span class="dot"></span>
-        <span class="acc-name">Войти в ЯМ</span>
+        <span class="acc-name">Войти в ЯМ или Spotify</span>
       {/if}
       {#if player.scAccount}
         <span class="dot sc-on" title="SoundCloud: {player.scAccount.username}"></span>
