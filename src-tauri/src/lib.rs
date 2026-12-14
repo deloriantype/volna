@@ -2093,7 +2093,7 @@ async fn finish_web_spotify_login(app: &AppHandle, token: &str, bundle_url: Opti
     let mut account: Option<SpotifyAccountInfo> = None;
     let mut last_err = String::new();
     for attempt in 0..4u64 {
-        let client = if attempt % 2 == 0 { sp_c.clone() } else { direct_c.clone() };
+        let client = if attempt % 2 == 0 { direct_c.clone() } else { sp_c.clone() };
         match spotify::verify_token(&client, token).await {
             Ok(a) => {
                 account = Some(a);
@@ -2371,30 +2371,23 @@ async fn prepare_web_token_cache(app: &AppHandle) {
 #[tauri::command]
 async fn verify_spotify_token(state: State<'_, AppState>) -> Result<SpotifyAccountInfo, String> {
     let settings = state.settings.lock().unwrap().clone();
-    let sp_c = state.sp_client.lock().unwrap().clone();
-    let tok = ensure_spotify_token(&state, &sp_c).await;
+    let direct = spotify_direct_client();
+    let tok = ensure_spotify_token(&state, &direct).await;
     if tok.is_empty() {
         return Err(
             "Spotify: нет токена. Войдите в аккаунт Spotify, укажите Client ID + Secret или sp_dc в настройках."
                 .into(),
         );
     }
-    match spotify::verify_token(&sp_c, &tok).await {
+    match spotify::verify_token(&direct, &tok).await {
         Ok(acc) => Ok(acc),
         Err(e) => {
             let msg = e.to_string();
-            if msg.contains("HTTP 429") {
-                if let Ok(direct) = spotify::build_spotify_client("", "") {
-                    if let Ok(acc) = spotify::verify_token(&direct, &tok).await {
-                        return Ok(acc);
-                    }
-                }
-            }
             if msg.contains("HTTP 401") || msg.contains("HTTP 403") {
                 // Could be an expired user token: refresh once and retry.
-                let tok2 = ensure_spotify_token_ex(&state, &sp_c, true).await;
+                let tok2 = ensure_spotify_token_ex(&state, &direct, true).await;
                 if !tok2.is_empty() && tok2 != tok {
-                    if let Ok(acc) = spotify::verify_token(&sp_c, &tok2).await {
+                    if let Ok(acc) = spotify::verify_token(&direct, &tok2).await {
                         return Ok(acc);
                     }
                 }
@@ -2543,6 +2536,16 @@ async fn resolve_via_soundcloud_fallback(
     .map_err(|e| e.to_string())
 }
 
+/// Direct client for Spotify API hosts (no proxy): api-partner.spotify.com,
+/// api.spotify.com, accounts.spotify.com/api/token and i.scdn.co are reachable
+/// from RU without VPN, so API calls should not depend on a working proxy.
+fn spotify_direct_client() -> reqwest::Client {
+    static DIRECT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    DIRECT
+        .get_or_init(|| spotify::build_spotify_client("", "").unwrap_or_else(|_| reqwest::Client::new()))
+        .clone()
+}
+
 fn spotify_user_auth_present(s: &AppSettings) -> bool {
     !s.spotify_access_token.trim().is_empty()
         || !s.spotify_refresh_token.trim().is_empty()
@@ -2564,7 +2567,7 @@ async fn ensure_spotify_token(state: &AppState, sp_client: &reqwest::Client) -> 
 
 async fn ensure_spotify_token_ex(
     state: &AppState,
-    sp_client: &reqwest::Client,
+    _sp_client: &reqwest::Client,
     force_refresh: bool,
 ) -> String {
     let now = chrono::Utc::now().timestamp();
@@ -2581,8 +2584,9 @@ async fn ensure_spotify_token_ex(
 
     // 1) PKCE refresh token (only if the user configured a Client ID)
     if !s.spotify_client_id.trim().is_empty() && !s.spotify_refresh_token.trim().is_empty() {
+        let pkce_client = spotify_direct_client();
         match spotify::refresh_pkce_token(
-            sp_client,
+            &pkce_client,
             &s.spotify_client_id,
             &s.spotify_refresh_token,
         )
@@ -2648,41 +2652,47 @@ async fn ensure_spotify_token_ex(
     String::new()
 }
 
-/// Runs a Spotify API call with the current token. On HTTP 401 the token is
-/// force-refreshed and the call is retried once.
+/// Runs a Spotify API call with the current token. API hosts are reachable
+/// directly, so the direct client is tried first and the proxied client is only
+/// used as a fallback (e.g. a network that blocks api-partner.spotify.com).
+/// On HTTP 401 the token is force-refreshed and the call is retried once.
 async fn spotify_with_auth<T, F, Fut>(state: &AppState, call: F) -> Result<T, String>
 where
     F: Fn(reqwest::Client, String) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<T>>,
 {
-    let sp_client = state.sp_client.lock().unwrap().clone();
-    let tok = ensure_spotify_token(state, &sp_client).await;
+    let direct = spotify_direct_client();
+    let proxied = state.sp_client.lock().unwrap().clone();
+    let tok = ensure_spotify_token(state, &direct).await;
     if tok.is_empty() {
         return Err(
             "Spotify: нет токена. Войдите в аккаунт Spotify, укажите Client ID + Secret или sp_dc в настройках."
                 .to_string(),
         );
     }
-    match call(sp_client.clone(), tok.clone()).await {
+    let first = match call(direct.clone(), tok.clone()).await {
+        Ok(v) => return Ok(v),
+        Err(e) => e,
+    };
+    let msg = first.to_string();
+    if msg.contains("HTTP 401") {
+        let tok2 = ensure_spotify_token_ex(state, &direct, true).await;
+        if !tok2.is_empty() && tok2 != tok {
+            return call(direct.clone(), tok2).await.map_err(|e| e.to_string());
+        }
+    }
+    // Direct call failed (network error, 429, …): try through the configured proxy.
+    match call(proxied.clone(), tok.clone()).await {
         Ok(v) => Ok(v),
-        Err(e) => {
-            let msg = e.to_string();
-            // Shared VPN exit IPs are often rate-limited by Spotify (HTTP 429);
-            // api.spotify.com is reachable directly, so retry without the proxy.
-            if msg.contains("HTTP 429") {
-                if let Ok(direct) = spotify::build_spotify_client("", "") {
-                    if let Ok(v) = call(direct, tok.clone()).await {
-                        return Ok(v);
-                    }
-                }
-            }
-            if msg.contains("HTTP 401") {
-                let tok2 = ensure_spotify_token_ex(state, &sp_client, true).await;
+        Err(e2) => {
+            let msg2 = e2.to_string();
+            if msg2.contains("HTTP 401") {
+                let tok2 = ensure_spotify_token_ex(state, &direct, true).await;
                 if !tok2.is_empty() && tok2 != tok {
-                    return call(sp_client, tok2).await.map_err(|e2| e2.to_string());
+                    return call(proxied, tok2).await.map_err(|e3| e3.to_string());
                 }
             }
-            Err(msg)
+            if msg2.contains("HTTP 429") { Err(msg2) } else { Err(msg) }
         }
     }
 }
