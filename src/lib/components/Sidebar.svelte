@@ -145,18 +145,27 @@
 
     <button class="account-pill" onclick={() => player.openSettings('accounts')}>
       {#if player.account}
-        <span class="dot online"></span>
         <span class="acc-name">{player.account.display_name}</span>
       {:else}
-        <span class="dot"></span>
-        <span class="acc-name">Войти в ЯМ или Spotify</span>
+        <span class="acc-name">Войти на ЯМ , SC или Spotify</span>
       {/if}
-      {#if player.scAccount}
-        <span class="dot sc-on" title="SoundCloud: {player.scAccount.username}"></span>
-      {/if}
-      {#if player.spAccount}
-        <span class="dot sp-on" title="Spotify: {player.spAccount.display_name}"></span>
-      {/if}
+      <span class="acc-dots">
+        <span
+          class="adot sp"
+          class:on={!!player.spAccount}
+          title={player.spAccount ? `Spotify: ${player.spAccount.display_name}` : 'Spotify: не подключён'}
+        ></span>
+        <span
+          class="adot ym"
+          class:on={!!player.account}
+          title={player.account ? `Яндекс Музыка: ${player.account.display_name}` : 'Яндекс Музыка: не подключена'}
+        ></span>
+        <span
+          class="adot sc"
+          class:on={!!player.scAccount}
+          title={player.scAccount ? `SoundCloud: ${player.scAccount.username}` : 'SoundCloud: не подключён'}
+        ></span>
+      </span>
     </button>
 
     <button class="nav-item settings-btn" onclick={() => player.openSettings('addons')}>
@@ -421,10 +430,10 @@
   .account-pill {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     width: 100%;
     border: none;
-    padding: 8px 11px;
+    padding: 8px 9px;
     border-radius: 12px;
     background: rgba(0, 0, 0, 0.24);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -439,31 +448,40 @@
     background: rgba(255, 255, 255, 0.09);
   }
 
-  .dot {
+  .acc-dots {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .adot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #6b7280;
-    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.16);
+    transition: background 0.2s ease, box-shadow 0.2s ease;
   }
 
-  .dot.online {
-    background: #22c55e;
-    box-shadow: 0 0 8px #22c55e;
+  .adot.sp.on {
+    background: #1ed760;
+    box-shadow: 0 0 7px #1ed760;
   }
 
-  .dot.sc-on {
-    margin-left: auto;
+  .adot.ym.on {
+    background: #ffcc00;
+    box-shadow: 0 0 7px #ffcc00;
+  }
+
+  .adot.sc.on {
     background: #ff5500;
-    box-shadow: 0 0 8px #ff5500;
-  }
-
-  .dot.sp-on {
-    background: #1db954;
-    box-shadow: 0 0 8px #1db954;
+    box-shadow: 0 0 7px #ff5500;
   }
 
   .acc-name {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
