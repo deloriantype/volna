@@ -4,6 +4,7 @@
 
   const dw = $derived(player.addons.drainwave);
   const isPersona = $derived(player.skin.startsWith('persona'));
+  const isLight = $derived(player.skin.endsWith('light'));
   const hasAppBg = $derived(!!(dw.enabled && dw.appBg && player.currentTrack?.cover_url));
 
   let glCanvas: HTMLCanvasElement;
@@ -288,9 +289,9 @@
   });
 </script>
 
-<canvas bind:this={glCanvas} class="bg-canvas" class:hidden={!dw.enabled || isPersona}></canvas>
+<canvas bind:this={glCanvas} class="bg-canvas" class:hidden={!dw.enabled || isPersona || isLight}></canvas>
 
-{#if hasAppBg}
+{#if hasAppBg && !isPersona && !isLight}
   <div bind:this={coverWrapEl} class="cover-backdrop-wrap">
     <canvas bind:this={coverCanvas} class="cover-backdrop-canvas"></canvas>
   </div>
@@ -311,7 +312,7 @@
 {/if}
 
 {#if dw.enabled && dw.aura && !isPersona}
-  <div class="dw-aura" style="opacity: {player.isPlaying ? 0.25 + player.telemetry.bass * 0.55 : 0.22};"></div>
+  <div class="dw-aura" style="opacity: {(player.isPlaying ? 0.25 + player.telemetry.bass * 0.55 : 0.22) * (isLight ? 0.28 : 1)};"></div>
 {/if}
 {#if dw.enabled && (dw.noise ?? 15) > 0 && !isPersona}
   <div class="dw-noise" style="opacity: {(dw.noise ?? 15) / 100};"></div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User } from 'lucide-svelte';
+  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck } from 'lucide-svelte';
   import { player, formatDurationReadable } from '../stores/player.svelte';
   import { startWindowDrag } from '../utils/windowDrag';
 
@@ -126,6 +126,22 @@
         <div class="time-sub">Всего: {formatDurationReadable(player.stats.total_seconds)}</div>
       </div>
     {/if}
+
+    <button
+      class="dpi-pill"
+      class:on={player.settings?.dpi_bypass_enabled ?? true}
+      disabled={player.dpiBusy}
+      onclick={() => player.toggleDpiBypass()}
+      title="Включить или выключить встроенный обход DPI для SoundCloud и Spotify"
+    >
+      <ShieldCheck size={14} />
+      <span class="dpi-pill-label">
+        {player.dpiBusy ? 'Подбор DPI...' : 'Обход DPI'}
+      </span>
+      <span class="dpi-switch" class:on={player.settings?.dpi_bypass_enabled ?? true}>
+        <i></i>
+      </span>
+    </button>
 
     <button class="account-pill" onclick={() => player.openSettings('accounts')}>
       {#if player.account}
@@ -451,5 +467,73 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .dpi-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 11px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12px;
+    font-family: inherit;
+    color: rgba(255, 255, 255, 0.72);
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .dpi-pill:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.09);
+    color: #fff;
+  }
+
+  .dpi-pill.on {
+    border-color: rgba(48, 209, 88, 0.35);
+    color: #fff;
+  }
+
+  .dpi-pill:disabled {
+    opacity: 0.7;
+    cursor: wait;
+  }
+
+  .dpi-pill-label {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dpi-switch {
+    position: relative;
+    width: 28px;
+    height: 16px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.16);
+    flex-shrink: 0;
+    transition: background-color 0.18s ease;
+  }
+
+  .dpi-switch i {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.18s ease;
+  }
+
+  .dpi-switch.on {
+    background: #30d158;
+  }
+
+  .dpi-switch.on i {
+    transform: translateX(12px);
   }
 </style>

@@ -414,38 +414,40 @@
 
       <!-- Чистые контролы Apple Music под прогресс-баром -->
       <div class="fs-am-controls" role="presentation" onclick={(e) => e.stopPropagation()}>
-        <button
-          class="am-ctl sm"
-          class:active={sidePanel === 'lyrics'}
-          onclick={() => togglePanel('lyrics')}
-          title="Текст песни"
-        >
-          <AlignLeft size={16} />
-        </button>
-        <button
-          class="am-ctl sm"
-          class:active={player.shuffle}
-          class:anim-spin={spinBtn === 'shuffle'}
-          onclick={() => {
-            player.shuffle = !player.shuffle;
-            spinBtn = 'shuffle';
-            setTimeout(() => (spinBtn = null), 600);
-          }}
-          title="Перемешать"
-        >
-          <Shuffle size={15} />
-        </button>
-        <button
-          class="am-ctl"
-          onclick={() => {
-            wobbleBtn = 'prev';
-            setTimeout(() => (wobbleBtn = null), 500);
-            player.prev();
-          }}
-          title="Предыдущий трек"
-        >
-          <SkipBack size={21} fill="currentColor" />
-        </button>
+        <div class="am-side am-left">
+          <button
+            class="am-ctl sm"
+            class:active={sidePanel === 'lyrics'}
+            onclick={() => togglePanel('lyrics')}
+            title="Текст песни"
+          >
+            <AlignLeft size={16} />
+          </button>
+          <button
+            class="am-ctl sm"
+            class:active={player.shuffle}
+            class:anim-spin={spinBtn === 'shuffle'}
+            onclick={() => {
+              player.shuffle = !player.shuffle;
+              spinBtn = 'shuffle';
+              setTimeout(() => (spinBtn = null), 600);
+            }}
+            title="Перемешать"
+          >
+            <Shuffle size={15} />
+          </button>
+          <button
+            class="am-ctl"
+            onclick={() => {
+              wobbleBtn = 'prev';
+              setTimeout(() => (wobbleBtn = null), 500);
+              player.prev();
+            }}
+            title="Предыдущий трек"
+          >
+            <SkipBack size={21} fill="currentColor" />
+          </button>
+        </div>
         <button
           class="am-play"
           onclick={() => {
@@ -461,115 +463,117 @@
             <Play size={24} fill="currentColor" style="margin-left:2px" />
           {/if}
         </button>
-        <button
-          class="am-ctl"
-          onclick={() => {
-            wobbleBtn = 'next';
-            setTimeout(() => (wobbleBtn = null), 500);
-            player.next();
-          }}
-          title="Следующий трек"
-        >
-          <SkipForward size={21} fill="currentColor" />
-        </button>
-        <button
-          class="am-ctl sm"
-          class:active={player.repeat !== 'none'}
-          class:anim-spin={spinBtn === 'repeat'}
-          onclick={toggleRepeat}
-          title="Повтор: {player.repeat}"
-        >
-          <Repeat size={15} />
-        </button>
-        <LikeButton {track} size={18} />
-        <div class="am-more-wrap">
+        <div class="am-side am-right">
+          <button
+            class="am-ctl"
+            onclick={() => {
+              wobbleBtn = 'next';
+              setTimeout(() => (wobbleBtn = null), 500);
+              player.next();
+            }}
+            title="Следующий трек"
+          >
+            <SkipForward size={21} fill="currentColor" />
+          </button>
           <button
             class="am-ctl sm"
-            class:active={menuOpen}
-            onclick={(e) => {
-              e.stopPropagation();
-              menuOpen = !menuOpen;
-            }}
-            title="Ещё"
+            class:active={player.repeat !== 'none'}
+            class:anim-spin={spinBtn === 'repeat'}
+            onclick={toggleRepeat}
+            title="Повтор: {player.repeat}"
           >
-            <MoreHorizontal size={16} />
+            <Repeat size={15} />
           </button>
-          {#if menuOpen}
-            <div
-              class="pc-menu liquid-glass"
-              role="menu"
-              tabindex="-1"
-              onclick={(e) => e.stopPropagation()}
-              onkeydown={() => {}}
+          <LikeButton {track} size={18} />
+          <div class="am-more-wrap">
+            <button
+              class="am-ctl sm"
+              class:active={menuOpen}
+              onclick={(e) => {
+                e.stopPropagation();
+                menuOpen = !menuOpen;
+              }}
+              title="Ещё"
             >
-              <button class="pc-menu-item" onclick={toggleMirror}>
-                <ArrowLeftRight size={14} /> Зеркальный режим {mirror ? '✓' : ''}
-              </button>
-              <button class="pc-menu-item" onclick={openStage}>
-                <Sparkles size={14} /> Открыть сцену DrainWave
-              </button>
-              {#if track.background_video_url}
+              <MoreHorizontal size={16} />
+            </button>
+            {#if menuOpen}
+              <div
+                class="pc-menu liquid-glass"
+                role="menu"
+                tabindex="-1"
+                onclick={(e) => e.stopPropagation()}
+                onkeydown={() => {}}
+              >
+                <button class="pc-menu-item" onclick={toggleMirror}>
+                  <ArrowLeftRight size={14} /> Зеркальный режим {mirror ? '✓' : ''}
+                </button>
+                <button class="pc-menu-item" onclick={openStage}>
+                  <Sparkles size={14} /> Открыть сцену DrainWave
+                </button>
+                {#if track.background_video_url}
+                  <button
+                    class="pc-menu-item"
+                    onclick={() => {
+                      showVideo = !showVideo;
+                      menuOpen = false;
+                    }}
+                  >
+                    <Film size={14} /> Видео-обложка {showVideo ? '✓' : ''}
+                  </button>
+                {/if}
                 <button
                   class="pc-menu-item"
                   onclick={() => {
-                    showVideo = !showVideo;
                     menuOpen = false;
+                    player.copyCurrentTrackName();
                   }}
                 >
-                  <Film size={14} /> Видео-обложка {showVideo ? '✓' : ''}
+                  <Copy size={14} /> Копировать название
                 </button>
-              {/if}
-              <button
-                class="pc-menu-item"
-                onclick={() => {
-                  menuOpen = false;
-                  player.copyCurrentTrackName();
-                }}
-              >
-                <Copy size={14} /> Копировать название
-              </button>
-              {#if track.cover_url}
+                {#if track.cover_url}
+                  <button
+                    class="pc-menu-item"
+                    onclick={() => {
+                      menuOpen = false;
+                      player.downloadCurrentCover();
+                    }}
+                  >
+                    <Download size={14} /> Скачать обложку
+                  </button>
+                {/if}
                 <button
                   class="pc-menu-item"
                   onclick={() => {
                     menuOpen = false;
-                    player.downloadCurrentCover();
+                    player.downloadTrack(track);
                   }}
                 >
-                  <Download size={14} /> Скачать обложку
+                  <ArrowDownToLine size={14} /> Скачать трек
                 </button>
-              {/if}
-              <button
-                class="pc-menu-item"
-                onclick={() => {
-                  menuOpen = false;
-                  player.downloadTrack(track);
-                }}
-              >
-                <ArrowDownToLine size={14} /> Скачать трек
-              </button>
-              <button
-                class="pc-menu-item"
-                onclick={() => {
-                  menuOpen = false;
-                  player.betterInfoOpen = true;
-                }}
-              >
-                <Info size={14} /> BetterInfo
-              </button>
-              {#if track.source === 'yandex'}
                 <button
-                  class="pc-menu-item danger"
+                  class="pc-menu-item"
                   onclick={() => {
                     menuOpen = false;
-                    player.dislikeCurrentTrack();
+                    player.betterInfoOpen = true;
                   }}
                 >
-                  <ThumbsDown size={14} /> Не нравится
+                  <Info size={14} /> BetterInfo
                 </button>
-              {/if}
-            </div>
-          {/if}
+                {#if track.source === 'yandex'}
+                  <button
+                    class="pc-menu-item danger"
+                    onclick={() => {
+                      menuOpen = false;
+                      player.dislikeCurrentTrack();
+                    }}
+                  >
+                    <ThumbsDown size={14} /> Не нравится
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </div>
         </div>
       </div>
 
@@ -1105,12 +1109,25 @@
   }
 
   .fs-am-controls {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    justify-content: center;
-    gap: 18px;
+    width: var(--poster-size);
+    gap: 10px;
     margin-top: 16px;
     transition: opacity 0.38s ease, transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .am-side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .am-left {
+    justify-content: flex-end;
+  }
+  .am-right {
+    justify-content: flex-start;
   }
 
   .fs-root.controls-hidden .fs-am-controls,

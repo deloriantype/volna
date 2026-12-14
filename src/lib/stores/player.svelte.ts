@@ -148,6 +148,10 @@ export interface AppSettings {
   spotify_client_id: string;
   spotify_client_secret: string;
   spotify_proxy: string;
+  dpi_bypass_enabled: boolean;
+  dpi_strategy: string;
+  dpi_use_doh: boolean;
+  dpi_port: number;
   shader_bg: boolean;
   bass_quake: boolean;
   quake_amp: number;
@@ -205,6 +209,23 @@ export interface AppSettings {
   addons_config?: any;
 }
 
+export interface DpiTargetProbe {
+  name: string;
+  host: string;
+  ok: boolean;
+  status_code?: number;
+  latency_ms: number;
+  error?: string;
+}
+
+export interface DpiToggleResult {
+  enabled: boolean;
+  strategy: string;
+  strategy_label: string;
+  address: string;
+  results: DpiTargetProbe[];
+}
+
 export interface ListeningStats {
   today_seconds: number;
   total_seconds: number;
@@ -249,6 +270,8 @@ class PlayerStore {
   isLoadingTrack = $state<boolean>(false);
   shuffle = $state<boolean>(false);
   repeat = $state<'none' | 'all' | 'one'>('none');
+  dpiBusy = $state<boolean>(false);
+  dpiProbes = $state<DpiTargetProbe[]>([]);
 
   telemetry = $state<AudioTelemetry>({
     bass: 0,
@@ -810,6 +833,37 @@ class PlayerStore {
     this.settings = next;
     this.applyVisualSettings(next);
     await invoke('save_settings', { settings: next });
+  }
+
+  async toggleDpiBypass(target?: boolean) {
+    if (this.dpiBusy) return;
+    const next = target ?? !(this.settings?.dpi_bypass_enabled ?? true);
+    this.dpiBusy = true;
+    try {
+      const res = await invoke<DpiToggleResult>('toggle_dpi_bypass', { enabled: next });
+      if (this.settings) {
+        this.settings = {
+          ...this.settings,
+          dpi_bypass_enabled: res.enabled,
+          dpi_strategy: res.strategy,
+        };
+      }
+      this.dpiProbes = res.results;
+      if (res.enabled) {
+        const okCount = res.results.filter((r) => r.ok).length;
+        this.showToast(
+          okCount > 0
+            ? `Обход DPI включён (${res.strategy_label} · ${okCount}/${res.results.length})`
+            : `Обход DPI включён (${res.strategy_label})`,
+        );
+      } else {
+        this.showToast('Обход DPI выключен');
+      }
+    } catch (e) {
+      this.showToast(`Не удалось переключить обход DPI: ${e}`);
+    } finally {
+      this.dpiBusy = false;
+    }
   }
 
   async refreshStats() {

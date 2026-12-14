@@ -1,15 +1,91 @@
 <script lang="ts">
-  import { X, RefreshCw, DownloadCloud, LogIn, LogOut } from 'lucide-svelte';
+  import { X, RefreshCw, DownloadCloud, LogIn, LogOut, ShieldCheck, Copy, Zap } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { check } from '@tauri-apps/plugin-updater';
-  import { player, type AppSettings, type HotkeysConfig } from '../stores/player.svelte';
+  import { player, type AppSettings, type HotkeysConfig, type DpiTargetProbe } from '../stores/player.svelte';
   import AddonsView from '../views/AddonsView.svelte';
+
+  interface DpiStatus {
+    running: boolean;
+    address: string;
+    port: number;
+    strategy: string;
+    use_doh: boolean;
+    active_connections: number;
+    total_requests: number;
+  }
+
+  interface DpiTestReport {
+    strategy: string;
+    results: DpiTargetProbe[];
+  }
+
+  interface DpiAutoResult {
+    selected_strategy: string;
+    selected_label: string;
+    results: DpiTargetProbe[];
+  }
 
   let tab = $state<'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates'>('addons');
   let draft = $state<AppSettings | null>(null);
   let recordingKey = $state<keyof Omit<HotkeysConfig, 'enabled'> | null>(null);
   let checkingUpdate = $state(false);
   let updateStatus = $state('');
+  let dpiStatus = $state<DpiStatus | null>(null);
+  let dpiProbes = $state<DpiTargetProbe[]>([]);
+  let dpiTesting = $state(false);
+  let dpiAutoSelecting = $state(false);
+
+  async function refreshDpiStatus() {
+    try {
+      dpiStatus = await invoke<DpiStatus>('get_dpi_status');
+    } catch {
+      dpiStatus = null;
+    }
+  }
+
+  async function copyDpiAddress() {
+    if (!dpiStatus) return;
+    try {
+      await navigator.clipboard.writeText(dpiStatus.address);
+      player.showToast(`Скопировано: ${dpiStatus.address}`);
+    } catch {
+      player.showToast(dpiStatus.address);
+    }
+  }
+
+  async function testDpi() {
+    if (!draft || dpiTesting || dpiAutoSelecting) return;
+    dpiTesting = true;
+    try {
+      const report = await invoke<DpiTestReport>('test_dpi_connection', {
+        strategy: draft.dpi_strategy,
+      });
+      dpiProbes = report.results;
+      await refreshDpiStatus();
+    } catch (e) {
+      player.showToast(`Ошибка проверки DPI: ${e}`);
+    } finally {
+      dpiTesting = false;
+    }
+  }
+
+  async function autoSelectDpi() {
+    if (!draft || dpiTesting || dpiAutoSelecting) return;
+    dpiAutoSelecting = true;
+    try {
+      const res = await invoke<DpiAutoResult>('auto_select_dpi_strategy');
+      draft.dpi_strategy = res.selected_strategy;
+      draft.dpi_bypass_enabled = true;
+      dpiProbes = res.results;
+      await refreshDpiStatus();
+      player.showToast(`Выбрана стратегия: ${res.selected_label}`);
+    } catch (e) {
+      player.showToast(`Ошибка автоподбора: ${e}`);
+    } finally {
+      dpiAutoSelecting = false;
+    }
+  }
 
   $effect(() => {
     if (player.settingsOpen && player.settings) {
@@ -32,6 +108,7 @@
         },
       };
       recordingKey = null;
+      refreshDpiStatus();
     }
   });
 
@@ -295,13 +372,106 @@
             </details>
           </div>
 
+          <div class="ym-auth-card dpi-card">
+            <div class="ym-user">
+              <span class="dot-on" class:dot-off={!draft.dpi_bypass_enabled || !dpiStatus?.running}></span>
+              <div>
+                <div class="ym-name">
+                  <ShieldCheck size={15} style="vertical-align:-2px;margin-right:4px" />
+                  Обход DPI (Volna Proxy)
+                </div>
+                <div class="ym-sub">
+                  {#if player.dpiBusy}
+                    Подбор рабочей стратегии...
+                  {:else if draft.dpi_bypass_enabled}
+                    Включён • работает автоматически для SoundCloud, Spotify и Deezer
+                  {:else}
+                    Выключен • нажмите «Включить», работает сразу без перезапуска
+                  {/if}
+                </div>
+              </div>
+              <button
+                class="dpi-main-btn"
+                class:active={draft.dpi_bypass_enabled}
+                disabled={player.dpiBusy || dpiAutoSelecting}
+                style="margin-left:auto"
+                onclick={async () => {
+                  if (!draft) return;
+                  await player.toggleDpiBypass(!draft.dpi_bypass_enabled);
+                  if (player.settings) {
+                    draft.dpi_bypass_enabled = player.settings.dpi_bypass_enabled;
+                    draft.dpi_strategy = player.settings.dpi_strategy;
+                  }
+                  if (player.dpiProbes.length > 0) {
+                    dpiProbes = player.dpiProbes;
+                  }
+                  await refreshDpiStatus();
+                }}
+              >
+                {player.dpiBusy ? 'Включаем...' : draft.dpi_bypass_enabled ? 'Выключить' : 'Включить'}
+              </button>
+            </div>
+
+            {#if (dpiProbes.length > 0 ? dpiProbes : player.dpiProbes).length > 0}
+              <div class="dpi-probes">
+                {#each (dpiProbes.length > 0 ? dpiProbes : player.dpiProbes) as p}
+                  <div class="dpi-probe" class:ok={p.ok} class:fail={!p.ok} title={p.error ?? ''}>
+                    <span class="dpi-p-dot"></span>
+                    <b>{p.name}</b>
+                    <span>{p.ok ? `${p.latency_ms} мс` : 'недоступен'}</span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            <details class="manual-token">
+              <summary>Тонкая настройка (стратегия, DoH, порт)</summary>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+                {#if dpiStatus}
+                  <div class="row-inline" style="justify-content:space-between">
+                    <span style="opacity:0.75">{dpiStatus.address} (HTTP + SOCKS5) • запросов: {dpiStatus.total_requests}</span>
+                    <button class="sec-btn" onclick={copyDpiAddress} title="Скопировать адрес прокси">
+                      <Copy size={13} /> Копировать
+                    </button>
+                  </div>
+                {/if}
+
+                <label class="chk">
+                  <input type="checkbox" bind:checked={draft.dpi_use_doh} />
+                  <span>DNS-over-HTTPS (1.1.1.1 / 8.8.8.8)</span>
+                </label>
+
+                <label>
+                  Стратегия фрагментации TLS / TCP
+                  <select class="dpi-select" bind:value={draft.dpi_strategy}>
+                    <option value="tls_rec_sni">TLS Record Split (SNI) — рекомендуется</option>
+                    <option value="tls_rec_1byte">TLS Record Split (1 байт)</option>
+                    <option value="tls_rec_multi">TLS Record Multi-split (3 части)</option>
+                    <option value="tcp_sni_split">TCP Split по SNI</option>
+                    <option value="tcp_1byte_first">TCP 1 байт + остаток (SpoofDPI)</option>
+                    <option value="tcp_chunks">TCP мелкие чанки (2 байта)</option>
+                  </select>
+                </label>
+
+                <div class="row-inline">
+                  <button class="sec-btn" onclick={autoSelectDpi} disabled={dpiAutoSelecting || dpiTesting}>
+                    <Zap size={14} /> {dpiAutoSelecting ? 'Подбор стратегии...' : 'Автоподбор стратегии'}
+                  </button>
+                  <button class="sec-btn" onclick={testDpi} disabled={dpiTesting || dpiAutoSelecting}>
+                    <RefreshCw size={14} /> {dpiTesting ? 'Проверка...' : 'Проверить доступность'}
+                  </button>
+                </div>
+              </div>
+            </details>
+          </div>
+
           <label class="chk" style="margin-top:6px">
             <input type="checkbox" bind:checked={draft.minimize_to_tray} />
             <span><b>Сворачивать в трей при закрытии окна</b> (управление по ПКМ на иконке в трее)</span>
           </label>
 
           <div class="hint">
-            Яндекс Музыка всегда работает напрямую. Прокси применяется к SoundCloud и Spotify.
+            Яндекс Музыка всегда работает напрямую. Для SoundCloud / Spotify / Deezer при пустом поле ручного прокси автоматически используется встроенный DPI-обход Volna (ручной прокси имеет приоритет).
           </div>
         {:else if tab === 'hotkeys'}
           <label class="chk">
@@ -610,6 +780,100 @@
   .manual-token summary {
     cursor: pointer;
     user-select: none;
+  }
+
+  .dot-on.dot-off {
+    background: #888;
+    box-shadow: none;
+  }
+
+  .dpi-main-btn {
+    padding: 8px 16px;
+    border-radius: 10px;
+    border: none;
+    background: #30d158;
+    color: #06180d;
+    font-weight: 700;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .dpi-main-btn:hover:not(:disabled) {
+    background: #42e06b;
+  }
+
+  .dpi-main-btn.active {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+  }
+
+  .dpi-main-btn.active:hover:not(:disabled) {
+    background: rgba(255, 69, 58, 0.25);
+    color: #ff6961;
+  }
+
+  .dpi-main-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+
+  .dpi-select {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(15, 16, 24, 0.85);
+    color: #fff;
+    font-size: 12.5px;
+    font-family: inherit;
+    outline: none;
+  }
+
+  .dpi-probes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 2px;
+  }
+
+  .dpi-probe {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .dpi-probe b {
+    font-weight: 600;
+  }
+
+  .dpi-probe span:last-child {
+    margin-left: auto;
+    opacity: 0.72;
+  }
+
+  .dpi-p-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .dpi-probe.ok .dpi-p-dot {
+    background: #30d158;
+    box-shadow: 0 0 6px #30d158;
+  }
+
+  .dpi-probe.fail .dpi-p-dot {
+    background: #ff453a;
+    box-shadow: 0 0 6px #ff453a;
   }
 
   .hk-list {

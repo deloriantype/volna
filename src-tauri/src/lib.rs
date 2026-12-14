@@ -1,6 +1,7 @@
 mod audio;
 mod cover;
 mod db;
+mod dpi_proxy;
 mod fckcensor;
 mod models;
 mod slopless;
@@ -12,9 +13,10 @@ use audio::AudioEngine;
 use db::Database;
 use fckcensor::FckCensorEngine;
 use models::{
-    AlbumDetail, AppSettings, Artist, ArtistDetail, CustomPlaylist, DominantColors,
-    FckCensorOverride, HotkeysConfig, LandingData, ListeningStats, LyricsData, Playlist,
-    SearchResults, SoundCloudAccountInfo, SpotifyAccountInfo, Track, TrackSource, YandexAccountInfo,
+    AlbumDetail, AppSettings, Artist, ArtistDetail, CustomPlaylist, DominantColors, DpiAutoResult,
+    DpiStatus, DpiTestReport, DpiToggleResult, FckCensorOverride, HotkeysConfig, LandingData,
+    ListeningStats, LyricsData, Playlist, SearchResults, SoundCloudAccountInfo, SpotifyAccountInfo,
+    Track, TrackSource, YandexAccountInfo,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +29,7 @@ pub struct AppState {
     pub ym_client: reqwest::Client,
     pub sc_client: Mutex<reqwest::Client>,
     pub sp_client: Mutex<reqwest::Client>,
+    pub dpi_proxy: Arc<dpi_proxy::DpiProxy>,
     pub fckcensor: Arc<FckCensorEngine>,
     pub audio: AudioEngine,
     pub uid: Mutex<Option<i64>>,
@@ -34,6 +37,41 @@ pub struct AppState {
     pub prev_window_size: Mutex<Option<(u32, u32)>>,
     pub play_seq: Arc<AtomicU64>,
     pub audio_cache: Mutex<Vec<(String, Vec<u8>, Option<String>, Option<u32>)>>,
+}
+
+fn effective_proxy(
+    manual: &str,
+    fallback_manual: &str,
+    settings: &AppSettings,
+    dpi: &dpi_proxy::DpiProxy,
+) -> String {
+    let m = manual.trim();
+    if !m.is_empty() {
+        return m.to_string();
+    }
+    let fb = fallback_manual.trim();
+    if !fb.is_empty() {
+        return fb.to_string();
+    }
+    if settings.dpi_bypass_enabled {
+        return dpi.proxy_url();
+    }
+    String::new()
+}
+
+fn pick_cover_client(state: &AppState, url: &str) -> reqwest::Client {
+    let lower = url.to_ascii_lowercase();
+    if lower.contains("sndcdn.com") || lower.contains("soundcloud.com") {
+        state.sc_client.lock().unwrap().clone()
+    } else if lower.contains("scdn.co")
+        || lower.contains("spotifycdn.com")
+        || lower.contains("dzcdn.net")
+        || lower.contains("deezer.com")
+    {
+        state.sp_client.lock().unwrap().clone()
+    } else {
+        state.ym_client.clone()
+    }
 }
 
 #[tauri::command]
@@ -50,10 +88,22 @@ async fn save_settings(
     state.db.save_settings(&settings).map_err(|e| e.to_string())?;
     state.audio.set_volume(settings.volume);
     state.audio.set_eq(settings.eq_enabled, settings.eq_bands);
-    if let Ok(new_sc) = soundcloud::build_soundcloud_client(&settings.soundcloud_proxy) {
+    state.dpi_proxy.update_config(
+        settings.dpi_bypass_enabled,
+        &settings.dpi_strategy,
+        settings.dpi_use_doh,
+    );
+    let sc_proxy = effective_proxy(&settings.soundcloud_proxy, "", &settings, &state.dpi_proxy);
+    if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
         *state.sc_client.lock().unwrap() = new_sc;
     }
-    if let Ok(new_sp) = spotify::build_spotify_client(&settings.spotify_proxy, &settings.soundcloud_proxy) {
+    let sp_proxy = effective_proxy(
+        &settings.spotify_proxy,
+        &settings.soundcloud_proxy,
+        &settings,
+        &state.dpi_proxy,
+    );
+    if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
         *state.sp_client.lock().unwrap() = new_sp;
     }
     apply_global_hotkeys(&app, &settings.hotkeys);
@@ -733,7 +783,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
     // Extract dominant colors asynchronously
     if let Some(cover_url) = track.cover_url.clone() {
         let app_clone = app.clone();
-        let c = state.ym_client.clone();
+        let c = pick_cover_client(&state, &cover_url);
         tauri::async_runtime::spawn(async move {
             let colors: DominantColors = cover::extract_dominant_colors(&c, &cover_url).await;
             let _ = app_clone.emit("dominant-colors", colors);
@@ -1124,7 +1174,8 @@ async fn download_cover(
     cover_url: String,
     file_stem: String,
 ) -> Result<String, String> {
-    cover::download_cover_to_downloads(&state.ym_client, &cover_url, &file_stem)
+    let client = pick_cover_client(&state, &cover_url);
+    cover::download_cover_to_downloads(&client, &cover_url, &file_stem)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1292,7 +1343,10 @@ async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Res
         .parse()
         .map_err(|e| format!("{e}"))?;
 
-    let proxy_str = state.settings.lock().unwrap().soundcloud_proxy.clone();
+    let proxy_str = {
+        let s = state.settings.lock().unwrap();
+        effective_proxy(&s.soundcloud_proxy, "", &s, &state.dpi_proxy)
+    };
     let handled = Arc::new(AtomicBool::new(false));
     let app_handle = app.clone();
 
@@ -1496,11 +1550,12 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
     }
 
     let s_snap = state.settings.lock().unwrap().clone();
-    let proxy_str = if !s_snap.spotify_proxy.trim().is_empty() {
-        s_snap.spotify_proxy.clone()
-    } else {
-        s_snap.soundcloud_proxy.clone()
-    };
+    let proxy_str = effective_proxy(
+        &s_snap.spotify_proxy,
+        &s_snap.soundcloud_proxy,
+        &s_snap,
+        &state.dpi_proxy,
+    );
 
     if !s_snap.spotify_client_id.trim().is_empty() {
         use base64::Engine;
@@ -1614,44 +1669,63 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
 
     let init_script = r#"
         (function() {
-            var origFetch = window.fetch;
-            var tested = new Set();
-            function tryVerifyToken(tok) {
-                if (!tok || tok.length <= 40 || tested.has(tok) || window.__volnaSpToken) return;
-                tested.add(tok);
-                if (!origFetch) return;
-                origFetch('https://api.spotify.com/v1/me', {
-                    headers: { 'Authorization': 'Bearer ' + tok }
-                }).then(function(r) {
-                    if (r && r.ok) window.__volnaSpToken = tok;
-                }).catch(function() {});
+            var sent = new Set();
+            var candidateTok = null;
+            var confirmedTok = null;
+            function sendToken(tok) {
+                if (!tok || tok.length <= 40 || sent.has(tok)) return;
+                if (location.hostname !== 'open.spotify.com') return;
+                sent.add(tok);
+                location.replace('https://volna.local/sp-callback?token=' + encodeURIComponent(tok));
+            }
+            function isLoggedInUi() {
+                return !!(document.querySelector('[data-testid="user-widget-link"], [data-testid="user-widget-avatar"], button[data-testid="user-widget-link"]'));
+            }
+            function extractAuthHeader(h) {
+                if (!h) return '';
+                if (typeof h.get === 'function') return h.get('Authorization') || h.get('authorization') || '';
+                if (Array.isArray(h)) {
+                    for (var i = 0; i < h.length; i++) {
+                        if (h[i] && String(h[i][0]).toLowerCase() === 'authorization') return String(h[i][1] || '');
+                    }
+                    return '';
+                }
+                return h.Authorization || h.authorization || '';
             }
             function grabSession() {
                 try {
                     var el = document.getElementById('session');
                     if (el && el.textContent) {
                         var j = JSON.parse(el.textContent);
-                        if (j && j.accessToken && j.isAnonymous === false) tryVerifyToken(j.accessToken);
+                        if (j && j.accessToken && j.isAnonymous === false) {
+                            confirmedTok = j.accessToken;
+                            sendToken(confirmedTok);
+                        }
                     }
                 } catch (_) {}
             }
+            var origFetch = window.fetch;
             if (origFetch) {
                 window.fetch = function(input, init) {
                     try {
-                        var h = init && init.headers;
-                        var auth = '';
-                        if (h && typeof h.get === 'function') auth = h.get('Authorization') || h.get('authorization') || '';
-                        else if (h && (h.Authorization || h.authorization)) auth = h.Authorization || h.authorization;
+                        var auth = extractAuthHeader(init && init.headers) || extractAuthHeader(input && input.headers);
                         if (auth && auth.indexOf('Bearer ') === 0) {
-                            tryVerifyToken(auth.slice(7).trim());
+                            var tok = auth.slice(7).trim();
+                            if (tok.length > 40) {
+                                candidateTok = tok;
+                                if (isLoggedInUi()) sendToken(tok);
+                            }
                         }
                     } catch (_) {}
                     return origFetch.apply(this, arguments).then(function(resp) {
                         try {
                             var u = typeof input === 'string' ? input : (input && input.url) || '';
-                            if (u.indexOf('get_access_token') !== -1) {
+                            if (u.indexOf('get_access_token') !== -1 || u.indexOf('/api/token') !== -1) {
                                 resp.clone().json().then(function(d) {
-                                    if (d && d.accessToken && d.isAnonymous === false) tryVerifyToken(d.accessToken);
+                                    if (d && d.accessToken && d.isAnonymous === false) {
+                                        confirmedTok = d.accessToken;
+                                        sendToken(confirmedTok);
+                                    }
                                 }).catch(function(){});
                             }
                         } catch (_) {}
@@ -1664,7 +1738,11 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                 XMLHttpRequest.prototype.setRequestHeader = function(k, v) {
                     try {
                         if (String(k).toLowerCase() === 'authorization' && String(v).indexOf('Bearer ') === 0) {
-                            tryVerifyToken(String(v).slice(7).trim());
+                            var tok = String(v).slice(7).trim();
+                            if (tok.length > 40) {
+                                candidateTok = tok;
+                                if (isLoggedInUi()) sendToken(tok);
+                            }
                         }
                     } catch (_) {}
                     return origHdr.apply(this, arguments);
@@ -1672,8 +1750,10 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
             }
             setInterval(function() {
                 grabSession();
-                if (window.__volnaSpToken && location.hostname === 'open.spotify.com') {
-                    location.replace('https://volna.local/sp-callback?token=' + encodeURIComponent(window.__volnaSpToken));
+                if (confirmedTok) {
+                    sendToken(confirmedTok);
+                } else if (candidateTok && isLoggedInUi()) {
+                    sendToken(candidateTok);
                 }
             }, 400);
         })();
@@ -1723,9 +1803,8 @@ async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result
                                         let _ = w.close();
                                     }
                                 }
-                                Err(e) => {
+                                Err(_e) => {
                                     handled_c.store(false, Ordering::SeqCst);
-                                    let _ = app_c.emit("spotify-auth-error", e.to_string());
                                 }
                             }
                         });
@@ -1980,6 +2059,161 @@ fn save_external_drainwave_settings(settings: serde_json::Value) -> Result<(), S
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[tauri::command]
+async fn get_dpi_status(state: State<'_, AppState>) -> Result<DpiStatus, String> {
+    Ok(state.dpi_proxy.status())
+}
+
+#[tauri::command]
+async fn test_dpi_connection(
+    state: State<'_, AppState>,
+    strategy: Option<String>,
+) -> Result<DpiTestReport, String> {
+    let prev = state.dpi_proxy.config_snapshot();
+    let active_strategy = match strategy.as_deref() {
+        Some(s) if !s.trim().is_empty() => {
+            let st = dpi_proxy::DpiStrategy::from_str_lossy(s);
+            state.dpi_proxy.update_config(true, st.as_str(), prev.use_doh);
+            st.as_str().to_string()
+        }
+        _ => prev.strategy.as_str().to_string(),
+    };
+
+    let results = dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await;
+
+    // Restore previous config if a temporary strategy was tested
+    if strategy.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+        state
+            .dpi_proxy
+            .update_config(prev.enabled, prev.strategy.as_str(), prev.use_doh);
+    }
+
+    Ok(DpiTestReport {
+        strategy: active_strategy,
+        results,
+    })
+}
+
+#[tauri::command]
+async fn auto_select_dpi_strategy(state: State<'_, AppState>) -> Result<DpiAutoResult, String> {
+    let res = dpi_proxy::auto_select_strategy(&state.dpi_proxy).await;
+    let updated = {
+        let mut s = state.settings.lock().unwrap();
+        s.dpi_bypass_enabled = true;
+        s.dpi_strategy = res.selected_strategy.clone();
+        let _ = state.db.save_settings(&s);
+        s.clone()
+    };
+    let sc_proxy = effective_proxy(&updated.soundcloud_proxy, "", &updated, &state.dpi_proxy);
+    if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
+        *state.sc_client.lock().unwrap() = new_sc;
+    }
+    let sp_proxy = effective_proxy(
+        &updated.spotify_proxy,
+        &updated.soundcloud_proxy,
+        &updated,
+        &state.dpi_proxy,
+    );
+    if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
+        *state.sp_client.lock().unwrap() = new_sp;
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+async fn toggle_dpi_bypass(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<DpiToggleResult, String> {
+    if !enabled {
+        let updated = {
+            let mut s = state.settings.lock().unwrap();
+            s.dpi_bypass_enabled = false;
+            state
+                .dpi_proxy
+                .update_config(false, &s.dpi_strategy, s.dpi_use_doh);
+            let _ = state.db.save_settings(&s);
+            s.clone()
+        };
+        let sc_proxy = effective_proxy(&updated.soundcloud_proxy, "", &updated, &state.dpi_proxy);
+        if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
+            *state.sc_client.lock().unwrap() = new_sc;
+        }
+        let sp_proxy = effective_proxy(
+            &updated.spotify_proxy,
+            &updated.soundcloud_proxy,
+            &updated,
+            &state.dpi_proxy,
+        );
+        if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
+            *state.sp_client.lock().unwrap() = new_sp;
+        }
+        let strat = dpi_proxy::DpiStrategy::from_str_lossy(&updated.dpi_strategy);
+        return Ok(DpiToggleResult {
+            enabled: false,
+            strategy: strat.as_str().to_string(),
+            strategy_label: strat.label().to_string(),
+            address: state.dpi_proxy.proxy_url(),
+            results: Vec::new(),
+        });
+    }
+
+    let (cur_strat, cur_doh) = {
+        let s = state.settings.lock().unwrap();
+        (s.dpi_strategy.clone(), s.dpi_use_doh)
+    };
+    state.dpi_proxy.update_config(true, &cur_strat, cur_doh);
+
+    let res = dpi_proxy::quick_verify_and_select(&state.dpi_proxy).await;
+
+    let updated = {
+        let mut s = state.settings.lock().unwrap();
+        s.dpi_bypass_enabled = true;
+        s.dpi_strategy = res.selected_strategy.clone();
+        let _ = state.db.save_settings(&s);
+        s.clone()
+    };
+
+    let sc_proxy = effective_proxy(&updated.soundcloud_proxy, "", &updated, &state.dpi_proxy);
+    let new_sc = soundcloud::build_soundcloud_client(&sc_proxy).ok();
+    if let Some(ref c) = new_sc {
+        *state.sc_client.lock().unwrap() = c.clone();
+    }
+    let sp_proxy = effective_proxy(
+        &updated.spotify_proxy,
+        &updated.soundcloud_proxy,
+        &updated,
+        &state.dpi_proxy,
+    );
+    if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
+        *state.sp_client.lock().unwrap() = new_sp;
+    }
+
+    if updated.soundcloud_client_id.is_empty() {
+        let sc_c = new_sc.unwrap_or_else(|| state.sc_client.lock().unwrap().clone());
+        let app_h = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
+                let st = app_h.state::<AppState>();
+                let mut s = st.settings.lock().unwrap();
+                if s.soundcloud_client_id.is_empty() {
+                    s.soundcloud_client_id = cid;
+                    let _ = st.db.save_settings(&s);
+                }
+            }
+        });
+    }
+
+    Ok(DpiToggleResult {
+        enabled: true,
+        strategy: res.selected_strategy,
+        strategy_label: res.selected_label,
+        address: state.dpi_proxy.proxy_url(),
+        results: res.results,
+    })
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -2000,9 +2234,25 @@ pub fn run() {
                 .default_headers(ym_headers)
                 .build()
                 .expect("Failed to build YM HTTP client");
-            let sc_client = soundcloud::build_soundcloud_client(&settings.soundcloud_proxy)
+            let dpi_cfg = dpi_proxy::DpiConfig {
+                enabled: settings.dpi_bypass_enabled,
+                strategy: dpi_proxy::DpiStrategy::from_str_lossy(&settings.dpi_strategy),
+                use_doh: settings.dpi_use_doh,
+            };
+            let dpi_proxy = dpi_proxy::DpiProxy::start(settings.dpi_port, dpi_cfg.clone())
+                .or_else(|_| dpi_proxy::DpiProxy::start(0, dpi_cfg))
+                .expect("Failed to start built-in DPI proxy");
+
+            let sc_proxy = effective_proxy(&settings.soundcloud_proxy, "", &settings, &dpi_proxy);
+            let sc_client = soundcloud::build_soundcloud_client(&sc_proxy)
                 .unwrap_or_else(|_| reqwest::Client::new());
-            let sp_client = spotify::build_spotify_client(&settings.spotify_proxy, &settings.soundcloud_proxy)
+            let sp_proxy = effective_proxy(
+                &settings.spotify_proxy,
+                &settings.soundcloud_proxy,
+                &settings,
+                &dpi_proxy,
+            );
+            let sp_client = spotify::build_spotify_client(&sp_proxy, "")
                 .unwrap_or_else(|_| reqwest::Client::new());
             let fckcensor = Arc::new(FckCensorEngine::new(&db));
             let audio = AudioEngine::new(app.handle().clone(), db.clone(), settings.volume);
@@ -2040,6 +2290,7 @@ pub fn run() {
                 ym_client,
                 sc_client: Mutex::new(sc_client),
                 sp_client: Mutex::new(sp_client),
+                dpi_proxy,
                 fckcensor,
                 audio,
                 uid: Mutex::new(None),
@@ -2215,6 +2466,10 @@ pub fn run() {
             get_spotify_liked_tracks,
             load_external_drainwave,
             save_external_drainwave_settings,
+            get_dpi_status,
+            test_dpi_connection,
+            auto_select_dpi_strategy,
+            toggle_dpi_bypass,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Volna");

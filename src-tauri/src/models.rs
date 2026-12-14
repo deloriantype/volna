@@ -193,6 +193,11 @@ pub struct AppSettings {
     pub spotify_client_id: String,
     pub spotify_client_secret: String,
     pub spotify_proxy: String,
+    // Built-in DPI bypass proxy
+    pub dpi_bypass_enabled: bool,
+    pub dpi_strategy: String,
+    pub dpi_use_doh: bool,
+    pub dpi_port: u16,
     // DrainWave Visuals
     pub shader_bg: bool,
     pub bass_quake: bool,
@@ -266,6 +271,10 @@ impl Default for AppSettings {
             spotify_client_id: String::new(),
             spotify_client_secret: String::new(),
             spotify_proxy: String::new(),
+            dpi_bypass_enabled: true,
+            dpi_strategy: "tls_rec_sni".to_string(),
+            dpi_use_doh: true,
+            dpi_port: 18080,
             shader_bg: true,
             bass_quake: true,
             quake_amp: 1.0,
@@ -371,4 +380,47 @@ pub struct SpotifyAccountInfo {
     pub email: Option<String>,
     pub avatar_url: Option<String>,
     pub product: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DpiStatus {
+    pub running: bool,
+    pub address: String,
+    pub port: u16,
+    pub strategy: String,
+    pub use_doh: bool,
+    pub active_connections: u64,
+    pub total_requests: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DpiTargetProbe {
+    pub name: String,
+    pub host: String,
+    pub ok: bool,
+    pub status_code: Option<u16>,
+    pub latency_ms: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DpiTestReport {
+    pub strategy: String,
+    pub results: Vec<DpiTargetProbe>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DpiAutoResult {
+    pub selected_strategy: String,
+    pub selected_label: String,
+    pub results: Vec<DpiTargetProbe>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DpiToggleResult {
+    pub enabled: bool,
+    pub strategy: String,
+    pub strategy_label: String,
+    pub address: String,
+    pub results: Vec<DpiTargetProbe>,
 }
