@@ -49,6 +49,9 @@ pub struct ArtistDetail {
     pub description: Option<String>,
     pub genres: Vec<String>,
     pub followers: Option<u64>,
+    /// Spotify-style monthly listeners (слушателей в месяц).
+    #[serde(default)]
+    pub monthly_listeners: Option<u64>,
     pub likes_count: Option<u64>,
     pub albums_count: Option<u32>,
     pub tracks_count: Option<u32>,

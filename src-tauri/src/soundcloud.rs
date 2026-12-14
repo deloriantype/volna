@@ -567,6 +567,7 @@ pub async fn get_artist_detail(
         description,
         genres: vec![],
         followers,
+        monthly_listeners: None,
         likes_count: None,
         albums_count: None,
         tracks_count: Some(top_tracks.len() as u32),

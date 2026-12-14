@@ -44,6 +44,7 @@ export interface ArtistDetail {
   description?: string;
   genres: string[];
   followers?: number;
+  monthly_listeners?: number | null;
   likes_count?: number;
   albums_count?: number;
   tracks_count?: number;

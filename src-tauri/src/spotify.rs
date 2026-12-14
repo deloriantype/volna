@@ -868,6 +868,46 @@ pub async fn search_tracks_fallback(
     Ok(out)
 }
 
+/// Decodes the HTML entities Spotify puts in biography text (`&#64;`, `&amp;`, …).
+fn decode_html_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(pos) = rest.find('&') {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos..];
+        if let Some(semi) = tail.find(';') {
+            let entity = &tail[1..semi];
+            let decoded: Option<String> = if let Some(num) = entity.strip_prefix('#') {
+                let code = if let Some(hex) = num.strip_prefix('x').or_else(|| num.strip_prefix('X')) {
+                    u32::from_str_radix(hex, 16).ok()
+                } else {
+                    num.parse::<u32>().ok()
+                };
+                code.and_then(char::from_u32).map(|c| c.to_string())
+            } else {
+                match entity {
+                    "amp" => Some("&".to_string()),
+                    "lt" => Some("<".to_string()),
+                    "gt" => Some(">".to_string()),
+                    "quot" => Some("\"".to_string()),
+                    "apos" | "#39" => Some("'".to_string()),
+                    "nbsp" => Some(" ".to_string()),
+                    _ => None,
+                }
+            };
+            if let Some(text) = decoded {
+                out.push_str(&text);
+                rest = &tail[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &tail[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub async fn get_artist_detail(
     client: &reqwest::Client,
     access_token: &str,
@@ -896,6 +936,13 @@ pub async fn get_artist_detail(
         .to_string();
     let cover_url = cover_from_sources(a.pointer("/visuals/avatarImage/sources"));
     let followers = a.pointer("/stats/followers").and_then(|f| f.as_u64());
+    let monthly_listeners = a.pointer("/stats/monthlyListeners").and_then(|f| f.as_u64());
+    let description = a
+        .pointer("/profile/biography/text")
+        .and_then(|b| b.as_str())
+        .map(decode_html_entities)
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
 
     let mut top_tracks = Vec::new();
     if let Some(items) = a
@@ -940,17 +987,34 @@ pub async fn get_artist_detail(
         }
     }
 
+    // Real release totals from the Spotify discography (albums + singles + compilations);
+    // topTracks is capped at 10 by Spotify, so it is not a track count.
+    let count_of = |key: &str| -> u64 {
+        a.pointer(&format!("/discography/{key}/totalCount"))
+            .and_then(|t| t.as_u64())
+            .unwrap_or(0)
+    };
+    let releases_total = count_of("albums") + count_of("singles") + count_of("compilations");
+    let albums_count = if releases_total > 0 {
+        Some(releases_total as u32)
+    } else if !albums.is_empty() {
+        Some(albums.len() as u32)
+    } else {
+        None
+    };
+
     Ok(ArtistDetail {
         id: clean_id.to_string(),
         source: TrackSource::Spotify,
         name,
         cover_url,
-        description: None,
+        description,
         genres: Vec::new(),
         followers,
+        monthly_listeners,
         likes_count: None,
-        albums_count: Some(albums.len() as u32),
-        tracks_count: Some(top_tracks.len() as u32),
+        albums_count,
+        tracks_count: None,
         top_tracks,
         albums,
     })
@@ -1001,6 +1065,15 @@ mod tests {
         assert_eq!(playlist_uri("6zENd5JEVYSShsdOLNucv5"), "spotify:playlist:6zENd5JEVYSShsdOLNucv5");
         assert_eq!(playlist_uri("sp:6zENd5JEVYSShsdOLNucv5"), "spotify:playlist:6zENd5JEVYSShsdOLNucv5");
         assert_eq!(playlist_uri("spotify:playlist:abc"), "spotify:playlist:abc");
+    }
+
+    #[test]
+    fn decodes_biography_html_entities() {
+        assert_eq!(
+            decode_html_entities("taxodus&#64;mail.ru &amp; IG:taxodus &#34;Atomic&#34; &#x2713;"),
+            "taxodus@mail.ru & IG:taxodus \"Atomic\" \u{2713}"
+        );
+        assert_eq!(decode_html_entities("no entities & unknown &x; here"), "no entities & unknown &x; here");
     }
 
     #[test]
