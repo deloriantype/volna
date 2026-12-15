@@ -486,7 +486,7 @@
     position: relative;
     margin: 0 14px;
     width: calc(100% - 28px);
-    height: 9px;
+    height: 7px;
     border-radius: 99px;
     background: rgba(255, 255, 255, 0.12);
     z-index: 5;
@@ -526,9 +526,9 @@
 
   .top-prog-input {
     position: absolute;
-    inset: -5px 0;
+    inset: -6px 0;
     width: 100%;
-    height: calc(100% + 10px);
+    height: calc(100% + 12px);
     opacity: 0;
     cursor: pointer;
     margin: 0;
