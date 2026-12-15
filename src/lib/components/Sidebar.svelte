@@ -79,14 +79,16 @@
       <span class="pl-name">Мне нравится</span>
     </button>
 
-    <button
-      class="pl-row"
-      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_sc' && !player.selectedPlaylist}
-      onclick={() => player.openCollection('liked_sc')}
-    >
-      <span class="pl-mini sc"><Flame size={13} fill="currentColor" /></span>
-      <span class="pl-name">SoundCloud Лайки</span>
-    </button>
+    {#if player.scAccount}
+      <button
+        class="pl-row"
+        class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_sc' && !player.selectedPlaylist}
+        onclick={() => player.openCollection('liked_sc')}
+      >
+        <span class="pl-mini sc"><Flame size={13} fill="currentColor" /></span>
+        <span class="pl-name">SoundCloud Лайки</span>
+      </button>
+    {/if}
 
     <button
       class="pl-row"
