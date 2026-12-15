@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown } from 'lucide-svelte';
   import { player, formatDurationReadable } from '../stores/player.svelte';
+  import { thumbCover } from '../utils/covers';
   import { startWindowDrag } from '../utils/windowDrag';
 
   const dw = $derived(player.addons.drainwave);
@@ -129,7 +130,7 @@
                 >
                   <span class="art-mini">
                     {#if artist.cover_url}
-                      <img src={artist.cover_url} alt={artist.name} loading="lazy" />
+                      <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" decoding="async" />
                     {:else}
                       <User size={14} />
                     {/if}
@@ -167,7 +168,7 @@
                 >
                   <span class="art-mini">
                     {#if artist.cover_url}
-                      <img src={artist.cover_url} alt={artist.name} loading="lazy" />
+                      <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" decoding="async" />
                     {:else}
                       <User size={14} />
                     {/if}
@@ -205,7 +206,7 @@
                 >
                   <span class="art-mini">
                     {#if artist.cover_url}
-                      <img src={artist.cover_url} alt={artist.name} loading="lazy" />
+                      <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" decoding="async" />
                     {:else}
                       <User size={14} />
                     {/if}

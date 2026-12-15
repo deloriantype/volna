@@ -13,6 +13,7 @@
   let coverWrapEl: HTMLDivElement | undefined = $state();
   let shockwaveEl: HTMLDivElement | undefined = $state();
   let edgeFlashEl: HTMLDivElement | undefined = $state();
+  let noiseBgUrl = $state('');
 
   // Pre-bake blurred cover once per track/setting change -> 0ms blur cost per frame!
   $effect(() => {
@@ -52,6 +53,25 @@
   });
 
   onMount(() => {
+    try {
+      const nc = document.createElement('canvas');
+      nc.width = 64;
+      nc.height = 64;
+      const nctx = nc.getContext('2d');
+      if (nctx) {
+        const imgData = nctx.createImageData(64, 64);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const v = (Math.random() * 255) | 0;
+          d[i] = v;
+          d[i + 1] = v;
+          d[i + 2] = v;
+          d[i + 3] = 28;
+        }
+        nctx.putImageData(imgData, 0, 0);
+        noiseBgUrl = nc.toDataURL('image/png');
+      }
+    } catch {}
     let targetPx = 0;
     let targetPy = 0;
     let curPx = 0;
@@ -187,8 +207,8 @@
       gl.viewport(0, 0, glCanvas.width, glCanvas.height);
       const wantPartBuf = dw.enabled && dw.particles && !eco && !isPersona && !isLight;
       if (wantPartBuf) {
-        partCanvas.width = Math.floor(window.innerWidth * dpr);
-        partCanvas.height = Math.floor(window.innerHeight * dpr);
+        partCanvas.width = Math.min(960, Math.max(160, Math.floor(window.innerWidth * 0.6)));
+        partCanvas.height = Math.min(540, Math.max(90, Math.floor(window.innerHeight * 0.6)));
       } else {
         partCanvas.width = 1;
         partCanvas.height = 1;
@@ -355,8 +375,11 @@
 {#if dw.enabled && dw.aura && !isPersona}
   <div class="dw-aura" style="opacity: {(player.isPlaying ? 0.25 + player.telemetry.bass * 0.55 : 0.22) * (isLight ? 0.28 : 1)};"></div>
 {/if}
-{#if dw.enabled && (dw.noise ?? 15) > 0 && !isPersona}
-  <div class="dw-noise" style="opacity: {(dw.noise ?? 15) / 100};"></div>
+{#if dw.enabled && (dw.noise ?? 15) > 0 && !isPersona && noiseBgUrl}
+  <div
+    class="dw-noise"
+    style="opacity: {(dw.noise ?? 15) / 100}; background-image: url('{noiseBgUrl}');"
+  ></div>
 {/if}
 <canvas bind:this={partCanvas} class="part-canvas"></canvas>
 
@@ -420,7 +443,8 @@
     z-index: 2;
     pointer-events: none;
     mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+    background-size: 64px 64px;
   }
 
   .shockwave-ring {

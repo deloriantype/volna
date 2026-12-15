@@ -40,6 +40,10 @@ ytimg.com
 deezer.com
 api.deezer.com
 dzcdn.net
+genius.com
+www.genius.com
+api.genius.com
+assets.genius.com
 ";
 
 pub fn zapret_dir() -> PathBuf {

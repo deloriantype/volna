@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X, Play } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
+  import { thumbCover } from '../utils/covers';
 </script>
 
 {#if player.queueOpen}
@@ -21,7 +22,7 @@
         >
           <div class="q-cov">
             {#if track.cover_url}
-              <img src={track.cover_url} alt={track.title} />
+              <img src={thumbCover(track.cover_url, 100)} alt={track.title} loading="lazy" decoding="async" />
             {:else}
               <span>♪</span>
             {/if}

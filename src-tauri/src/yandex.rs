@@ -1196,7 +1196,7 @@ fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
 
 pub async fn get_lyrics_with_duration(
     client: &reqwest::Client,
-    fallback_client: &reqwest::Client,
+    _fallback_client: &reqwest::Client,
     token: &str,
     track_id: &str,
     title: &str,
@@ -1381,11 +1381,6 @@ pub async fn get_lyrics_with_duration(
         }
     }
 
-    // Step 4: Genius search & lyrics page scrape
-    if let Some(genius_lyrics) = fetch_genius_lyrics(client, fallback_client, &primary_artist, &clean_title).await {
-        return Some(genius_lyrics);
-    }
-
     None
 }
 
@@ -1395,160 +1390,6 @@ fn clean_lyrics_query(s: &str) -> String {
     let no_p = re_parens.replace_all(s, "");
     let no_f = re_feat.replace_all(&no_p, "");
     no_f.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-async fn fetch_genius_lyrics(
-    client: &reqwest::Client,
-    fallback_client: &reqwest::Client,
-    artist: &str,
-    title: &str,
-) -> Option<LyricsData> {
-    let q = format!("{artist} {title}").trim().to_string();
-    if q.is_empty() {
-        return None;
-    }
-
-    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    let search_url = "https://genius.com/api/search/multi";
-
-    let resp = match client
-        .get(search_url)
-        .header("User-Agent", ua)
-        .query(&[("per_page", "5"), ("q", q.as_str())])
-        .send()
-        .await
-    {
-        Ok(r) if r.status().is_success() => r,
-        _ => {
-            let r2 = fallback_client
-                .get(search_url)
-                .header("User-Agent", ua)
-                .query(&[("per_page", "5"), ("q", q.as_str())])
-                .send()
-                .await
-                .ok()?;
-            if !r2.status().is_success() {
-                return None;
-            }
-            r2
-        }
-    };
-
-    let json: Value = resp.json().await.ok()?;
-    let sections = json
-        .get("response")
-        .and_then(|r| r.get("sections"))
-        .and_then(|s| s.as_array())?;
-
-    let mut song_url: Option<String> = None;
-    for sec in sections {
-        if sec.get("type").and_then(|t| t.as_str()) == Some("song") {
-            if let Some(hits) = sec.get("hits").and_then(|h| h.as_array()) {
-                for hit in hits {
-                    if let Some(u) = hit
-                        .get("result")
-                        .and_then(|r| r.get("url"))
-                        .and_then(|u| u.as_str())
-                    {
-                        song_url = Some(u.to_string());
-                        break;
-                    }
-                }
-            }
-        }
-        if song_url.is_some() {
-            break;
-        }
-    }
-
-    let song_url = song_url?;
-    let html = match client.get(&song_url).header("User-Agent", ua).send().await {
-        Ok(r) if r.status().is_success() => r.text().await.ok()?,
-        _ => fallback_client
-            .get(&song_url)
-            .header("User-Agent", ua)
-            .send()
-            .await
-            .ok()?
-            .text()
-            .await
-            .ok()?,
-    };
-
-    let text = extract_genius_containers(&html)?;
-    if text.trim().is_empty() {
-        return None;
-    }
-
-    Some(LyricsData {
-        synced: false,
-        lines: vec![],
-        plain: Some(text),
-        source: "genius".to_string(),
-    })
-}
-
-fn extract_genius_containers(html: &str) -> Option<String> {
-    let mut parts = Vec::new();
-    let mut search_from = 0;
-    let marker = "data-lyrics-container=\"true\"";
-
-    while let Some(pos) = html[search_from..].find(marker) {
-        let abs_pos = search_from + pos;
-        let Some(gt_rel) = html[abs_pos..].find('>') else {
-            break;
-        };
-        let content_start = abs_pos + gt_rel + 1;
-        let mut depth = 1usize;
-        let mut i = content_start;
-        let bytes = html.as_bytes();
-
-        while i < bytes.len() && depth > 0 {
-            if bytes[i..].starts_with(b"<div") {
-                depth += 1;
-                i += 4;
-            } else if bytes[i..].starts_with(b"</div>") {
-                depth -= 1;
-                if depth == 0 {
-                    break;
-                }
-                i += 6;
-            } else {
-                i += 1;
-            }
-        }
-
-        if depth != 0 {
-            break;
-        }
-        if i > content_start {
-            parts.push(clean_html_lyrics(&html[content_start..i]));
-        }
-        search_from = (i + 6).min(bytes.len());
-    }
-
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("\n"))
-    }
-}
-
-fn clean_html_lyrics(raw: &str) -> String {
-    let br_re = regex::Regex::new(r"(?i)<br\s*/?>").unwrap();
-    let tag_re = regex::Regex::new(r"<[^>]+>").unwrap();
-    let with_nl = br_re.replace_all(raw, "\n");
-    let no_tags = tag_re.replace_all(&with_nl, "");
-    no_tags
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#x27;", "'")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&nbsp;", " ")
-        .trim()
-        .to_string()
 }
 
 fn parse_lrc_timestamp_ms(ts: &str) -> Option<u64> {

@@ -76,7 +76,7 @@ fn get_install_status() -> InstallStatus {
     InstallStatus {
         installed,
         install_dir: def.to_string_lossy().to_string(),
-        installed_version: if installed { Some("0.2.7".to_string()) } else { None },
+        installed_version: if installed { Some("0.2.8".to_string()) } else { None },
     }
 }
 
@@ -169,7 +169,7 @@ async fn run_install(
             }
         }
 
-        write_registry(&dir_str, &exe_str, &setup_str, "0.2.7");
+        write_registry(&dir_str, &exe_str, &setup_str, "0.2.8");
 
         // Сброс кэша иконок Windows, чтобы ярлыки и панель задач сразу показали новую иконку
         let _ = Command::new("ie4uinit.exe")
@@ -197,13 +197,13 @@ async fn update_from_github(
     let setup_copy = dir.join("Volna-Setup.exe");
 
     let client = reqwest::Client::builder()
-        .user_agent("Volna-Setup/0.2.7")
+        .user_agent("Volna-Setup/0.2.8")
         .build()
         .map_err(|e| e.to_string())?;
 
     let mut remote_bytes: Option<Vec<u8>> = None;
     let mut remote_is_setup = false;
-    let mut remote_tag = String::from("0.2.7");
+    let mut remote_tag = String::from("0.2.8");
 
     if let Ok(resp) = client.get(GITHUB_RELEASE_API).send().await {
         if resp.status().is_success() {
@@ -250,7 +250,11 @@ async fn update_from_github(
         if remote_is_setup {
             let setup_tmp = std::env::temp_dir().join("Volna-Setup-Update.exe");
             std::fs::write(&setup_tmp, &bytes).map_err(|e| format!("Ошибка записи: {e}"))?;
-            let _ = Command::new(&setup_tmp).spawn();
+            let mut cmd = Command::new(&setup_tmp);
+            if launch_after {
+                cmd.arg("--auto-update").arg("--dir").arg(&dir);
+            }
+            let _ = cmd.spawn();
             app.exit(0);
             return Ok(format!("Запущен новый установщик v{remote_tag}"));
         }
@@ -435,6 +439,13 @@ fn close_installer(app: tauri::AppHandle) {
 }
 
 fn main() {
+    #[cfg(target_os = "windows")]
+    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,SpareRendererForSitePerProcess,BackForwardCache,AudioServiceOutOfProcess --enable-features=MemorySaverModeAvailable --renderer-process-limit=1 --disk-cache-size=52428800 --media-cache-size=26214400 --js-flags=--max-old-space-size=512 --disable-background-networking --disable-component-update --disable-default-apps",
+        );
+    }
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--auto-update") {
         let mut custom_dir: Option<String> = None;

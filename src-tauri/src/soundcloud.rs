@@ -107,21 +107,29 @@ pub async fn set_track_like(
     }
     let method = if liked { reqwest::Method::PUT } else { reqwest::Method::DELETE };
     let urls = [
-        format!("{SC_API_V2}/users/{user_id}/track_likes/{raw_id}"),
-        format!("{SC_API_V2}/me/track_likes/{raw_id}"),
-        format!("{SC_API_V2}/users/{user_id}/favorites/{raw_id}"),
+        (format!("{SC_API_V2}/users/{user_id}/track_likes/{raw_id}"), false),
+        (format!("{SC_API_V2}/me/track_likes/{raw_id}"), false),
+        (format!("{SC_API_V2}/users/{user_id}/favorites/{raw_id}"), false),
+        (format!("https://api-mobi.soundcloud.com/users/{user_id}/track_likes/{raw_id}"), true),
+        (format!("https://api.soundcloud.com/me/likes/tracks/{raw_id}"), true),
     ];
     let mut last_err = String::new();
-    for url in &urls {
+    let mut saw_captcha = false;
+    for (url, is_mobile) in &urls {
         let mut req = client
             .request(method.clone(), url)
             .header("Authorization", format!("OAuth {oauth_token}"))
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-            .header("Accept", "application/json, text/javascript, */*; q=0.01")
-            .header("Origin", "https://soundcloud.com")
-            .header("Referer", "https://soundcloud.com/");
-        if !cookies.trim().is_empty() {
-            req = req.header("Cookie", cookies.trim());
+            .header("Accept", "application/json, text/javascript, */*; q=0.01");
+        if *is_mobile {
+            req = req.header("User-Agent", "SoundCloud/2024.11.07-release (Android 14)");
+        } else {
+            req = req
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .header("Origin", "https://soundcloud.com")
+                .header("Referer", "https://soundcloud.com/");
+            if !cookies.trim().is_empty() {
+                req = req.header("Cookie", cookies.trim());
+            }
         }
         if !client_id.trim().is_empty() {
             req = req.query(&[("client_id", client_id)]);
@@ -134,7 +142,9 @@ pub async fn set_track_like(
         let code = status.as_u16();
         let body = resp.text().await.unwrap_or_default();
         if code == 403 && (body.contains("captcha") || body.contains("captcha-delivery")) {
-            return Err(anyhow!("SC_CAPTCHA_REQUIRED"));
+            saw_captcha = true;
+            last_err = "SC_CAPTCHA_REQUIRED".to_string();
+            continue;
         }
         let short: String = body.chars().take(160).collect();
         last_err = format!(
@@ -143,9 +153,12 @@ pub async fn set_track_like(
             code,
             short.trim()
         );
-        if code != 404 && code != 405 {
+        if code != 404 && code != 405 && code != 403 {
             return Err(anyhow!(last_err));
         }
+    }
+    if saw_captcha {
+        return Err(anyhow!("SC_CAPTCHA_REQUIRED"));
     }
     Err(anyhow!(last_err))
 }

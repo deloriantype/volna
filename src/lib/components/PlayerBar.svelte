@@ -24,6 +24,7 @@
     MoreHorizontal,
   } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
+  import { thumbCover } from '../utils/covers';
   import LikeButton from './LikeButton.svelte';
 
   let seeking = $state(false);
@@ -213,7 +214,7 @@
             style="transform: scale({coverScale});"
           >
             {#if track.cover_url}
-              <img src={track.cover_url} alt={track.title} class="cover-img" />
+              <img src={thumbCover(track.cover_url, 100)} alt={track.title} class="cover-img" decoding="async" />
             {:else}
               <div class="cover-placeholder">♪</div>
             {/if}

@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { player, formatTime, type Track } from '../stores/player.svelte';
+  import { thumbCover } from '../utils/covers';
   import LikeButton from './LikeButton.svelte';
 
   let {
@@ -74,7 +75,7 @@
   </div>
   <div class="cover-box">
     {#if track.cover_url}
-      <img src={track.cover_url} alt={track.title} loading="lazy" />
+      <img src={thumbCover(track.cover_url, 100)} alt={track.title} loading="lazy" decoding="async" />
     {:else}
       <div class="no-cov">♪</div>
     {/if}

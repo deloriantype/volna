@@ -67,6 +67,9 @@ impl Database {
                 track_key TEXT PRIMARY KEY,
                 soundcloud_id TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS local_unliked_keys (
+                track_key TEXT PRIMARY KEY
+            );
             ",
         )?;
 
@@ -328,6 +331,7 @@ impl Database {
              ON CONFLICT(track_key) DO UPDATE SET track_json = excluded.track_json, liked_at = excluded.liked_at",
             params![key, src, json, now],
         )?;
+        conn.execute("DELETE FROM local_unliked_keys WHERE track_key = ?1", params![key])?;
         Ok(())
     }
 
@@ -338,7 +342,40 @@ impl Database {
             "DELETE FROM local_liked_tracks WHERE track_key = ?1",
             params![key],
         )?;
+        conn.execute(
+            "INSERT OR REPLACE INTO local_unliked_keys (track_key) VALUES (?1)",
+            params![key],
+        )?;
         Ok(())
+    }
+
+    pub fn clear_local_unliked(&self, source: &str, track_id: &str) -> Result<()> {
+        let key = format!("{source}:{track_id}");
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM local_unliked_keys WHERE track_key = ?1", params![key])?;
+        Ok(())
+    }
+
+    pub fn get_local_unliked_keys(&self, source: Option<&str>) -> std::collections::HashSet<String> {
+        let conn = self.conn.lock().unwrap();
+        let mut out = std::collections::HashSet::new();
+        if let Some(src) = source {
+            let prefix = format!("{src}:%");
+            if let Ok(mut stmt) = conn.prepare("SELECT track_key FROM local_unliked_keys WHERE track_key LIKE ?1") {
+                if let Ok(rows) = stmt.query_map(params![prefix], |r| r.get::<_, String>(0)) {
+                    for row in rows.flatten() {
+                        out.insert(row);
+                    }
+                }
+            }
+        } else if let Ok(mut stmt) = conn.prepare("SELECT track_key FROM local_unliked_keys") {
+            if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                for row in rows.flatten() {
+                    out.insert(row);
+                }
+            }
+        }
+        out
     }
 
     pub fn get_local_liked_tracks(&self, source: Option<&str>) -> Vec<Track> {

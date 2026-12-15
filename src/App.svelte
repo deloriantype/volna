@@ -197,10 +197,10 @@
 
 <FullscreenStage />
 <DrainWaveStage />
-<BetterInfoDrawer />
+{#if player.betterInfoOpen}<BetterInfoDrawer />{/if}
 <QueueDrawer />
-<SettingsModal />
-<EqModal />
+{#if player.settingsOpen}<SettingsModal />{/if}
+{#if player.eqOpen}<EqModal />{/if}
 {/if}
 
 {#if dw.enabled && dw.showButton && player.currentTrack && !player.stageOpen && !player.fullscreenOpen}

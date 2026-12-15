@@ -16,6 +16,8 @@
   let newPlTitle = $state('');
   let filterText = $state('');
   let loading = $state(false);
+  let visibleCount = $state(100);
+  let sentinelEl = $state<HTMLDivElement | undefined>();
 
   const subTab = $derived(player.collectionSubTab);
   const selectedPlaylist = $derived(player.selectedPlaylist);
@@ -62,6 +64,7 @@
     const _pl = player.selectedPlaylist;
     const _ym = player.settings?.yandex_token;
     const _sc = player.settings?.soundcloud_oauth_token;
+    visibleCount = 100;
 
     if (_pl) {
       selectedCustomPl = null;
@@ -142,6 +145,26 @@
   const totalSec = $derived(
     Math.round(filteredTracks.reduce((acc, t) => acc + (t.duration_ms || 0), 0) / 1000)
   );
+
+  $effect(() => {
+    const _q = filterText;
+    visibleCount = 100;
+  });
+
+  $effect(() => {
+    const el = sentinelEl;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          visibleCount = Math.min(filteredTracks.length, visibleCount + 120);
+        }
+      },
+      { rootMargin: '400px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  });
 
   const isDetailView = $derived(
     !!selectedPlaylist || !!selectedCustomPl || subTab === 'liked_ym' || subTab === 'liked_sc' || subTab === 'liked_sp'
@@ -380,9 +403,12 @@
       <div class="loading">Загрузка...</div>
     {:else}
       <div class="track-list">
-        {#each filteredTracks as track, i}
+        {#each filteredTracks.slice(0, visibleCount) as track, i (`${track.source}:${track.id}`)}
           <TrackRow {track} index={i} list={filteredTracks} />
         {/each}
+        {#if visibleCount < filteredTracks.length}
+          <div bind:this={sentinelEl} class="load-more-sentinel" aria-hidden="true"></div>
+        {/if}
       </div>
     {/if}
   {/if}
