@@ -2083,38 +2083,91 @@ fn extract_genius_lyrics_from_html(html: &str) -> Option<String> {
     }
 }
 
-fn genius_queries(title: &str, artist: &str) -> Vec<String> {
-    let mut queries = Vec::new();
-    let cleaned_title = clean_genius_query(title);
-    let primary_artist = artist
+fn clean_genius_artist(artist: &str) -> String {
+    let primary = artist
         .split([',', '&', '×'])
         .next()
         .unwrap_or(artist)
         .trim();
+    let mut s = primary.to_string();
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        while let Some(st) = s.find(open) {
+            if let Some(rel_end) = s[st..].find(close) {
+                s.replace_range(st..=st + rel_end, " ");
+                continue;
+            }
+            break;
+        }
+    }
+    s.chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn strip_genius_punctuation(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn genius_queries(title: &str, artist: &str) -> Vec<String> {
+    let mut queries = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push_unique = |q: String| {
+        let trimmed = q.trim().to_string();
+        if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+            queries.push(trimmed);
+        }
+    };
+
+    let cleaned_title = clean_genius_query(title);
+    let plain_title = strip_genius_punctuation(&cleaned_title);
+    let raw_artist = artist
+        .split([',', '&', '×'])
+        .next()
+        .unwrap_or(artist)
+        .trim();
+    let clean_artist = clean_genius_artist(artist);
 
     if let Some((_, right)) = cleaned_title
         .split_once(" - ")
         .or_else(|| cleaned_title.split_once(" — "))
     {
-        if !cleaned_title.is_empty() {
-            queries.push(cleaned_title.clone());
-        }
-        let bare = right.trim().to_string();
-        if !bare.is_empty() && !primary_artist.is_empty() {
-            queries.push(format!("{primary_artist} {bare}"));
+        push_unique(cleaned_title.clone());
+        push_unique(strip_genius_punctuation(&cleaned_title));
+        let bare = right.trim();
+        let plain_bare = strip_genius_punctuation(bare);
+        if !bare.is_empty() && !clean_artist.is_empty() {
+            push_unique(format!("{clean_artist} {bare}"));
+            push_unique(format!("{clean_artist} {plain_bare}"));
         }
         if !bare.is_empty() {
-            queries.push(bare);
+            push_unique(bare.to_string());
+            push_unique(plain_bare);
         }
     } else {
-        if !primary_artist.is_empty() && !cleaned_title.is_empty() {
-            queries.push(format!("{primary_artist} {cleaned_title}"));
+        if !clean_artist.is_empty() && !cleaned_title.is_empty() {
+            push_unique(format!("{clean_artist} {cleaned_title}"));
+        }
+        if !clean_artist.is_empty() && !plain_title.is_empty() {
+            push_unique(format!("{clean_artist} {plain_title}"));
+        }
+        if !raw_artist.is_empty() && !cleaned_title.is_empty() {
+            push_unique(format!("{raw_artist} {cleaned_title}"));
         }
         if !cleaned_title.is_empty() {
-            queries.push(cleaned_title);
+            push_unique(cleaned_title);
+        }
+        if !plain_title.is_empty() {
+            push_unique(plain_title);
         }
     }
-    queries.dedup();
     queries
 }
 
@@ -2129,13 +2182,13 @@ async fn fetch_genius_lyrics(
     }
     let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     let want_title = matching::normalize_text(&clean_genius_query(title));
-    let want_artist = matching::normalize_text(artist);
+    let want_artist = matching::normalize_text(&clean_genius_artist(artist));
 
     for q in queries {
         let search_url = format!("https://genius.com/api/search/multi?q={}", url_encode(&q));
         let mut resp_ok = None;
         for &client in clients {
-            if let Ok(r) = client
+            match client
                 .get(&search_url)
                 .header("User-Agent", ua)
                 .header("Accept", "application/json")
@@ -2143,9 +2196,15 @@ async fn fetch_genius_lyrics(
                 .send()
                 .await
             {
-                if r.status().is_success() {
+                Ok(r) if r.status().is_success() => {
                     resp_ok = Some((client, r));
                     break;
+                }
+                Ok(r) => {
+                    eprintln!("[genius] search status {} for q='{}'", r.status(), q);
+                }
+                Err(e) => {
+                    eprintln!("[genius] search err {} for q='{}'", e, q);
                 }
             }
         }
@@ -2190,19 +2249,30 @@ async fn fetch_genius_lyrics(
         candidates.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
 
         for (_, page_url) in candidates.into_iter().take(2) {
-            if let Ok(page_resp) = used_client
-                .get(&page_url)
-                .header("User-Agent", ua)
-                .header("Accept", "text/html,application/xhtml+xml")
-                .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
-                .send()
-                .await
-            {
-                if page_resp.status().is_success() {
-                    if let Ok(html) = page_resp.text().await {
-                        if let Some(lyr) = extract_genius_lyrics_from_html(&html) {
-                            return Some(lyr);
+            let ordered_clients = std::iter::once(used_client)
+                .chain(clients.iter().copied().filter(|&c| !std::ptr::eq(c, used_client)));
+            for client in ordered_clients {
+                match client
+                    .get(&page_url)
+                    .header("User-Agent", ua)
+                    .header("Accept", "text/html,application/xhtml+xml")
+                    .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
+                    .send()
+                    .await
+                {
+                    Ok(page_resp) if page_resp.status().is_success() => {
+                        if let Ok(html) = page_resp.text().await {
+                            if let Some(lyr) = extract_genius_lyrics_from_html(&html) {
+                                return Some(lyr);
+                            }
                         }
+                        break;
+                    }
+                    Ok(page_resp) => {
+                        eprintln!("[genius] page status {} for '{}'", page_resp.status(), page_url);
+                    }
+                    Err(e) => {
+                        eprintln!("[genius] page err {} for '{}'", e, page_url);
                     }
                 }
             }
@@ -2352,7 +2422,7 @@ async fn get_lyrics(
             }
         };
         let (sc_g1, sc_g2) = sc_clients(&state);
-        let genius_clients = [&sc_g1, &sc_g2];
+        let genius_clients = [&state.ym_client, &sc_g1, &sc_g2];
         let genius_fut = fetch_genius_lyrics(&genius_clients, &title, &artist);
         let (desc_opt, genius_opt) = tokio::join!(desc_fut, genius_fut);
 
@@ -2640,12 +2710,16 @@ async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> 
 /// Likes/unlikes a track in the user's SoundCloud favorites.
 /// SoundCloud tracks are updated directly; tracks from other sources are
 /// matched via SoundCloud search and linked in the DB.
-fn sc_webview_data_dir() -> std::path::PathBuf {
+fn auth_webview_data_dir() -> std::path::PathBuf {
     let mut dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
     dir.push("Volna");
-    dir.push("sc-webview");
+    dir.push("auth-webview");
     let _ = std::fs::create_dir_all(&dir);
     dir
+}
+
+fn sc_webview_data_dir() -> std::path::PathBuf {
+    auth_webview_data_dir()
 }
 
 async fn soundcloud_like_via_webview(
@@ -2674,24 +2748,57 @@ async fn soundcloud_like_via_webview(
             if (window.__volnaScAct) return;
             window.__volnaScAct = true;
             if (location.hostname !== 'soundcloud.com') return;
-            fetch({api_url_json}, {{
-                method: {method_json},
-                credentials: 'include',
-                headers: {{
-                    'Authorization': {auth_json},
-                    'Accept': 'application/json, text/javascript, */*; q=0.01'
+            function runLike() {{
+                var tries = 0;
+                function waitCookieAndFetch() {{
+                    tries++;
+                    var hasDd = (document.cookie || '').indexOf('datadome=') !== -1;
+                    if (!hasDd && tries < 10) {{
+                        setTimeout(waitCookieAndFetch, 250);
+                        return;
+                    }}
+                    fetch({api_url_json}, {{
+                        method: {method_json},
+                        credentials: 'include',
+                        headers: {{
+                            'Authorization': {auth_json},
+                            'Accept': 'application/json, text/javascript, */*; q=0.01'
+                        }}
+                    }}).then(function(r) {{
+                        if (r.ok) {{
+                            location.replace('https://volna.local/sc-action?ok=1&cookies=' + encodeURIComponent(document.cookie || ''));
+                        }} else if (r.status === 403) {{
+                            r.text().then(function(txt) {{
+                                var cUrl = '';
+                                try {{
+                                    var d = JSON.parse(txt);
+                                    if (d && d.url) cUrl = String(d.url);
+                                }} catch (_) {{}}
+                                location.replace('https://volna.local/sc-action?captcha=1&url=' + encodeURIComponent(cUrl));
+                            }}).catch(function() {{
+                                location.replace('https://volna.local/sc-action?captcha=1');
+                            }});
+                        }} else {{
+                            location.replace('https://volna.local/sc-action?err=' + encodeURIComponent('HTTP ' + r.status));
+                        }}
+                    }}).catch(function(e) {{
+                        location.replace('https://volna.local/sc-action?err=' + encodeURIComponent(String(e)));
+                    }});
                 }}
-            }}).then(function(r) {{
-                if (r.ok) {{
-                    location.replace('https://volna.local/sc-action?ok=1&cookies=' + encodeURIComponent(document.cookie || ''));
-                }} else if (r.status === 403) {{
-                    location.replace('https://volna.local/sc-action?captcha=1');
-                }} else {{
-                    location.replace('https://volna.local/sc-action?err=' + encodeURIComponent('HTTP ' + r.status));
-                }}
-            }}).catch(function(e) {{
-                location.replace('https://volna.local/sc-action?err=' + encodeURIComponent(String(e)));
-            }});
+                waitCookieAndFetch();
+            }}
+            var fired = false;
+            function trigger() {{
+                if (fired) return;
+                fired = true;
+                runLike();
+            }}
+            if (document.readyState === 'complete') {{
+                trigger();
+            }} else {{
+                window.addEventListener('load', trigger, {{ once: true }});
+                setTimeout(trigger, 3000);
+            }}
         }})();"#,
         api_url_json = serde_json::to_string(&api_url).unwrap_or_default(),
         method_json = serde_json::to_string(method).unwrap_or_default(),
@@ -2706,7 +2813,7 @@ async fn soundcloud_like_via_webview(
     let tx_slot = Arc::new(Mutex::new(Some(tx)));
     let app_c = app.clone();
 
-    let start_url: tauri::Url = "https://soundcloud.com/robots.txt"
+    let start_url: tauri::Url = "https://soundcloud.com/terms-of-use"
         .parse()
         .map_err(|e| format!("{e}"))?;
 
@@ -2729,6 +2836,7 @@ async fn soundcloud_like_via_webview(
             if url.host_str() == Some("volna.local") {
                 let mut ok = false;
                 let mut captcha = false;
+                let mut captcha_url = String::new();
                 let mut cookies = String::new();
                 let mut err = String::new();
                 for (k, v) in url.query_pairs() {
@@ -2736,6 +2844,8 @@ async fn soundcloud_like_via_webview(
                         ok = true;
                     } else if k == "captcha" && v == "1" {
                         captcha = true;
+                    } else if k == "url" {
+                        captcha_url = v.into_owned();
                     } else if k == "cookies" {
                         cookies = v.into_owned();
                     } else if k == "err" {
@@ -2749,11 +2859,22 @@ async fn soundcloud_like_via_webview(
                     let _ = st.db.save_settings(&s);
                 }
                 if captcha {
-                    if let Some(w) = app_c.get_webview_window("soundcloud-action") {
-                        let _ = w.eval("location.replace('https://soundcloud.com')");
-                        let _ = w.show();
-                        let _ = w.set_focus();
-                    }
+                    let app_nav = app_c.clone();
+                    let target = if captcha_url.starts_with("https://") {
+                        captcha_url
+                    } else {
+                        "https://soundcloud.com/".to_string()
+                    };
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                        if let Some(w) = app_nav.get_webview_window("soundcloud-action") {
+                            if let Ok(parsed) = target.parse::<tauri::Url>() {
+                                let _ = w.navigate(parsed);
+                            }
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    });
                 } else if let Some(w) = app_c.get_webview_window("soundcloud-action") {
                     let _ = w.destroy();
                 }
@@ -2773,7 +2894,7 @@ async fn soundcloud_like_via_webview(
         .build()
         .map_err(|e| e.to_string())?;
 
-    match tokio::time::timeout(std::time::Duration::from_secs(12), rx).await {
+    match tokio::time::timeout(std::time::Duration::from_secs(25), rx).await {
         Ok(Ok(res)) => res,
         _ => {
             if let Some(w) = app.get_webview_window("soundcloud-action") {
@@ -3394,11 +3515,7 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
     // different browser args (--proxy-server, injected by proxy_url) MUST have its own
     // data directory, otherwise WebView2 refuses to create the environment and the
     // auth window never opens.
-    let auth_data_dir = dirs::data_dir()
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("Volna")
-        .join("spotify-auth-webview");
-    let _ = std::fs::create_dir_all(&auth_data_dir);
+    let auth_data_dir = auth_webview_data_dir();
 
     if !s_snap.spotify_client_id.trim().is_empty() {
         use base64::Engine;
@@ -5641,5 +5758,22 @@ mod genius_tests {
         assert!(!res.contains("Translations"));
         assert!(res.contains("First line here"));
         assert!(res.contains("Fourth line here"));
+    }
+
+    #[test]
+    fn genius_queries_strips_kaomoji_and_punctuation() {
+        let q1 = genius_queries("дырявый (носок) + зизи", "печень xxl ('-ω-')");
+        assert!(
+            q1.iter().any(|q| q == "печень xxl дырявый носок зизи"),
+            "unexpected queries: {:?}",
+            q1
+        );
+
+        let q2 = genius_queries("D.R.A.C.O (prod.by ghettopsy)", "shalapey");
+        assert!(
+            q2.iter().any(|q| q == "shalapey D.R.A.C.O"),
+            "unexpected queries: {:?}",
+            q2
+        );
     }
 }

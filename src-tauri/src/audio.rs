@@ -15,7 +15,7 @@ use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 const RING_CAPACITY: usize = 44100 * 2 * 4; // ~4 sec stereo buffer
 const FFT_SIZE: usize = 1024;
@@ -471,7 +471,7 @@ impl AudioEngine {
                 eprintln!("[Volna Audio] Playback error: {e}");
                 if generation.load(Ordering::SeqCst) == gen {
                     is_playing.store(false, Ordering::SeqCst);
-                    let _ = app.emit("audio-error", e.to_string());
+                    let _ = app.emit_to("main", "audio-error", e.to_string());
                 }
             }
         });
@@ -753,9 +753,11 @@ fn run_playback_thread(
             stream_started = true;
         }
 
-        // Emit 60Hz telemetry only when playing
+        // Emit ~30Hz telemetry only when playing AND main window is visible/unminimized.
+        // Sending 60Hz broadcast events while hidden/minimized piles up ExecuteScript jobs
+        // inside WebView2 on Windows 10 and leaks gigabytes of RAM.
         let playing_now = is_playing.load(Ordering::Relaxed);
-        if playing_now && last_emit.elapsed() >= Duration::from_millis(16) {
+        if playing_now && last_emit.elapsed() >= Duration::from_millis(33) {
             last_emit = Instant::now();
             let raw_pos_sec = played_frames.load(Ordering::Relaxed) as f64 / out_sr as f64;
             let cb_frames = last_cb_frames.load(Ordering::Relaxed);
@@ -768,22 +770,30 @@ fn run_playback_thread(
             let dur_sec = duration_ms.load(Ordering::Relaxed) as f64 / 1000.0;
             position_ms.store((pos_sec * 1000.0) as u64, Ordering::Relaxed);
 
-            let (bass, mid, high, beat_impulse, spectrum) =
-                compute_fft(&fft_ring, &fft, &hann, out_sr, &mut bass_avg);
+            let main_visible = app
+                .get_webview_window("main")
+                .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+                .unwrap_or(false);
 
-            let _ = app.emit(
-                "audio-telemetry",
-                AudioTelemetry {
-                    bass,
-                    mid,
-                    high,
-                    beat_impulse,
-                    spectrum,
-                    position_sec: pos_sec,
-                    duration_sec: dur_sec,
-                    is_playing: true,
-                },
-            );
+            if main_visible {
+                let (bass, mid, high, beat_impulse, spectrum) =
+                    compute_fft(&fft_ring, &fft, &hann, out_sr, &mut bass_avg);
+
+                let _ = app.emit_to(
+                    "main",
+                    "audio-telemetry",
+                    AudioTelemetry {
+                        bass,
+                        mid,
+                        high,
+                        beat_impulse,
+                        spectrum,
+                        position_sec: pos_sec,
+                        duration_sec: dur_sec,
+                        is_playing: true,
+                    },
+                );
+            }
         }
 
         // Flush listening seconds every 10s
@@ -794,7 +804,7 @@ fn run_playback_thread(
 
         if decode_eof && prod.is_empty() {
             if generation.load(Ordering::SeqCst) == my_gen {
-                let _ = app.emit("track-ended", ());
+                let _ = app.emit_to("main", "track-ended", ());
             }
             break;
         }
