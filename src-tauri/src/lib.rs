@@ -10,6 +10,93 @@ mod soundcloud;
 mod spotify;
 mod web_token;
 mod yandex;
+mod youtube;
+
+#[cfg(target_os = "windows")]
+mod win_round {
+    #[repr(C)]
+    struct OsVersionInfoExW {
+        dw_os_version_info_size: u32,
+        dw_major_version: u32,
+        dw_minor_version: u32,
+        dw_build_number: u32,
+        dw_platform_id: u32,
+        sz_csd_version: [u16; 128],
+        w_service_pack_major: u16,
+        w_service_pack_minor: u16,
+        w_suite_mask: u16,
+        w_product_type: u8,
+        w_reserved: u8,
+    }
+    #[repr(C)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(lp_version_information: *mut OsVersionInfoExW) -> i32;
+    }
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const u32,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowRect(hwnd: isize, lp_rect: *mut Rect) -> i32;
+        fn SetWindowRgn(hwnd: isize, hrgn: isize, b_redraw: i32) -> i32;
+    }
+
+    fn is_win11() -> bool {
+        unsafe {
+            let mut info: OsVersionInfoExW = std::mem::zeroed();
+            info.dw_os_version_info_size = std::mem::size_of::<OsVersionInfoExW>() as u32;
+            RtlGetVersion(&mut info) == 0 && info.dw_major_version >= 10 && info.dw_build_number >= 22000
+        }
+    }
+
+    pub fn apply_rounded_corners(window: &tauri::WebviewWindow, maximized: bool, radius_logical: f64) {
+        if let Ok(hwnd) = window.hwnd() {
+            let raw = hwnd.0 as isize;
+            unsafe {
+                if is_win11() {
+                    let pref: u32 = if maximized { 1 } else { 2 }; // DWMWCP_DONOTROUND : DWMWCP_ROUND
+                    let _ = DwmSetWindowAttribute(raw, 33, &pref, 4);
+                } else if maximized {
+                    let _ = SetWindowRgn(raw, 0, 1);
+                } else {
+                    let mut rc = Rect {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
+                    if GetWindowRect(raw, &mut rc) != 0 {
+                        let w = (rc.right - rc.left).max(1);
+                        let h = (rc.bottom - rc.top).max(1);
+                        let sf = window.scale_factor().unwrap_or(1.0);
+                        let d = ((radius_logical * sf).round() as i32 * 2).max(2);
+                        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
+                        if rgn != 0 {
+                            SetWindowRgn(raw, rgn, 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 use audio::AudioEngine;
 use db::Database;
@@ -2394,11 +2481,12 @@ async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> 
 /// matched via SoundCloud search and linked in the DB.
 /// Returns Ok(true) if SoundCloud was updated.
 async fn mirror_like_to_soundcloud(state: &AppState, track: &Track, liked: bool) -> Result<bool, String> {
-    let (cid, token) = {
+    let (cid, token, cookies) = {
         let s = state.settings.lock().unwrap();
         (
             s.soundcloud_client_id.trim().to_string(),
             s.soundcloud_oauth_token.trim().to_string(),
+            s.soundcloud_cookies.trim().to_string(),
         )
     };
     if token.is_empty() {
@@ -2459,10 +2547,10 @@ async fn mirror_like_to_soundcloud(state: &AppState, track: &Track, liked: bool)
         }
     }
     let account = account_res.map_err(|e| e.to_string())?;
-    let mut like_res = soundcloud::set_track_like(&active_sc, &cid, &token, account.id, &target_id, liked).await;
+    let mut like_res = soundcloud::set_track_like(&active_sc, &cid, &token, &cookies, account.id, &target_id, liked).await;
     if like_res.is_err() && sc_list.len() > 1 {
         for c in &sc_list {
-            if let Ok(()) = soundcloud::set_track_like(c, &cid, &token, account.id, &target_id, liked).await {
+            if let Ok(()) = soundcloud::set_track_like(c, &cid, &token, &cookies, account.id, &target_id, liked).await {
                 like_res = Ok(());
                 break;
             }
@@ -2513,6 +2601,7 @@ async fn toggle_like_track(
             _ => "spotify",
         }
     };
+    let mut pending_err: Option<String> = None;
     match target {
         "yandex" => {
             mirror_like_to_yandex(&state, &track, liked)
@@ -2520,9 +2609,13 @@ async fn toggle_like_track(
                 .map_err(|e| format!("Яндекс Музыка: не удалось изменить лайк — {e}"))?;
         }
         "soundcloud" => {
-            mirror_like_to_soundcloud(&state, &track, liked)
-                .await
-                .map_err(|e| format!("SoundCloud: не удалось изменить лайк — {e}"))?;
+            if let Err(e) = mirror_like_to_soundcloud(&state, &track, liked).await {
+                if e.contains("SC_CAPTCHA_REQUIRED") {
+                    pending_err = Some("SoundCloud запросил проверку капчи — лайк сохранён в Volna. Перевойдите в SoundCloud (Настройки → Аккаунты), чтобы обновить сессию.".to_string());
+                } else {
+                    return Err(format!("SoundCloud: не удалось изменить лайк — {e}"));
+                }
+            }
         }
         _ => {
             mirror_like_to_spotify(&state, &track, liked)
@@ -2544,6 +2637,9 @@ async fn toggle_like_track(
             _ => "spotify",
         };
         let _ = state.db.remove_local_liked_track(src, &track.id);
+    }
+    if let Some(msg) = pending_err {
+        return Err(msg);
     }
     Ok(())
 }
@@ -2768,7 +2864,7 @@ async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Res
                 if (m && m[1]) {
                     var tok = decodeURIComponent(m[1]);
                     var cid = window.__volnaScCid || '';
-                    location.replace('https://volna.local/sc-callback?token=' + encodeURIComponent(tok) + '&client_id=' + encodeURIComponent(cid));
+                    location.replace('https://volna.local/sc-callback?token=' + encodeURIComponent(tok) + '&client_id=' + encodeURIComponent(cid) + '&cookies=' + encodeURIComponent(document.cookie || ''));
                 }
             }
             setInterval(checkCookie, 300);
@@ -2792,11 +2888,14 @@ async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Res
             if url.host_str() == Some("volna.local") {
                 let mut found_token: Option<String> = None;
                 let mut found_cid: String = String::new();
+                let mut found_cookies: String = String::new();
                 for (k, v) in url.query_pairs() {
                     if k == "token" && !v.is_empty() {
                         found_token = Some(v.into_owned());
                     } else if k == "client_id" && !v.is_empty() {
                         found_cid = v.into_owned();
+                    } else if k == "cookies" && !v.is_empty() {
+                        found_cookies = v.into_owned();
                     }
                 }
 
@@ -2822,6 +2921,9 @@ async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Res
                                         s.soundcloud_oauth_token = token.clone();
                                         if !cid.is_empty() {
                                             s.soundcloud_client_id = cid.clone();
+                                        }
+                                        if !found_cookies.is_empty() {
+                                            s.soundcloud_cookies = found_cookies.clone();
                                         }
                                         let _ = state.db.save_settings(&s);
                                     }
@@ -3998,14 +4100,32 @@ async fn resolve_spotify_audio_bytes(
         }
     }
 
+    // 3) YouTube Audio fallback (full track for labels/remixes/missing YM+SC releases).
+    {
+        let (sc_c, sc_alt) = sc_clients(state);
+        for yt_client in [&sc_c, &sc_alt] {
+            if let Ok(found) = youtube::search_tracks(yt_client, &q).await {
+                if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                    .and_then(|i| found.get(i))
+                {
+                    if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
+                        track.bitrate = Some(160);
+                        track.codec = Some(yt_codec);
+                        return Ok(yt_b);
+                    }
+                }
+            }
+        }
+    }
+
     if let Some((b, bitrate, codec)) = ym_preview_fallback {
         track.bitrate = Some(bitrate);
         track.codec = Some(codec);
         return Ok(b);
     }
 
-    // 3) Yandex anonymous (30s preview) — better than failing when the track is
-    //    missing on SoundCloud and no Yandex account is linked.
+    // 4) Yandex anonymous (30s preview) — better than failing when the track is
+    //    missing on SoundCloud/YouTube and no Yandex account is linked.
     if settings.yandex_token.is_empty() {
         if let Ok(found) = yandex::search(&state.ym_client, "", &q).await {
             if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
@@ -4035,7 +4155,7 @@ async fn resolve_spotify_audio_bytes(
         }
     }
 
-    // 4) Spotify's own preview URL, if present.
+    // 5) Spotify's own preview URL, if present.
     if let Some(preview_url) = &track.stream_url {
         let sp_c = state.sp_client.lock().unwrap().clone();
         track.codec = Some("mp3".to_string());
@@ -4051,7 +4171,7 @@ async fn resolve_spotify_audio_bytes(
         return Ok(b);
     }
 
-    Err("Не удалось найти аудиопоток для этого трека Spotify: нет подходящего совпадения в Яндекс Музыке и SoundCloud. Войдите в Яндекс Музыку (Настройки → Аккаунты) для полного доступа.".into())
+    Err("Не удалось найти аудиопоток для этого трека Spotify: нет подходящего совпадения в Яндекс Музыке, SoundCloud и YouTube.".into())
 }
 
 async fn resolve_via_soundcloud_fallback(
@@ -4904,10 +5024,24 @@ pub fn run() {
                 });
             }
 
+            #[cfg(target_os = "windows")]
+            if let Some(w) = app.get_webview_window("main") {
+                win_round::apply_rounded_corners(&w, w.is_maximized().unwrap_or(false), 14.0);
+            }
+
             Ok(())
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                #[cfg(target_os = "windows")]
+                match event {
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                        if let Some(w) = window.app_handle().get_webview_window("main") {
+                            win_round::apply_rounded_corners(&w, w.is_maximized().unwrap_or(false), 14.0);
+                        }
+                    }
+                    _ => {}
+                }
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     let minimize = window
                         .app_handle()

@@ -111,7 +111,24 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
     let artist_sim = if q_artist.is_empty() {
         0.5
     } else {
-        similarity(&q_artist, &c_artist)
+        let direct = similarity(&q_artist, &c_artist);
+        if direct >= 0.34 {
+            direct
+        } else {
+            // SoundCloud / YouTube tracks are often uploaded by record labels
+            // ("STMPD RCRDS", "Monstercat", etc.) with the actual artist in the title.
+            let raw_title_tokens: String = candidate
+                .title
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let combined = format!("{c_artist} {raw_title_tokens}");
+            direct.max(similarity(&q_artist, &combined))
+        }
     };
     if !q_artist.is_empty() && artist_sim < 0.34 {
         return 0.0;
@@ -244,6 +261,19 @@ mod tests {
             track("Another Track", "The Weeknd", 200_000),
         ];
         assert_eq!(pick_best_match(&candidates, "Blinding Lights", "The Weeknd", 200_040), None);
+    }
+
+    #[test]
+    fn matches_label_upload_with_artist_in_title() {
+        let candidates = vec![track(
+            "Martin Garrix & Mesto - Breakaway (feat. WILHELM)",
+            "STMPD RCRDS",
+            165_000,
+        )];
+        assert_eq!(
+            pick_best_match(&candidates, "Breakaway", "Martin Garrix, Mesto, WILHELM", 165_000),
+            Some(0)
+        );
     }
 
     #[test]

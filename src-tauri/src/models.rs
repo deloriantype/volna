@@ -217,6 +217,8 @@ pub struct AppSettings {
     pub yandex_token: String,
     pub soundcloud_client_id: String,
     pub soundcloud_oauth_token: String,
+    #[serde(default)]
+    pub soundcloud_cookies: String,
     pub soundcloud_proxy: String,
     pub spotify_access_token: String,
     pub spotify_refresh_token: String,
@@ -319,6 +321,7 @@ impl Default for AppSettings {
             yandex_token: String::new(),
             soundcloud_client_id: String::new(),
             soundcloud_oauth_token: String::new(),
+            soundcloud_cookies: String::new(),
             soundcloud_proxy: String::new(),
             spotify_access_token: String::new(),
             spotify_refresh_token: String::new(),

@@ -93,6 +93,7 @@ pub async fn set_track_like(
     client: &reqwest::Client,
     client_id: &str,
     oauth_token: &str,
+    cookies: &str,
     user_id: u64,
     track_id: &str,
     liked: bool,
@@ -115,8 +116,13 @@ pub async fn set_track_like(
         let mut req = client
             .request(method.clone(), url)
             .header("Authorization", format!("OAuth {oauth_token}"))
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .header("Accept", "application/json, text/javascript, */*; q=0.01")
             .header("Origin", "https://soundcloud.com")
             .header("Referer", "https://soundcloud.com/");
+        if !cookies.trim().is_empty() {
+            req = req.header("Cookie", cookies.trim());
+        }
         if !client_id.trim().is_empty() {
             req = req.query(&[("client_id", client_id)]);
         }
@@ -127,6 +133,9 @@ pub async fn set_track_like(
         }
         let code = status.as_u16();
         let body = resp.text().await.unwrap_or_default();
+        if code == 403 && (body.contains("captcha") || body.contains("captcha-delivery")) {
+            return Err(anyhow!("SC_CAPTCHA_REQUIRED"));
+        }
         let short: String = body.chars().take(160).collect();
         last_err = format!(
             "SoundCloud favorite {} HTTP {}: {}",

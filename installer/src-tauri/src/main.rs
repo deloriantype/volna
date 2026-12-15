@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
+use tauri::Manager;
 
 static VOLNA_EXE: &[u8] = include_bytes!("../../../src-tauri/target/release/volna.exe");
 const GITHUB_RELEASE_API: &str = "https://api.github.com/repos/deloriantype/volna/releases/latest";
@@ -354,6 +355,80 @@ fn launch_installed(exe_path: String) {
     let _ = Command::new(exe_path).spawn();
 }
 
+#[cfg(target_os = "windows")]
+mod win_round {
+    #[repr(C)]
+    struct OsVersionInfoExW {
+        dw_os_version_info_size: u32,
+        dw_major_version: u32,
+        dw_minor_version: u32,
+        dw_build_number: u32,
+        dw_platform_id: u32,
+        sz_csd_version: [u16; 128],
+        w_service_pack_major: u16,
+        w_service_pack_minor: u16,
+        w_suite_mask: u16,
+        w_product_type: u8,
+        w_reserved: u8,
+    }
+    #[repr(C)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(lp_version_information: *mut OsVersionInfoExW) -> i32;
+    }
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, dw_attribute: u32, pv_attribute: *const u32, cb_attribute: u32) -> i32;
+    }
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowRect(hwnd: isize, lp_rect: *mut Rect) -> i32;
+        fn SetWindowRgn(hwnd: isize, hrgn: isize, b_redraw: i32) -> i32;
+    }
+
+    fn is_win11() -> bool {
+        unsafe {
+            let mut info: OsVersionInfoExW = std::mem::zeroed();
+            info.dw_os_version_info_size = std::mem::size_of::<OsVersionInfoExW>() as u32;
+            RtlGetVersion(&mut info) == 0 && info.dw_major_version >= 10 && info.dw_build_number >= 22000
+        }
+    }
+
+    pub fn apply_rounded_corners(window: &tauri::WebviewWindow, radius_logical: f64) {
+        if let Ok(hwnd) = window.hwnd() {
+            let raw = hwnd.0 as isize;
+            unsafe {
+                if is_win11() {
+                    let pref: u32 = 2; // DWMWCP_ROUND
+                    let _ = DwmSetWindowAttribute(raw, 33, &pref, 4);
+                } else {
+                    let mut rc = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+                    if GetWindowRect(raw, &mut rc) != 0 {
+                        let w = (rc.right - rc.left).max(1);
+                        let h = (rc.bottom - rc.top).max(1);
+                        let sf = window.scale_factor().unwrap_or(1.0);
+                        let d = ((radius_logical * sf).round() as i32 * 2).max(2);
+                        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
+                        if rgn != 0 {
+                            SetWindowRgn(raw, rgn, 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[tauri::command]
 fn close_installer(app: tauri::AppHandle) {
     app.exit(0);
@@ -434,6 +509,13 @@ fn main() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            #[cfg(target_os = "windows")]
+            if let Some(w) = app.get_webview_window("main") {
+                win_round::apply_rounded_corners(&w, 18.0);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_default_install_dir,
             get_install_status,

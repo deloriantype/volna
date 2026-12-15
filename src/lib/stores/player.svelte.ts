@@ -157,6 +157,7 @@ export interface AppSettings {
   yandex_token: string;
   soundcloud_client_id: string;
   soundcloud_oauth_token: string;
+  soundcloud_cookies?: string;
   soundcloud_proxy: string;
   spotify_access_token: string;
   spotify_refresh_token: string;
