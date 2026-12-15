@@ -595,7 +595,14 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
         return Err("SLOPLESS_SKIP".into());
     }
 
-    let cache_key = format!("{:?}:{}:{}", track.source, track.id, settings.audio_quality);
+    // The cache key includes whether a Yandex account is linked: a 30-second
+    // anonymous Yandex preview must never be reused once the user logs in
+    // (and vice versa).
+    let yandex_auth_tag = if settings.yandex_token.trim().is_empty() { "anon" } else { "ym" };
+    let cache_key = format!(
+        "{:?}:{}:{}:{}",
+        track.source, track.id, settings.audio_quality, yandex_auth_tag
+    );
     let cached = {
         let guard = state.audio_cache.lock().unwrap();
         guard
@@ -2712,6 +2719,7 @@ async fn resolve_spotify_audio_bytes(
                             if track.background_video_url.is_none() {
                                 track.background_video_url = best.background_video_url.clone();
                             }
+                            eprintln!("[spotify-resolve] yandex bytes={} codec={}", b.len(), track.codec.clone().unwrap_or_default());
                             return Ok(b.to_vec());
                         }
                     }
@@ -2786,6 +2794,7 @@ async fn resolve_spotify_audio_bytes(
                         if let Ok(b) = resp.bytes().await {
                             track.bitrate = Some(128);
                             track.codec = Some(codec);
+                            eprintln!("[spotify-resolve] yandex-anon bytes={} (preview 30s)", b.len());
                             return Ok(b.to_vec());
                         }
                     }
