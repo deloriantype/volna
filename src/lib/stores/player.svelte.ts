@@ -232,6 +232,7 @@ export interface AppSettings {
   eq_preset: string;
   playback_speed?: number;
   reverb_mix?: number;
+  auto_update?: boolean;
   addons_config?: any;
 }
 
@@ -364,6 +365,7 @@ class PlayerStore {
   private waveLoadSeq = 0;
   private consecutiveErrors = 0;
   private prevVolume = 0.8;
+  private autoUpdateChecked = false;
   likedIds = $state<Set<string>>(new Set());
   likedYm = $state<Track[]>([]);
   likedSc = $state<Track[]>([]);
@@ -460,6 +462,9 @@ class PlayerStore {
     this.refreshStats();
     this.loadCustomPlaylists();
     setInterval(() => this.refreshStats(), 15000);
+    if (s.auto_update !== false) {
+      setTimeout(() => this.checkAndAutoUpdate(), 2500);
+    }
 
     await listen<AudioTelemetry>('audio-telemetry', (ev) => {
       this.telemetry = ev.payload;
@@ -1211,6 +1216,25 @@ class PlayerStore {
       this.showToast(`Не удалось переключить обход DPI: ${e}`);
     } finally {
       this.dpiBusy = false;
+    }
+  }
+
+  async checkAndAutoUpdate() {
+    if (this.autoUpdateChecked) return;
+    this.autoUpdateChecked = true;
+    try {
+      const res = await invoke<{
+        current_version: string;
+        latest_version: string;
+        has_update: boolean;
+        download_url?: string;
+      }>('check_github_update');
+      if (res.has_update && res.download_url) {
+        this.showToast(`Найдено обновление v${res.latest_version} — устанавливаем...`);
+        await invoke('install_github_update', { downloadUrl: res.download_url });
+      }
+    } catch {
+      // Тихо игнорируем сетевые ошибки автопроверки при старте
     }
   }
 

@@ -304,7 +304,13 @@ pub struct AppSettings {
     pub eq_preset: String,
     pub playback_speed: f32,
     pub reverb_mix: f32,
+    #[serde(default = "default_true")]
+    pub auto_update: bool,
     pub addons_config: serde_json::Value,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -388,6 +394,7 @@ impl Default for AppSettings {
             eq_preset: "flat".to_string(),
             playback_speed: 1.0,
             reverb_mix: 0.0,
+            auto_update: true,
             addons_config: serde_json::json!({}),
         }
     }

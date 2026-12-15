@@ -2444,12 +2444,31 @@ async fn mirror_like_to_soundcloud(state: &AppState, track: &Track, liked: bool)
     } else {
         return Ok(false);
     };
-    let account = soundcloud::verify_token(&sc_client, &cid, &token)
-        .await
-        .map_err(|e| e.to_string())?;
-    soundcloud::set_track_like(&sc_client, &cid, &token, account.id, &target_id, liked)
-        .await
-        .map_err(|e| e.to_string())?;
+    let (sc_primary, sc_alt) = sc_clients(&state);
+    let sc_list = [sc_primary, sc_alt];
+    let mut account_res = Err(anyhow::anyhow!("SoundCloud клиент не доступен"));
+    let mut active_sc = sc_list[0].clone();
+    for c in &sc_list {
+        match soundcloud::verify_token(c, &cid, &token).await {
+            Ok(acc) => {
+                active_sc = c.clone();
+                account_res = Ok(acc);
+                break;
+            }
+            Err(e) => account_res = Err(e),
+        }
+    }
+    let account = account_res.map_err(|e| e.to_string())?;
+    let mut like_res = soundcloud::set_track_like(&active_sc, &cid, &token, account.id, &target_id, liked).await;
+    if like_res.is_err() && sc_list.len() > 1 {
+        for c in &sc_list {
+            if let Ok(()) = soundcloud::set_track_like(c, &cid, &token, account.id, &target_id, liked).await {
+                like_res = Ok(());
+                break;
+            }
+        }
+    }
+    like_res.map_err(|e| e.to_string())?;
     if !matches!(track.source, TrackSource::Soundcloud) {
         if liked {
             let _ = state.db.set_soundcloud_like_link(&key, &target_id);
@@ -4648,11 +4667,17 @@ async fn install_github_update(app: tauri::AppHandle, download_url: String) -> R
         let setup_path = std::env::temp_dir().join("Volna-Setup-Update.exe");
         std::fs::write(&setup_path, &bytes)
             .map_err(|e| format!("Не удалось сохранить установщик: {e}"))?;
-        std::process::Command::new(&setup_path)
-            .spawn()
+        let mut cmd = std::process::Command::new(&setup_path);
+        cmd.arg("--auto-update");
+        if let Ok(cur_exe) = std::env::current_exe() {
+            if let Some(parent) = cur_exe.parent() {
+                cmd.arg("--dir").arg(parent);
+            }
+        }
+        cmd.spawn()
             .map_err(|e| format!("Не удалось запустить установщик: {e}"))?;
         app.exit(0);
-        return Ok("Запуск установщика...".into());
+        return Ok("Запуск автоматического обновления...".into());
     }
 
     let cur_exe = std::env::current_exe()
@@ -4684,6 +4709,13 @@ async fn install_github_update(app: tauri::AppHandle, download_url: String) -> R
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())

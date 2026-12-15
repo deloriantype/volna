@@ -32,13 +32,11 @@ body {
 #app {
   position: relative;
   isolation: isolate;
-  contain: paint;
   width: 100%;
   height: 100%;
   overflow: hidden;
   background: #0d0d14;
   border-radius: 14px;
-  clip-path: inset(0 round 14px);
   border: none;
   outline: none;
   box-shadow: none;
@@ -46,7 +44,6 @@ body {
 
 html.win-maximized #app {
   border-radius: 0;
-  clip-path: none;
 }
 
 ::-webkit-scrollbar {

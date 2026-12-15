@@ -87,8 +87,8 @@ pub async fn verify_token(
 }
 
 /// Adds or removes a track from the user's SoundCloud favorites (track likes).
-/// SoundCloud track ids are stored as "sc:<numeric>"; the favorites API takes
-/// the numeric id in the URL path.
+/// SoundCloud track ids are stored as "sc:<numeric>"; API v2 uses `/users/{id}/track_likes/{track_id}`
+/// (with `/me/track_likes/{track_id}` and legacy `/users/{id}/favorites/{track_id}` as fallbacks).
 pub async fn set_track_like(
     client: &reqwest::Client,
     client_id: &str,
@@ -104,27 +104,41 @@ pub async fn set_track_like(
     if raw_id.is_empty() || !raw_id.chars().all(|c| c.is_ascii_digit()) {
         return Err(anyhow!("SoundCloud: некорректный id трека для лайка: {track_id}"));
     }
-    let url = format!("{SC_API_V2}/users/{user_id}/favorites/{raw_id}");
     let method = if liked { reqwest::Method::PUT } else { reqwest::Method::DELETE };
-    let mut req = client
-        .request(method, &url)
-        .header("Authorization", format!("OAuth {oauth_token}"));
-    if !client_id.trim().is_empty() {
-        req = req.query(&[("client_id", client_id)]);
-    }
-    let resp = req.send().await?;
-    if !resp.status().is_success() {
-        let status = resp.status().as_u16();
+    let urls = [
+        format!("{SC_API_V2}/users/{user_id}/track_likes/{raw_id}"),
+        format!("{SC_API_V2}/me/track_likes/{raw_id}"),
+        format!("{SC_API_V2}/users/{user_id}/favorites/{raw_id}"),
+    ];
+    let mut last_err = String::new();
+    for url in &urls {
+        let mut req = client
+            .request(method.clone(), url)
+            .header("Authorization", format!("OAuth {oauth_token}"))
+            .header("Origin", "https://soundcloud.com")
+            .header("Referer", "https://soundcloud.com/");
+        if !client_id.trim().is_empty() {
+            req = req.query(&[("client_id", client_id)]);
+        }
+        let resp = req.send().await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let code = status.as_u16();
         let body = resp.text().await.unwrap_or_default();
         let short: String = body.chars().take(160).collect();
-        return Err(anyhow!(
+        last_err = format!(
             "SoundCloud favorite {} HTTP {}: {}",
             if liked { "add" } else { "remove" },
-            status,
+            code,
             short.trim()
-        ));
+        );
+        if code != 404 && code != 405 {
+            return Err(anyhow!(last_err));
+        }
     }
-    Ok(())
+    Err(anyhow!(last_err))
 }
 
 pub async fn get_liked_tracks(

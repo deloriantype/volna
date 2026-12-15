@@ -360,11 +360,76 @@ fn close_installer(app: tauri::AppHandle) {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--auto-update") {
+        let mut custom_dir: Option<String> = None;
+        let mut i = 0;
+        while i < args.len() {
+            if args[i] == "--dir" && i + 1 < args.len() {
+                custom_dir = Some(args[i + 1].clone());
+                break;
+            }
+            i += 1;
+        }
+        let target_dir = custom_dir
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                #[cfg(target_os = "windows")]
+                {
+                    read_reg_str("InstallLocation")
+                        .filter(|s| !s.trim().is_empty())
+                        .map(PathBuf::from)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    None
+                }
+            })
+            .unwrap_or_else(default_dir);
+
+        let _ = std::fs::create_dir_all(&target_dir);
+        let exe_path = target_dir.join("volna.exe");
+        let setup_copy = target_dir.join("Volna-Setup.exe");
+
+        kill_volna();
+        let mut written = false;
+        for _ in 0..15 {
+            if std::fs::write(&exe_path, VOLNA_EXE).is_ok() {
+                written = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(180));
+        }
+
+        if written {
+            if let Ok(cur_exe) = std::env::current_exe() {
+                if cur_exe != setup_copy {
+                    let _ = std::fs::copy(&cur_exe, &setup_copy);
+                }
+            }
+            #[cfg(target_os = "windows")]
+            {
+                const CREATE_NO_WINDOW: u32 = 0x08000000;
+                let exe_str = exe_path.to_string_lossy().to_string();
+                let dir_str = target_dir.to_string_lossy().to_string();
+                let setup_str = setup_copy.to_string_lossy().to_string();
+                write_registry(&dir_str, &exe_str, &setup_str, env!("CARGO_PKG_VERSION"));
+                let _ = Command::new("ie4uinit.exe")
+                    .arg("-show")
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output();
+            }
+            let _ = Command::new(&exe_path).spawn();
+        }
+        std::process::exit(if written { 0 } else { 1 });
+    }
+
     #[cfg(target_os = "windows")]
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,SpareRendererForSitePerProcess,BackForwardCache --renderer-process-limit=2 --js-flags=--max-old-space-size=256",
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,SpareRendererForSitePerProcess,BackForwardCache",
         );
     }
     tauri::Builder::default()

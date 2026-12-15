@@ -28,9 +28,9 @@
   const dw = $derived(player.addons.drainwave);
   const track = $derived(player.currentTrack);
   const offsetMs = $derived(dw.lyricsOffset ?? 0);
-  let smoothPosMs = $state(0);
   let lastVolBeforeMute = $state(0.8);
-  const posMs = $derived(smoothPosMs + offsetMs);
+  let rafActiveIdx = $state(-1);
+  let rafIntroCd = $state<number | null>(null);
   const bass = $derived(player.isPlaying ? player.telemetry.bass : 0);
   const dur = $derived(player.telemetry.duration_sec || (track ? track.duration_ms / 1000 : 1));
   const curVol = $derived(player.settings?.volume ?? 0.8);
@@ -93,9 +93,13 @@
   const activeLineIdx = $derived.by(() => {
     const lines = player.lyrics?.lines;
     if (!lines || lines.length === 0) return -1;
+    if (player.fullscreenOpen && player.isPlaying && sidePanel === 'lyrics' && player.lyrics?.synced) {
+      return rafActiveIdx;
+    }
+    const curMs = player.telemetry.position_sec * 1000 + offsetMs;
     let idx = -1;
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].time_ms <= posMs) idx = i;
+      if (lines[i].time_ms <= curMs) idx = i;
       else break;
     }
     return idx;
@@ -126,23 +130,54 @@
   const introCountdown = $derived.by(() => {
     const lines = player.lyrics?.lines;
     if (!player.lyrics?.synced || !lines?.length || activeLineIdx !== -1) return null;
-    const rem = (lines[0].time_ms - posMs) / 1000;
+    if (player.fullscreenOpen && player.isPlaying && sidePanel === 'lyrics') {
+      return rafIntroCd;
+    }
+    const curMs = player.telemetry.position_sec * 1000 + offsetMs;
+    const rem = (lines[0].time_ms - curMs) / 1000;
     if (rem > 0 && rem <= 3.0) return Math.ceil(rem);
     return 0;
   });
 
   const displayRatio = $derived(seekPreviewRatio ?? progressRatio);
 
-  // 120/144Hz интерполяция позиции трека для точного переключения строк в полноэкранном режиме
+  // 120/144Hz интерполяция позиции трека без мутации $state на каждом кадре:
+  // обновляем activeIdx и introCountdown только при реальной смене строки/секунды
   $effect(() => {
-    const open = player.fullscreenOpen;
-    if (!open) return;
+    const active =
+      player.fullscreenOpen &&
+      player.isPlaying &&
+      sidePanel === 'lyrics' &&
+      !!player.lyrics?.synced &&
+      (player.lyrics?.lines?.length ?? 0) > 0;
+    if (!active) return;
 
+    const lines = player.lyrics!.lines;
+    const off = offsetMs;
     let raf = 0;
     let prevTs = performance.now();
     let curPos = player.telemetry.position_sec * 1000;
     let lastTel = curPos;
-    smoothPosMs = curPos;
+
+    const computeAndSync = (msWithOff: number) => {
+      let idx = -1;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].time_ms <= msWithOff) idx = i;
+        else break;
+      }
+      if (idx !== rafActiveIdx) {
+        rafActiveIdx = idx;
+      }
+      if (idx === -1) {
+        const rem = (lines[0].time_ms - msWithOff) / 1000;
+        const cd = rem > 0 && rem <= 3.0 ? Math.ceil(rem) : 0;
+        if (cd !== rafIntroCd) rafIntroCd = cd;
+      } else if (rafIntroCd !== null) {
+        rafIntroCd = null;
+      }
+    };
+
+    computeAndSync(curPos + off);
 
     const tick = (ts: number) => {
       raf = requestAnimationFrame(tick);
@@ -150,21 +185,16 @@
       prevTs = ts;
       const tel = player.telemetry.position_sec * 1000;
       const speed = player.settings?.playback_speed ?? 1.0;
-
-      if (player.isPlaying) {
-        curPos += dt * 1000 * speed;
-      }
+      curPos += dt * 1000 * speed;
       if (Math.abs(tel - lastTel) > 1) {
-        if (Math.abs(tel - curPos) > 120 || !player.isPlaying) {
+        if (Math.abs(tel - curPos) > 120) {
           curPos = tel;
         } else {
           curPos += (tel - curPos) * 0.4;
         }
         lastTel = tel;
-      } else if (!player.isPlaying) {
-        curPos = tel;
       }
-      smoothPosMs = curPos;
+      computeAndSync(curPos + off);
     };
 
     raf = requestAnimationFrame(tick);
@@ -727,12 +757,13 @@
                 {/if}
                 {#each visibleLyricsLines as item, i (item.origIdx)}
                   {@const isActive = item.origIdx === activeLineIdx}
-                  {@const dist = blurAnchorIdx < 0 ? Math.min(3, i + 1) : Math.min(3, Math.abs(i - blurAnchorIdx))}
+                  {@const rawDist = blurAnchorIdx < 0 ? i + 1 : Math.abs(i - blurAnchorIdx)}
+                  {@const dist = Math.min(3, rawDist)}
                   <button
                     data-line={i}
                     data-dist={dist}
                     class="fs-line"
-                    class:near={dist <= 3}
+                    class:near={rawDist <= 5}
                     class:active={isActive}
                     class:inactive={!isActive}
                     onclick={() => {
@@ -1471,8 +1502,10 @@
     overflow-wrap: break-word;
     color: #fff;
     cursor: pointer;
-    opacity: 0.16;
-    filter: blur(4px);
+    opacity: 0.14;
+    filter: none;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 64px;
     transform: translate3d(0, 0, 0) scale(0.94);
     transform-origin: center center;
     will-change: transform, opacity;
@@ -1485,17 +1518,21 @@
       opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
       filter 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .fs-line.inactive[data-dist='1'] {
+  .fs-line.inactive.near[data-dist='1'] {
     opacity: 0.38;
     filter: blur(1.4px);
   }
-  .fs-line.inactive[data-dist='2'] {
+  .fs-line.inactive.near[data-dist='2'] {
     opacity: 0.25;
     filter: blur(2.6px);
   }
-  .fs-line.inactive[data-dist='3'] {
+  .fs-line.inactive.near[data-dist='3'] {
     opacity: 0.16;
     filter: blur(4px);
+  }
+  .fs-line.inactive:not(.near) {
+    opacity: 0.14;
+    filter: none;
   }
 
   .fs-lyrics-scroller:hover .fs-line,

@@ -894,8 +894,21 @@
         {:else if tab === 'updates'}
           <div class="mod-box">
             <p class="hint">
-              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.3'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
+              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.4'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
             </p>
+            <label class="chk" style="margin: 2px 0 6px;">
+              <input
+                type="checkbox"
+                checked={draft.auto_update ?? true}
+                onchange={(e) => {
+                  if (!draft) return;
+                  const val = (e.target as HTMLInputElement).checked;
+                  draft = { ...draft, auto_update: val };
+                  player.saveSettings(draft);
+                }}
+              />
+              <span>Автоматически проверять и устанавливать обновления при запуске</span>
+            </label>
             <div style="display:flex; gap:10px; flex-wrap:wrap;">
               <button class="sec-btn" onclick={checkUpdates} disabled={checkingUpdate || installingUpdate}>
                 <DownloadCloud size={15} /> {checkingUpdate ? 'Проверка...' : 'Проверить обновления'}
