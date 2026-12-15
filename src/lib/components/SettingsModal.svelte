@@ -894,7 +894,7 @@
         {:else if tab === 'updates'}
           <div class="mod-box">
             <p class="hint">
-              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.2'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
+              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.3'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
             </p>
             <div style="display:flex; gap:10px; flex-wrap:wrap;">
               <button class="sec-btn" onclick={checkUpdates} disabled={checkingUpdate || installingUpdate}>

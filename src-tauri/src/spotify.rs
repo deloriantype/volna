@@ -953,6 +953,116 @@ pub async fn get_home_recommended_tracks(
     Ok(tracks)
 }
 
+pub async fn get_home_playlists(
+    client: &reqwest::Client,
+    access_token: &str,
+    sp_t: &str,
+) -> Result<Vec<Playlist>> {
+    let vars = json!({
+        "includeHomeChapterVideoCards": false,
+        "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER",
+        "timeZone": "Europe/Moscow",
+        "sp_t": sp_t,
+        "facet": "",
+        "sectionItemsLimit": 12,
+        "includeEpisodeContentRatingsV2": true
+    });
+    let v = pathfinder(client, access_token, "home", H_HOME, vars).await?;
+    let sections = v
+        .pointer("/data/home/sectionContainer/sections/items")
+        .and_then(|s| s.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    let mut seen_ids = std::collections::HashSet::new();
+
+    for pass in 0..2 {
+        for sec in &sections {
+            let sec_title = sec
+                .pointer("/data/title/transformedLabel")
+                .and_then(|t| t.as_str())
+                .unwrap_or("");
+            let preferred = sec_title.starts_with("Made For")
+                || sec_title.contains("Your top mixes")
+                || sec_title.contains("More like")
+                || sec_title.contains("Jump back in")
+                || sec_title.contains("Discover")
+                || sec_title.contains("Daily")
+                || sec_title.contains("Recommended")
+                || sec_title.contains("Создано для")
+                || sec_title.contains("Микс дня")
+                || sec_title.contains("Топ-миксы");
+            if pass == 0 && !preferred {
+                continue;
+            }
+            let items = sec
+                .pointer("/sectionItems/items")
+                .and_then(|i| i.as_array())
+                .cloned()
+                .unwrap_or_default();
+            for it in items {
+                let cont = it.get("content").unwrap_or(&Value::Null);
+                if cont.get("__typename").and_then(|t| t.as_str()) != Some("PlaylistResponseWrapper") {
+                    continue;
+                }
+                let data = cont.get("data").unwrap_or(&Value::Null);
+                let uri = cont
+                    .get("_uri")
+                    .and_then(|u| u.as_str())
+                    .or_else(|| data.get("uri").and_then(|u| u.as_str()))
+                    .unwrap_or("");
+                let raw_id = uri.strip_prefix("spotify:playlist:").unwrap_or("").trim();
+                if raw_id.is_empty() || !seen_ids.insert(raw_id.to_string()) {
+                    continue;
+                }
+                let title = data
+                    .get("name")
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("Плейлист")
+                    .trim()
+                    .to_string();
+                let description = data
+                    .get("description")
+                    .and_then(|d| d.as_str())
+                    .map(|s| decode_html_entities(s))
+                    .filter(|s| !s.trim().is_empty());
+                let track_count = data
+                    .pointer("/content/totalCount")
+                    .or_else(|| data.pointer("/tracks/totalCount"))
+                    .and_then(|c| c.as_u64())
+                    .unwrap_or(0) as u32;
+                let cover_url = data
+                    .pointer("/images/items/0/sources")
+                    .and_then(|s| cover_from_sources(Some(s)))
+                    .map(|u| {
+                        if let Some(hash) = u.strip_prefix("spotify:image:") {
+                            format!("https://i.scdn.co/image/{hash}")
+                        } else {
+                            u
+                        }
+                    });
+
+                out.push(Playlist {
+                    id: format!("sp:{raw_id}"),
+                    kind: None,
+                    uid: None,
+                    source: TrackSource::Spotify,
+                    title,
+                    description,
+                    track_count,
+                    cover_url,
+                });
+                if out.len() >= 16 {
+                    return Ok(out);
+                }
+            }
+        }
+    }
+
+    Ok(out)
+}
+
 /// Decodes the HTML entities Spotify puts in biography text (`&#64;`, `&amp;`, …).
 fn decode_html_entities(input: &str) -> String {
     let mut out = String::with_capacity(input.len());

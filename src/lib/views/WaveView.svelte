@@ -2,8 +2,109 @@
   import { onMount } from 'svelte';
   import { Play, Pause, RefreshCw, LogIn, Flame, Disc } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { player, formatTime, type Track, type LandingData } from '../stores/player.svelte';
+  import { player, formatTime, type Track, type LandingData, type Playlist } from '../stores/player.svelte';
   import TrackRow from '../components/TrackRow.svelte';
+
+  type ForYouPlatform = 'yandex' | 'spotify' | 'soundcloud';
+  const FOR_YOU_PLATFORMS: { id: ForYouPlatform; label: string; name: string }[] = [
+    { id: 'yandex', label: 'ЯМ', name: 'Яндекс Музыка' },
+    { id: 'spotify', label: 'SP', name: 'Spotify' },
+    { id: 'soundcloud', label: 'SC', name: 'SoundCloud' },
+  ];
+
+  function readInitialForYouPlatform(): ForYouPlatform {
+    try {
+      const saved = localStorage.getItem('volna_for_you_platform');
+      if (saved === 'yandex' || saved === 'spotify' || saved === 'soundcloud') return saved;
+    } catch {}
+    return 'yandex';
+  }
+
+  let forYouPlatform = $state<ForYouPlatform>(readInitialForYouPlatform());
+  let forYouPlaylists = $state<Playlist[]>([]);
+  let forYouLoading = $state(false);
+  let forYouError = $state('');
+  const forYouCache = new Map<string, Playlist[]>();
+  let forYouSeq = 0;
+
+  const hasYmAuth = $derived(!!player.settings?.yandex_token?.trim());
+  const hasSpAuth = $derived(
+    !!(
+      player.spAccount ||
+      player.settings?.spotify_access_token?.trim() ||
+      player.settings?.spotify_sp_dc?.trim() ||
+      player.settings?.spotify_refresh_token?.trim()
+    )
+  );
+
+  function forYouDisabledReason(p: ForYouPlatform): string | null {
+    if (p === 'yandex' && !hasYmAuth) return 'Войдите в Яндекс Музыку';
+    if (p === 'spotify' && !hasSpAuth) return 'Войдите в Spotify';
+    if (p === 'soundcloud') return 'Нет подборок SoundCloud';
+    return null;
+  }
+
+  function selectForYouPlatform(p: ForYouPlatform) {
+    if (forYouDisabledReason(p)) return;
+    forYouPlatform = p;
+    try {
+      localStorage.setItem('volna_for_you_platform', p);
+    } catch {}
+  }
+
+  $effect(() => {
+    const p = forYouPlatform;
+    const ymKey = `${player.account?.uid ?? ''}:${player.settings?.yandex_token?.slice(0, 12) ?? ''}`;
+    const spKey = `${player.spAccount?.id ?? ''}:${player.settings?.spotify_sp_dc?.slice(0, 12) ?? ''}`;
+    const _ymAuth = hasYmAuth;
+    const _spAuth = hasSpAuth;
+
+    if (!_ymAuth && !_spAuth) {
+      forYouPlaylists = [];
+      forYouError = '';
+      forYouLoading = false;
+      return;
+    }
+
+    if (forYouDisabledReason(p)) {
+      const fallback: ForYouPlatform | null = _ymAuth ? 'yandex' : _spAuth ? 'spotify' : null;
+      if (fallback && fallback !== p) {
+        forYouPlatform = fallback;
+      } else {
+        forYouPlaylists = [];
+        forYouLoading = false;
+      }
+      return;
+    }
+
+    const acctKey = p === 'yandex' ? ymKey : p === 'spotify' ? spKey : 'none';
+    const cacheKey = `${p}:${acctKey}`;
+    const cached = forYouCache.get(cacheKey);
+    if (cached) {
+      forYouPlaylists = cached;
+      forYouError = '';
+      forYouLoading = false;
+      return;
+    }
+
+    const seq = ++forYouSeq;
+    forYouLoading = true;
+    forYouError = '';
+    invoke<Playlist[]>('get_home_playlists', { platform: p })
+      .then((list) => {
+        if (seq !== forYouSeq || forYouPlatform !== p) return;
+        forYouCache.set(cacheKey, list);
+        forYouPlaylists = list;
+      })
+      .catch((e) => {
+        if (seq !== forYouSeq || forYouPlatform !== p) return;
+        forYouPlaylists = [];
+        forYouError = String(e);
+      })
+      .finally(() => {
+        if (seq === forYouSeq) forYouLoading = false;
+      });
+  });
 
   const moods = [
     { id: 'default', label: 'Моя волна' },
@@ -345,28 +446,61 @@
     </section>
   {/if}
 
-  {#if landing && landing.personal_playlists.length > 0}
+  {#if hasYmAuth || hasSpAuth}
     <section class="section">
       <div class="sec-head">
-        <h2>Для вас</h2>
+        <div class="sec-head-left">
+          <h2>Для вас</h2>
+          <div class="fy-pills" role="tablist" aria-label="Площадка подборок">
+            {#each FOR_YOU_PLATFORMS as fp}
+              {@const reason = forYouDisabledReason(fp.id)}
+              <button
+                type="button"
+                class="fy-pill p-{fp.id}"
+                class:active={forYouPlatform === fp.id}
+                disabled={!!reason}
+                title={reason ?? `Подборки ${fp.name}`}
+                onclick={() => selectForYouPlatform(fp.id)}
+              >
+                {fp.label}
+              </button>
+            {/each}
+          </div>
+        </div>
         <span class="sec-sub">Персональные подборки</span>
       </div>
-      <div class="h-scroll">
-        {#each landing.personal_playlists as pl}
-          <button class="sq-card" onclick={() => player.openPlaylist(pl)}>
-            <div class="sq-cov">
-              {#if pl.cover_url}
-                <img src={pl.cover_url} alt={pl.title} loading="lazy" />
-              {:else}
-                <div class="sq-empty">♫</div>
-              {/if}
-              <div class="sq-play"><Play size={18} fill="currentColor" /></div>
+      {#if forYouLoading}
+        <div class="h-scroll">
+          {#each Array(5) as _}
+            <div class="sq-card skel" aria-hidden="true">
+              <div class="sq-cov skel-box"></div>
+              <div class="skel-line"></div>
+              <div class="skel-line short"></div>
             </div>
-            <div class="sq-title">{pl.title}</div>
-            <div class="sq-sub">{pl.track_count} треков</div>
-          </button>
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {:else if forYouError}
+        <div class="fy-empty">{forYouError}</div>
+      {:else if forYouPlaylists.length > 0}
+        <div class="h-scroll">
+          {#each forYouPlaylists as pl (pl.id)}
+            <button class="sq-card" onclick={() => player.openPlaylist(pl)}>
+              <div class="sq-cov">
+                {#if pl.cover_url}
+                  <img src={pl.cover_url} alt={pl.title} loading="lazy" />
+                {:else}
+                  <div class="sq-empty">♫</div>
+                {/if}
+                <div class="sq-play"><Play size={18} fill="currentColor" /></div>
+              </div>
+              <div class="sq-title">{pl.title}</div>
+              <div class="sq-sub">{pl.track_count > 0 ? `${pl.track_count} треков` : 'Подборка'}</div>
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <div class="fy-empty">Нет подборок</div>
+      {/if}
     </section>
   {/if}
 
@@ -815,6 +949,88 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
+  }
+
+  .sec-head-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .fy-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .fy-pill {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.62);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .fy-pill:hover:not(:disabled):not(.active) {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+  .fy-pill.active.p-yandex {
+    background: #ffdb4d;
+    border-color: #ffdb4d;
+    color: #111;
+  }
+  .fy-pill.active.p-spotify {
+    background: #1db954;
+    border-color: #1db954;
+    color: #08120b;
+  }
+  .fy-pill.active.p-soundcloud {
+    background: #fb923c;
+    border-color: #fb923c;
+    color: #180b04;
+  }
+  .fy-pill:disabled {
+    opacity: 0.34;
+    cursor: not-allowed;
+  }
+
+  .sq-card.skel {
+    pointer-events: none;
+    cursor: default;
+  }
+  .skel-box {
+    background: rgba(255, 255, 255, 0.07);
+    animation: fyPulse 1.3s ease-in-out infinite;
+  }
+  .skel-line {
+    height: 12px;
+    border-radius: 6px;
+    margin-top: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    animation: fyPulse 1.3s ease-in-out infinite;
+  }
+  .skel-line.short {
+    width: 60%;
+    height: 10px;
+    margin-top: 6px;
+  }
+  @keyframes fyPulse {
+    50% { opacity: 0.45; }
+  }
+  .fy-empty {
+    padding: 18px 14px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.58);
+    font-size: 13px;
   }
 
   .sec-head h2 {

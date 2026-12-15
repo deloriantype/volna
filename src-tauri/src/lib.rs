@@ -1082,6 +1082,43 @@ async fn get_spotify_recommendations(state: State<'_, AppState>) -> Result<Vec<T
 }
 
 #[tauri::command]
+async fn get_home_playlists(
+    state: State<'_, AppState>,
+    platform: TrackSource,
+) -> Result<Vec<Playlist>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    match platform {
+        TrackSource::Yandex => {
+            if settings.yandex_token.trim().is_empty() {
+                return Err("AUTH_REQUIRED:Yandex".into());
+            }
+            let landing = yandex::get_landing(&state.ym_client, &settings.yandex_token)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(landing.personal_playlists)
+        }
+        TrackSource::Spotify => {
+            if !spotify_user_auth_present(&settings) {
+                return Err("AUTH_REQUIRED:Spotify".into());
+            }
+            let sp_t = settings
+                .spotify_web_cookies
+                .split(';')
+                .filter_map(|p| p.trim().strip_prefix("sp_t="))
+                .next()
+                .unwrap_or("")
+                .to_string();
+            spotify_with_auth(&state, |c, tok| {
+                let spt = sp_t.clone();
+                async move { spotify::get_home_playlists(&c, &tok, &spt).await }
+            })
+            .await
+        }
+        TrackSource::Soundcloud => Ok(Vec::new()),
+    }
+}
+
+#[tauri::command]
 async fn get_spotify_pinned_artists(state: State<'_, AppState>) -> Result<Vec<Artist>, String> {
     let settings = state.settings.lock().unwrap().clone();
     if !spotify_user_auth_present(&settings) {
@@ -4657,6 +4694,7 @@ pub fn run() {
             get_spotify_pinned_artists,
             get_spotify_chart,
             get_spotify_recommendations,
+            get_home_playlists,
             get_playlist_tracks,
             search_all,
             play_track,
