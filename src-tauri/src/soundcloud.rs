@@ -596,6 +596,13 @@ pub async fn get_artist_detail(
         }
     }
 
+    let likes_count = u_json.get("likes_count").and_then(|v| v.as_u64());
+    let tracks_count = u_json
+        .get("track_count")
+        .and_then(|v| v.as_u64())
+        .map(|n| n as u32)
+        .or(Some(top_tracks.len() as u32));
+
     Ok(ArtistDetail {
         id: user_id.to_string(),
         source: TrackSource::Soundcloud,
@@ -605,12 +612,73 @@ pub async fn get_artist_detail(
         genres: vec![],
         followers,
         monthly_listeners: None,
-        likes_count: None,
+        likes_count,
         albums_count: None,
-        tracks_count: Some(top_tracks.len() as u32),
+        tracks_count,
         top_tracks,
         albums: vec![],
     })
+}
+
+pub async fn search_artist_id(
+    client: &reqwest::Client,
+    client_id: &str,
+    oauth_token: &str,
+    name: &str,
+) -> Result<Option<String>> {
+    let q = name.trim();
+    if client_id.is_empty() || q.is_empty() {
+        return Ok(None);
+    }
+    let mut req = client
+        .get(format!("{SC_API_V2}/search/users"))
+        .query(&[("q", q), ("limit", "10"), ("client_id", client_id)]);
+    if !oauth_token.trim().is_empty() {
+        req = req.header("Authorization", format!("OAuth {oauth_token}"));
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        return Ok(None);
+    }
+    let json: Value = resp.json().await?;
+    let Some(arr) = json.get("collection").and_then(|c| c.as_array()) else {
+        return Ok(None);
+    };
+    let needle = q.to_lowercase();
+    let mut exact: Option<(String, u64)> = None;
+    let mut contains: Option<(String, u64)> = None;
+    let mut first: Option<String> = None;
+
+    for item in arr {
+        let Some(id_num) = item.get("id").and_then(|i| i.as_u64()) else {
+            continue;
+        };
+        let id = id_num.to_string();
+        if first.is_none() {
+            first = Some(id.clone());
+        }
+        let uname = item
+            .get("username")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        let followers = item.get("followers_count").and_then(|v| v.as_u64()).unwrap_or(0);
+        if uname == needle {
+            if exact.as_ref().is_none_or(|(_, f)| followers > *f) {
+                exact = Some((id, followers));
+            }
+        } else if (uname.contains(&needle) || needle.contains(&uname))
+            && contains.as_ref().is_none_or(|(_, f)| followers > *f)
+        {
+            contains = Some((id, followers));
+        }
+    }
+
+    Ok(exact
+        .map(|(id, _)| id)
+        .or_else(|| contains.map(|(id, _)| id))
+        .or(first))
 }
 
 pub async fn get_track_description(

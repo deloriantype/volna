@@ -90,8 +90,38 @@ async fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String>
 async fn save_settings(
     app: AppHandle,
     state: State<'_, AppState>,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<(), String> {
+    let prev = state.settings.lock().unwrap().clone();
+
+    if settings.spotify_totp_secrets.is_empty() && !prev.spotify_totp_secrets.is_empty() {
+        settings.spotify_totp_secrets = prev.spotify_totp_secrets.clone();
+    }
+    if settings.spotify_bundle_url.is_empty() && !prev.spotify_bundle_url.is_empty() {
+        settings.spotify_bundle_url = prev.spotify_bundle_url.clone();
+    }
+    if settings.soundcloud_client_id.is_empty() && !prev.soundcloud_client_id.is_empty() {
+        settings.soundcloud_client_id = prev.soundcloud_client_id.clone();
+    }
+    if prev.spotify_token_expires_at > settings.spotify_token_expires_at
+        && !prev.spotify_access_token.is_empty()
+    {
+        settings.spotify_access_token = prev.spotify_access_token.clone();
+        settings.spotify_token_expires_at = prev.spotify_token_expires_at;
+        if !prev.spotify_refresh_token.is_empty() {
+            settings.spotify_refresh_token = prev.spotify_refresh_token.clone();
+        }
+    }
+    if settings.spotify_sp_dc != prev.spotify_sp_dc {
+        settings.spotify_web_cookies.clear();
+    }
+    if settings.yandex_token != prev.yandex_token {
+        *state.uid.lock().unwrap() = None;
+    }
+    if settings.soundcloud_oauth_token != prev.soundcloud_oauth_token {
+        *state.sc_user_id.lock().unwrap() = None;
+    }
+
     state.db.save_settings(&settings).map_err(|e| e.to_string())?;
     state.audio.set_volume(settings.volume);
     state.audio.set_eq(
@@ -100,25 +130,40 @@ async fn save_settings(
         Some(settings.playback_speed),
         Some(settings.reverb_mix),
     );
-    state.dpi_proxy.update_config(
-        settings.dpi_bypass_enabled,
-        &settings.dpi_strategy,
-        settings.dpi_use_doh,
-    );
-    let sc_proxy = effective_proxy(&settings.soundcloud_proxy, "", &settings, &state.dpi_proxy);
-    if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
-        *state.sc_client.lock().unwrap() = new_sc;
+
+    let net_changed = settings.dpi_bypass_enabled != prev.dpi_bypass_enabled
+        || settings.dpi_strategy != prev.dpi_strategy
+        || settings.dpi_use_doh != prev.dpi_use_doh
+        || settings.soundcloud_proxy != prev.soundcloud_proxy
+        || settings.spotify_proxy != prev.spotify_proxy;
+
+    if net_changed {
+        state.dpi_proxy.update_config(
+            settings.dpi_bypass_enabled,
+            &settings.dpi_strategy,
+            settings.dpi_use_doh,
+        );
+        let sc_proxy = effective_proxy(&settings.soundcloud_proxy, "", &settings, &state.dpi_proxy);
+        if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
+            *state.sc_client.lock().unwrap() = new_sc;
+        }
+        let sp_proxy = effective_proxy(
+            &settings.spotify_proxy,
+            &settings.soundcloud_proxy,
+            &settings,
+            &state.dpi_proxy,
+        );
+        if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
+            *state.sp_client.lock().unwrap() = new_sp;
+        }
     }
-    let sp_proxy = effective_proxy(
-        &settings.spotify_proxy,
-        &settings.soundcloud_proxy,
-        &settings,
-        &state.dpi_proxy,
-    );
-    if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
-        *state.sp_client.lock().unwrap() = new_sp;
+
+    if serde_json::to_string(&settings.hotkeys).ok()
+        != serde_json::to_string(&prev.hotkeys).ok()
+    {
+        apply_global_hotkeys(&app, &settings.hotkeys);
     }
-    apply_global_hotkeys(&app, &settings.hotkeys);
+
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -681,6 +726,101 @@ async fn get_artist_detail(
 }
 
 #[tauri::command]
+async fn get_artist_detail_platform(
+    state: State<'_, AppState>,
+    artist_id: String,
+    source: TrackSource,
+    platform: TrackSource,
+    artist_name: Option<String>,
+) -> Result<Option<ArtistDetail>, String> {
+    if source == platform {
+        return get_artist_detail(state, source, artist_id).await.map(Some);
+    }
+
+    let name = match artist_name.filter(|s| !s.trim().is_empty()) {
+        Some(n) => n,
+        None => get_artist_detail(state.clone(), source, artist_id)
+            .await?
+            .name,
+    };
+
+    let mut settings = state.settings.lock().unwrap().clone();
+    match platform {
+        TrackSource::Yandex => {
+            let Some(ym_id) = yandex::search_artist_id(&state.ym_client, &settings.yandex_token, &name)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                return Ok(None);
+            };
+            let mut detail =
+                yandex::get_artist_detail(&state.ym_client, &settings.yandex_token, &ym_id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            enrich_tracks(&state, &settings, &mut detail.top_tracks).await;
+            Ok(Some(detail))
+        }
+        TrackSource::Soundcloud => {
+            let sc_c = state.sc_client.lock().unwrap().clone();
+            if settings.soundcloud_client_id.is_empty() {
+                if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
+                    settings.soundcloud_client_id = cid.clone();
+                    let mut s = state.settings.lock().unwrap();
+                    s.soundcloud_client_id = cid;
+                    let _ = state.db.save_settings(&s);
+                }
+            }
+            if settings.soundcloud_client_id.is_empty() {
+                return Err("Не удалось инициализировать SoundCloud".into());
+            }
+            let Some(sc_id) = soundcloud::search_artist_id(
+                &sc_c,
+                &settings.soundcloud_client_id,
+                &settings.soundcloud_oauth_token,
+                &name,
+            )
+            .await
+            .map_err(|e| e.to_string())?
+            else {
+                return Ok(None);
+            };
+            let detail = soundcloud::get_artist_detail(
+                &sc_c,
+                &settings.soundcloud_client_id,
+                &settings.soundcloud_oauth_token,
+                &sc_id,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok(Some(detail))
+        }
+        TrackSource::Spotify => {
+            let has_sp_auth = !settings.spotify_access_token.trim().is_empty()
+                || !settings.spotify_sp_dc.trim().is_empty()
+                || !settings.spotify_refresh_token.trim().is_empty();
+            if !has_sp_auth {
+                return Err("AUTH_REQUIRED:Spotify".into());
+            }
+            let name_q = name.clone();
+            let sp_id_opt = spotify_with_auth(&state, |c, tok| {
+                let q = name_q.clone();
+                async move { spotify::search_artist_id(&c, &tok, &q).await }
+            })
+            .await?;
+            let Some(sp_id) = sp_id_opt else {
+                return Ok(None);
+            };
+            let detail = spotify_with_auth(&state, |c, tok| {
+                let id = sp_id.clone();
+                async move { spotify::get_artist_detail(&c, &tok, &id).await }
+            })
+            .await?;
+            Ok(Some(detail))
+        }
+    }
+}
+
+#[tauri::command]
 async fn dislike_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
     let token = state.settings.lock().unwrap().yandex_token.clone();
     let uid = ensure_uid(&state, &token).await?;
@@ -976,8 +1116,9 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
     if settings.soundcloud_client_id.is_empty() {
         if let Ok(cid) = soundcloud::discover_client_id(&sc_client).await {
             settings.soundcloud_client_id = cid.clone();
-            *state.settings.lock().unwrap() = settings.clone();
-            let _ = state.db.save_settings(&settings);
+            let mut s = state.settings.lock().unwrap();
+            s.soundcloud_client_id = cid;
+            let _ = state.db.save_settings(&s);
         }
     }
 
@@ -1162,14 +1303,11 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
             if settings.fckcensor_enabled {
                 if let Some(override_url) = state.fckcensor.get_audio_replacement(&track.id) {
                     let sc_c = state.sc_client.lock().unwrap().clone();
-                    sc_c.get(&override_url)
-                        .send()
-                        .await
-                        .map_err(|e| e.to_string())?
-                        .bytes()
-                        .await
-                        .map_err(|e| e.to_string())?
-                        .to_vec()
+                    let resp = sc_c.get(&override_url).send().await.map_err(|e| e.to_string())?;
+                    if !resp.status().is_success() {
+                        return Err(format!("HTTP {} при загрузке FckCensor", resp.status()));
+                    }
+                    resp.bytes().await.map_err(|e| e.to_string())?.to_vec()
                 } else if let Ok((url, bitrate, codec)) = yandex::get_stream_url(
                     &state.ym_client,
                     &settings.yandex_token,
@@ -1178,18 +1316,17 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                 )
                 .await
                 {
-                    track.bitrate = Some(bitrate);
-                    track.codec = Some(codec);
-                    state
-                        .ym_client
-                        .get(&url)
-                        .send()
-                        .await
-                        .map_err(|e| e.to_string())?
-                        .bytes()
-                        .await
-                        .map_err(|e| e.to_string())?
-                        .to_vec()
+                    let resp = state.ym_client.get(&url).send().await.map_err(|e| e.to_string())?;
+                    if resp.status().is_success() {
+                        track.bitrate = Some(bitrate);
+                        track.codec = Some(codec);
+                        resp.bytes().await.map_err(|e| e.to_string())?.to_vec()
+                    } else {
+                        let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
+                        track.bitrate = Some(128);
+                        track.codec = Some(sc_codec);
+                        sc_b
+                    }
                 } else {
                     let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
                     track.bitrate = Some(128);
@@ -1204,18 +1341,17 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
             )
             .await
             {
-                track.bitrate = Some(bitrate);
-                track.codec = Some(codec);
-                state
-                    .ym_client
-                    .get(&url)
-                    .send()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .bytes()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .to_vec()
+                let resp = state.ym_client.get(&url).send().await.map_err(|e| e.to_string())?;
+                if resp.status().is_success() {
+                    track.bitrate = Some(bitrate);
+                    track.codec = Some(codec);
+                    resp.bytes().await.map_err(|e| e.to_string())?.to_vec()
+                } else {
+                    let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
+                    track.bitrate = Some(128);
+                    track.codec = Some(sc_codec);
+                    sc_b
+                }
             } else {
                 let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
                 track.bitrate = Some(128);
@@ -1526,9 +1662,9 @@ fn extract_genius_lyrics_from_html(html: &str) -> Option<String> {
         let mut end_idx = None;
         while i < bytes.len() {
             if bytes[i] == b'<' {
-                if inner_start[i..].starts_with("<div") {
+                if bytes[i..].starts_with(b"<div") {
                     depth += 1;
-                } else if inner_start[i..].starts_with("</div") {
+                } else if bytes[i..].starts_with(b"</div>") {
                     depth -= 1;
                     if depth == 0 {
                         end_idx = Some(i);
@@ -1561,7 +1697,7 @@ fn extract_genius_lyrics_from_html(html: &str) -> Option<String> {
             }
             out.push_str(decoded.trim());
         }
-        rest = &inner_start[end + 6..];
+        rest = inner_start.get(end + 6..).unwrap_or("");
     }
 
     let cleaned: Vec<&str> = out
@@ -2284,7 +2420,7 @@ async fn open_yandex_auth(app: AppHandle) -> Result<(), String> {
                             }
                         }
                         if let Some(w) = app_c.get_webview_window("yandex-auth") {
-                            let _ = w.close();
+                            let _ = w.destroy();
                         }
                     });
                 }
@@ -2417,7 +2553,7 @@ async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Res
                                 }
                             }
                             if let Some(w) = app_c.get_webview_window("soundcloud-auth") {
-                                let _ = w.close();
+                                let _ = w.destroy();
                             }
                         });
                     }
@@ -2468,8 +2604,9 @@ async fn get_soundcloud_liked_tracks(state: State<'_, AppState>) -> Result<Vec<T
     if settings.soundcloud_client_id.is_empty() {
         if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
             settings.soundcloud_client_id = cid.clone();
-            *state.settings.lock().unwrap() = settings.clone();
-            let _ = state.db.save_settings(&settings);
+            let mut s = state.settings.lock().unwrap();
+            s.soundcloud_client_id = cid;
+            let _ = state.db.save_settings(&s);
         }
     }
     let cached_uid = *state.sc_user_id.lock().unwrap();
@@ -2624,12 +2761,18 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
             let mut outcome: Option<Result<String, String>> = None;
 
             loop {
+                if app_c.get_webview_window("spotify-auth").is_none() {
+                    break;
+                }
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 if remaining.is_zero() {
                     break;
                 }
-                let Ok(Ok((mut socket, _))) = tokio::time::timeout(remaining, listener.accept()).await else {
-                    break;
+                let wait = remaining.min(std::time::Duration::from_secs(1));
+                let (mut socket, _) = match tokio::time::timeout(wait, listener.accept()).await {
+                    Ok(Ok(conn)) => conn,
+                    Ok(Err(_)) => break,
+                    Err(_) => continue,
                 };
                 let mut buf = [0u8; 8192];
                 let n = match tokio::time::timeout(std::time::Duration::from_secs(5), socket.read(&mut buf)).await {
@@ -2737,7 +2880,7 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
                 }
             }
             if let Some(w) = app_c.get_webview_window("spotify-auth") {
-                let _ = w.close();
+                let _ = w.destroy();
             }
         });
 
@@ -2752,12 +2895,26 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
     // Localhost is a "trustworthy origin" in Chromium, so the https Spotify page may POST here.
     // Spawned BEFORE the webview is built so the very first page load can already report.
     const SPOTIFY_TOKEN_PORT: u16 = 18888;
+    let sp_handled = Arc::new(AtomicBool::new(false));
     if let Ok(listener) = tokio::net::TcpListener::bind(format!("127.0.0.1:{SPOTIFY_TOKEN_PORT}")).await {
         let app_l = app.clone();
+        let handled_l = sp_handled.clone();
         tauri::async_runtime::spawn(async move {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             loop {
-                let Ok((mut socket, _)) = listener.accept().await else { break };
+                if app_l.get_webview_window("spotify-auth").is_none() || handled_l.load(Ordering::SeqCst) {
+                    break;
+                }
+                let (mut socket, _) = match tokio::time::timeout(
+                    std::time::Duration::from_secs(1),
+                    listener.accept(),
+                )
+                .await
+                {
+                    Ok(Ok(conn)) => conn,
+                    Ok(Err(_)) => break,
+                    Err(_) => continue,
+                };
                 let mut buf = vec![0u8; 32 * 1024];
                 let n = match tokio::time::timeout(std::time::Duration::from_secs(5), socket.read(&mut buf)).await {
                     Ok(Ok(n)) => n,
@@ -2777,7 +2934,8 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
                         .strip_prefix("content-length:")
                         .and_then(|v| v.trim().parse::<usize>().ok())
                 }) {
-                    while body.len() < cl {
+                    let capped_cl = cl.min(65536);
+                    while body.len() < capped_cl {
                         let mut more = [0u8; 8192];
                         match tokio::time::timeout(std::time::Duration::from_secs(2), socket.read(&mut more)).await {
                             Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break,
@@ -2809,7 +2967,11 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
                         }
                     }
                     if tok.len() > 40 {
-                        ("200 OK", finish_web_spotify_login(&app_l, &tok, bundle).await)
+                        if !handled_l.swap(true, Ordering::SeqCst) {
+                            ("200 OK", finish_web_spotify_login(&app_l, &tok, bundle).await)
+                        } else {
+                            ("200 OK", "ok".to_string())
+                        }
                     } else {
                         ("400 Bad Request", "bad token".to_string())
                     }
@@ -2975,6 +3137,7 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
     }
 
     let app_nav = app.clone();
+    let handled_nav = sp_handled.clone();
     builder
         .on_navigation(move |url| {
             let host_l = url.host_str().unwrap_or("").to_ascii_lowercase();
@@ -2997,11 +3160,13 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
                     }
                 }
                 if let Some(token) = found_token {
-                    let app_c = app_nav.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let r = finish_web_spotify_login(&app_c, &token, None).await;
-                        eprintln!("[spotify-auth] volna.local token: {r}");
-                    });
+                    if !handled_nav.swap(true, Ordering::SeqCst) {
+                        let app_c = app_nav.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let r = finish_web_spotify_login(&app_c, &token, None).await;
+                            eprintln!("[spotify-auth] volna.local token: {r}");
+                        });
+                    }
                 }
                 return false;
             }
@@ -3111,7 +3276,7 @@ async fn finish_web_spotify_login(app: &AppHandle, token: &str, bundle_url: Opti
             }
             // The window is no longer needed: the token and cookies are stored.
             if let Some(w) = app.get_webview_window("spotify-auth") {
-                let _ = w.close();
+                let _ = w.destroy();
             }
             let _ = app.emit(
                 "spotify-auth-success",
@@ -3485,14 +3650,16 @@ async fn resolve_spotify_audio_bytes(
                         best.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>()
                     );
                     if let Ok(resp) = state.ym_client.get(&url).send().await {
-                        if let Ok(b) = resp.bytes().await {
-                            track.bitrate = Some(bitrate);
-                            track.codec = Some(codec);
-                            if track.background_video_url.is_none() {
-                                track.background_video_url = best.background_video_url.clone();
+                        if resp.status().is_success() {
+                            if let Ok(b) = resp.bytes().await {
+                                track.bitrate = Some(bitrate);
+                                track.codec = Some(codec);
+                                if track.background_video_url.is_none() {
+                                    track.background_video_url = best.background_video_url.clone();
+                                }
+                                eprintln!("[spotify-resolve] yandex bytes={} codec={}", b.len(), track.codec.clone().unwrap_or_default());
+                                return Ok(b.to_vec());
                             }
-                            eprintln!("[spotify-resolve] yandex bytes={} codec={}", b.len(), track.codec.clone().unwrap_or_default());
-                            return Ok(b.to_vec());
                         }
                     }
                 }
@@ -3563,11 +3730,13 @@ async fn resolve_spotify_audio_bytes(
                         best.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>()
                     );
                     if let Ok(resp) = state.ym_client.get(&url).send().await {
-                        if let Ok(b) = resp.bytes().await {
-                            track.bitrate = Some(128);
-                            track.codec = Some(codec);
-                            eprintln!("[spotify-resolve] yandex-anon bytes={} (preview 30s)", b.len());
-                            return Ok(b.to_vec());
+                        if resp.status().is_success() {
+                            if let Ok(b) = resp.bytes().await {
+                                track.bitrate = Some(128);
+                                track.codec = Some(codec);
+                                eprintln!("[spotify-resolve] yandex-anon bytes={} (preview 30s)", b.len());
+                                return Ok(b.to_vec());
+                            }
                         }
                     }
                 }
@@ -3579,15 +3748,15 @@ async fn resolve_spotify_audio_bytes(
     if let Some(preview_url) = &track.stream_url {
         let sp_c = state.sp_client.lock().unwrap().clone();
         track.codec = Some("mp3".to_string());
-        let b = sp_c
+        let resp = sp_c
             .get(preview_url)
             .send()
             .await
-            .map_err(|e| e.to_string())?
-            .bytes()
-            .await
-            .map_err(|e| e.to_string())?
-            .to_vec();
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {} при загрузке preview Spotify", resp.status()));
+        }
+        let b = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
         return Ok(b);
     }
 
@@ -3740,7 +3909,7 @@ async fn ensure_spotify_token_ex(
                     }
                 }
                 if let Some(w) = app.get_webview_window("spotify-auth") {
-                    let _ = w.close();
+                    let _ = w.destroy();
                 }
             }
         }
@@ -4181,8 +4350,12 @@ async fn check_github_update() -> Result<UpdateCheckResult, String> {
 
 #[tauri::command]
 async fn install_github_update(app: tauri::AppHandle, download_url: String) -> Result<String, String> {
+    if !download_url.starts_with("https://github.com/deloriantype/volna/releases/download/") {
+        return Err("Недопустимый URL обновления".into());
+    }
     let client = reqwest::Client::builder()
         .user_agent(format!("Volna/{}", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(120))
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -4202,7 +4375,8 @@ async fn install_github_update(app: tauri::AppHandle, download_url: String) -> R
         return Err("Скачанный файл повреждён или слишком мал".into());
     }
 
-    if download_url.to_lowercase().ends_with("setup.exe") {
+    let file_name = download_url.rsplit('/').next().unwrap_or("").to_lowercase();
+    if file_name.contains("setup") {
         let setup_path = std::env::temp_dir().join("Volna-Setup-Update.exe");
         std::fs::write(&setup_path, &bytes)
             .map_err(|e| format!("Не удалось сохранить установщик: {e}"))?;
@@ -4223,13 +4397,14 @@ async fn install_github_update(app: tauri::AppHandle, download_url: String) -> R
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let cur_s = cur_exe.to_string_lossy();
-        let new_s = new_exe.to_string_lossy();
-        let script = format!(
-            "timeout /t 1 /nobreak >nul & move /Y \"{new_s}\" \"{cur_s}\" & start \"\" \"{cur_s}\""
-        );
+        let bat_path = std::env::temp_dir().join("volna_self_update.bat");
+        let bat_body = "@echo off\r\nfor /L %%i in (1,1,15) do (\r\n  ping -n 2 127.0.0.1 >nul\r\n  move /Y \"%VOLNA_NEW_EXE%\" \"%VOLNA_CUR_EXE%\" >nul 2>&1\r\n  if not errorlevel 1 goto launch\r\n)\r\n:launch\r\nstart \"\" \"%VOLNA_CUR_EXE%\"\r\ndel \"%~f0\" >nul 2>&1\r\n";
+        std::fs::write(&bat_path, bat_body)
+            .map_err(|e| format!("Не удалось создать скрипт обновления: {e}"))?;
         std::process::Command::new("cmd")
-            .args(["/C", &script])
+            .args(["/C", &bat_path.to_string_lossy()])
+            .env("VOLNA_CUR_EXE", cur_exe.as_os_str())
+            .env("VOLNA_NEW_EXE", new_exe.as_os_str())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Не удалось запустить замену файла: {e}"))?;
@@ -4304,9 +4479,8 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(target_os = "windows")]
                 {
-                    if window_vibrancy::apply_mica(&window, Some(true)).is_err() {
-                        let _ = window_vibrancy::apply_acrylic(&window, Some((14, 14, 22, 190)));
-                    }
+                    // Apply Mica on Windows 11; skip Acrylic on Windows 10 (Acrylic causes ~4 FPS DWM drag lag and clips rounded corners).
+                    let _ = window_vibrancy::apply_mica(&window, Some(true));
                 }
             }
 
@@ -4449,6 +4623,13 @@ pub fn run() {
                     if minimize {
                         api.prevent_close();
                         let _ = window.hide();
+                    } else {
+                        let h = window.app_handle();
+                        for lbl in ["yandex-auth", "soundcloud-auth", "spotify-auth"] {
+                            if let Some(w) = h.get_webview_window(lbl) {
+                                let _ = w.destroy();
+                            }
+                        }
                     }
                 }
             }
@@ -4463,6 +4644,7 @@ pub fn run() {
             get_album_detail,
             get_recent_tracks,
             get_artist_detail,
+            get_artist_detail_platform,
             dislike_track,
             list_custom_playlists,
             create_custom_playlist,

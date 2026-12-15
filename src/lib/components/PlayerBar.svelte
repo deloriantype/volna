@@ -71,8 +71,25 @@
     const close = () => {
       moreOpen = false;
     };
+    const onDown = (e: PointerEvent) => {
+      const tg = e.target as HTMLElement | null;
+      if (tg?.closest('.pb-more-menu, .pb-more-wrap')) return;
+      moreOpen = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        moreOpen = false;
+      }
+    };
     window.addEventListener('resize', close);
-    return () => window.removeEventListener('resize', close);
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('resize', close);
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
   });
   let showSourceBadge = $state(false);
 
@@ -88,9 +105,11 @@
 
   $effect(() => {
     const id = track?.id ?? '';
-    if (id && id !== lastTrackId) {
+    if (id !== lastTrackId) {
       lastTrackId = id;
-      swapKey += 1;
+      if (id) swapKey += 1;
+      titleOverflow = false;
+      seeking = false;
     }
     const _t = track?.title;
     requestAnimationFrame(() => {
@@ -400,6 +419,7 @@
           bind:this={moreBtn}
           class="btn-ghost icon-sm"
           class:active-toggle={moreOpen}
+          disabled={!track}
           title="Дополнительно"
           onclick={toggleMore}
         >

@@ -484,7 +484,7 @@ class PlayerStore {
       if (this.repeat === 'one' && this.currentTrack) {
         this.playTrack(this.currentTrack, this.queue, this.queueIndex, this.isWaveMode);
       } else {
-        this.next();
+        this.next(true);
       }
     });
 
@@ -1195,6 +1195,7 @@ class PlayerStore {
           mixSoundcloud: this.settings?.wave_mix_soundcloud ?? true,
           mixSpotify: this.settings?.wave_mix_spotify ?? true,
         });
+        if (!this.isWaveMode) return false;
         const existing = new Set(this.queue.map((t) => t.id));
         let fresh = more.filter((t) => !existing.has(t.id));
         if (fresh.length === 0) {
@@ -1304,11 +1305,18 @@ class PlayerStore {
     this.telemetry = { ...this.telemetry, position_sec: sec };
   }
 
+  private volSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
   async setVolume(vol: number) {
     await invoke('audio_volume', { volume: vol });
     if (this.settings) {
       this.settings.volume = vol;
-      invoke('save_settings', { settings: this.settings }).catch(() => {});
+      if (this.volSaveTimer) clearTimeout(this.volSaveTimer);
+      this.volSaveTimer = setTimeout(() => {
+        if (this.settings) {
+          invoke('save_settings', { settings: this.settings }).catch(() => {});
+        }
+      }, 350);
     }
   }
 
@@ -1353,9 +1361,9 @@ class PlayerStore {
     }
   }
 
-  async next() {
+  async next(fromEnded = false) {
     if (this.queue.length === 0) return;
-    if (this.isWaveMode && this.currentTrack) {
+    if (!fromEnded && this.isWaveMode && this.currentTrack) {
       const dur = this.telemetry.duration_sec || this.currentTrack.duration_ms / 1000 || 60;
       const played = this.telemetry.position_sec || 0;
       const isSkip = played < Math.max(15, dur * 0.75);

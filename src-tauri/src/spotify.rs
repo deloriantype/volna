@@ -1311,6 +1311,7 @@ pub async fn get_related_tracks_for_artist(
     let resp = client
         .get(format!("{SP_API}/artists/{clean}/related-artists"))
         .bearer_auth(access_token.trim())
+        .timeout(std::time::Duration::from_secs(12))
         .send()
         .await?;
     if !resp.status().is_success() {
@@ -1325,6 +1326,7 @@ pub async fn get_related_tracks_for_artist(
                 .get(format!("{SP_API}/artists/{rel_id}/top-tracks"))
                 .query(&[("market", "US")])
                 .bearer_auth(access_token.trim())
+                .timeout(std::time::Duration::from_secs(12))
                 .send()
                 .await
             {
@@ -1353,6 +1355,7 @@ pub async fn get_deezer_discovery(
     let resp = client
         .get("https://api.deezer.com/search/artist")
         .query(&[("q", seed_query), ("limit", "3")])
+        .timeout(std::time::Duration::from_secs(12))
         .send()
         .await?;
     if !resp.status().is_success() {
@@ -1372,6 +1375,7 @@ pub async fn get_deezer_discovery(
     let rel_resp = client
         .get(format!("https://api.deezer.com/artist/{artist_id}/related"))
         .query(&[("limit", "6")])
+        .timeout(std::time::Duration::from_secs(12))
         .send()
         .await?;
     if !rel_resp.status().is_success() {
@@ -1385,6 +1389,7 @@ pub async fn get_deezer_discovery(
             if let Ok(top_resp) = client
                 .get(format!("https://api.deezer.com/artist/{rid}/top"))
                 .query(&[("limit", "4")])
+                .timeout(std::time::Duration::from_secs(12))
                 .send()
                 .await
             {
@@ -1406,4 +1411,67 @@ pub async fn get_deezer_discovery(
         }
     }
     Ok(out)
+}
+
+pub async fn search_artist_id(
+    client: &reqwest::Client,
+    access_token: &str,
+    name: &str,
+) -> Result<Option<String>> {
+    let q = name.trim();
+    if access_token.trim().is_empty() || q.is_empty() {
+        return Ok(None);
+    }
+    let vars = json!({
+        "searchTerm": q,
+        "offset": 0,
+        "limit": 8,
+        "numberOfTopResults": 5,
+        "includeAudiobooks": false
+    });
+    let v = pathfinder(client, access_token, "searchDesktop", H_SEARCH, vars).await?;
+    let needle = q.to_lowercase();
+
+    let mut candidates: Vec<(String, String)> = Vec::new();
+    for ptr in [
+        "/data/searchV2/artists/items",
+        "/data/searchV2/topResultsV2/itemsV2",
+    ] {
+        if let Some(items) = v.pointer(ptr).and_then(|a| a.as_array()) {
+            for it in items {
+                let wrapper = it.get("item").unwrap_or(it);
+                let data = wrapper.get("data").unwrap_or(&Value::Null);
+                let uri = wrapper
+                    .get("_uri")
+                    .or_else(|| wrapper.get("uri"))
+                    .and_then(|u| u.as_str())
+                    .or_else(|| data.get("uri").and_then(|u| u.as_str()))
+                    .unwrap_or("");
+                if !uri.starts_with("spotify:artist:") {
+                    continue;
+                }
+                let id = uri.trim_start_matches("spotify:artist:").to_string();
+                let aname = data
+                    .pointer("/profile/name")
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if !id.is_empty() && !aname.is_empty() {
+                    candidates.push((id, aname));
+                }
+            }
+        }
+    }
+
+    if let Some((id, _)) = candidates.iter().find(|(_, n)| n.to_lowercase() == needle) {
+        return Ok(Some(id.clone()));
+    }
+    if let Some((id, _)) = candidates
+        .iter()
+        .find(|(_, n)| n.to_lowercase().contains(&needle) || needle.contains(&n.to_lowercase()))
+    {
+        return Ok(Some(id.clone()));
+    }
+    Ok(candidates.into_iter().next().map(|(id, _)| id))
 }

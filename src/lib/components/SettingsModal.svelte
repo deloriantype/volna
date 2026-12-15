@@ -228,32 +228,34 @@
     }
   }
 
+  let wasSettingsOpen = false;
   $effect(() => {
-    if (player.settingsOpen && player.settings) {
+    const isOpen = player.settingsOpen;
+    if (isOpen && !wasSettingsOpen && player.settings) {
+      wasSettingsOpen = true;
       tab = player.settingsInitialTab;
-      draft = {
-        ...player.settings,
-        hotkeys: {
-          ...(player.settings.hotkeys ?? {
-            enabled: true,
-            play_pause: 'Alt+P',
-            next_track: 'Alt+Right',
-            prev_track: 'Alt+Left',
-            like_track: 'Alt+L',
-            copy_track: 'Ctrl+Shift+C',
-            toggle_stage: 'Ctrl+Shift+B',
-            toggle_zen: 'Ctrl+Shift+Z',
-            vol_up: 'Alt+Up',
-            vol_down: 'Alt+Down',
-            custom_bindings: [],
-          }),
-          custom_bindings: [...(player.settings.hotkeys?.custom_bindings ?? [])],
-        },
-      };
+      draft = structuredClone($state.snapshot(player.settings));
+      if (!draft.hotkeys) {
+        draft.hotkeys = {
+          enabled: true,
+          play_pause: 'Alt+P',
+          next_track: 'Alt+Right',
+          prev_track: 'Alt+Left',
+          like_track: 'Alt+L',
+          copy_track: 'Ctrl+Shift+C',
+          toggle_stage: 'Ctrl+Shift+B',
+          toggle_zen: 'Ctrl+Shift+Z',
+          vol_up: 'Alt+Up',
+          vol_down: 'Alt+Down',
+          custom_bindings: [],
+        };
+      }
       recordingTarget = null;
       // show the SoundCloud proxy field right away if a proxy is already configured
-      scProxyOpen = !!player.settings.soundcloud_proxy.trim();
+      scProxyOpen = !!draft.soundcloud_proxy.trim();
       refreshDpiStatus();
+    } else if (!isOpen) {
+      wasSettingsOpen = false;
     }
   });
 
@@ -892,7 +894,7 @@
         {:else if tab === 'updates'}
           <div class="mod-box">
             <p class="hint">
-              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.1'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
+              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.2'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
             </p>
             <div style="display:flex; gap:10px; flex-wrap:wrap;">
               <button class="sec-btn" onclick={checkUpdates} disabled={checkingUpdate || installingUpdate}>

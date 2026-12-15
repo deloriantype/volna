@@ -16,8 +16,7 @@
 }
 
 html,
-body,
-#app {
+body {
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -28,6 +27,18 @@ body,
   letter-spacing: var(--volna-tracking);
   user-select: none;
   -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d0d14;
+  border-radius: 14px;
+}
+
+html.win-maximized #app {
+  border-radius: 0;
 }
 
 ::-webkit-scrollbar {

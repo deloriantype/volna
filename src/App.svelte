@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, Sparkles } from 'lucide-svelte';
   import { player } from './lib/stores/player.svelte';
   import { startWindowDrag } from './lib/utils/windowDrag';
@@ -74,9 +75,19 @@
       setTimeout(() => s.remove(), 650);
     };
 
+    const syncMaxClass = () => {
+      getCurrentWindow()
+        .isMaximized()
+        .then((m) => document.documentElement.classList.toggle('win-maximized', m))
+        .catch(() => {});
+    };
+    syncMaxClass();
+
+    window.addEventListener('resize', syncMaxClass);
     window.addEventListener('keydown', onKeyDown);
     document.addEventListener('click', onRippleClick);
     return () => {
+      window.removeEventListener('resize', syncMaxClass);
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('click', onRippleClick);
     };

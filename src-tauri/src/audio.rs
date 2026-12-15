@@ -376,7 +376,7 @@ impl AudioEngine {
                 gen,
                 app.clone(),
                 db,
-                is_playing,
+                is_playing.clone(),
                 volume_bits,
                 eq_enabled,
                 eq_bands,
@@ -390,6 +390,7 @@ impl AudioEngine {
             ) {
                 eprintln!("[Volna Audio] Playback error: {e}");
                 if generation.load(Ordering::SeqCst) == gen {
+                    is_playing.store(false, Ordering::SeqCst);
                     let _ = app.emit("audio-error", e.to_string());
                 }
             }

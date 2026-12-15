@@ -871,6 +871,10 @@ pub async fn get_artist_detail(
         }
     }
 
+    let monthly_listeners = res
+        .get("stats")
+        .and_then(|s| s.get("lastMonthListeners"))
+        .and_then(|v| v.as_u64());
     let likes_count = artist_obj.get("likesCount").and_then(|v| v.as_u64());
     let counts = artist_obj.get("counts");
     let albums_count = counts
@@ -890,13 +894,70 @@ pub async fn get_artist_detail(
         description,
         genres,
         followers: None,
-        monthly_listeners: None,
+        monthly_listeners,
         likes_count,
         albums_count,
         tracks_count,
         top_tracks,
         albums,
     })
+}
+
+pub async fn search_artist_id(
+    client: &reqwest::Client,
+    token: &str,
+    name: &str,
+) -> Result<Option<String>> {
+    let q = name.trim();
+    if q.is_empty() {
+        return Ok(None);
+    }
+    let mut req = client
+        .get(format!("{YM_API}/search"))
+        .query(&[("type", "artist"), ("text", q), ("page", "0")]);
+    if !token.trim().is_empty() {
+        req = req.header("Authorization", auth_header(token));
+    }
+    let resp = req.send().await?;
+    let json: Value = resp.json().await?;
+    let Some(arr) = json
+        .pointer("/result/artists/results")
+        .and_then(|a| a.as_array())
+    else {
+        return Ok(None);
+    };
+    let needle = q.to_lowercase();
+    let mut first_id: Option<String> = None;
+    let mut contains_id: Option<String> = None;
+    for item in arr {
+        let id = item
+            .get("id")
+            .and_then(|i| {
+                i.as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| i.as_str().map(|s| s.to_string()))
+            })
+            .unwrap_or_default();
+        if id.is_empty() {
+            continue;
+        }
+        if first_id.is_none() {
+            first_id = Some(id.clone());
+        }
+        let aname = item
+            .get("name")
+            .and_then(|n| n.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        if aname == needle {
+            return Ok(Some(id));
+        }
+        if contains_id.is_none() && (aname.contains(&needle) || needle.contains(&aname)) {
+            contains_id = Some(id);
+        }
+    }
+    Ok(contains_id.or(first_id))
 }
 
 pub async fn search(client: &reqwest::Client, token: &str, query: &str) -> Result<Vec<Track>> {
@@ -1096,7 +1157,7 @@ pub async fn get_lyrics(
     title: &str,
     artist: &str,
 ) -> Option<LyricsData> {
-    if !token.is_empty() && !track_id.starts_with("sc:") {
+    if !token.is_empty() && !track_id.starts_with("sc:") && !track_id.starts_with("sp:") {
         let ts = chrono::Utc::now().timestamp();
         let msg = format!("{track_id}{ts}");
         if let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(LYRICS_SECRET) {
@@ -1342,10 +1403,10 @@ fn extract_genius_containers(html: &str) -> Option<String> {
         let bytes = html.as_bytes();
 
         while i < bytes.len() && depth > 0 {
-            if html[i..].starts_with("<div") {
+            if bytes[i..].starts_with(b"<div") {
                 depth += 1;
                 i += 4;
-            } else if html[i..].starts_with("</div>") {
+            } else if bytes[i..].starts_with(b"</div>") {
                 depth -= 1;
                 if depth == 0 {
                     break;
@@ -1356,10 +1417,13 @@ fn extract_genius_containers(html: &str) -> Option<String> {
             }
         }
 
+        if depth != 0 {
+            break;
+        }
         if i > content_start {
             parts.push(clean_html_lyrics(&html[content_start..i]));
         }
-        search_from = i + 6;
+        search_from = (i + 6).min(bytes.len());
     }
 
     if parts.is_empty() {

@@ -9,7 +9,10 @@
   let spPinsOpen = $state(false);
   let ymPinsOpen = $state(false);
   const showSpPins = $derived(player.spPinnedArtists.length > 0 || !!player.spAccount);
-  const showYmPins = $derived(player.pinnedArtists.length > 0 || !!player.settings?.yandex_token);
+  const ymPinnedArtists = $derived(
+    player.pinnedArtists.filter((a) => !a.source || a.source === 'yandex')
+  );
+  const showYmPins = $derived(ymPinnedArtists.length > 0 || !!player.settings?.yandex_token);
 </script>
 
 <aside class="sidebar NavbarDesktop_root">
@@ -148,17 +151,17 @@
         >
           <span class="pg-dot ym"></span>
           <span class="pg-name">Яндекс Музыка</span>
-          <span class="pg-count">{player.pinnedArtists.length}</span>
+          <span class="pg-count">{ymPinnedArtists.length}</span>
           <span class="pg-chev"><ChevronDown size={13} /></span>
         </button>
         <div class="pin-slide" class:open={ymPinsOpen}>
           <div class="pin-slide-inner">
-            {#if player.pinnedArtists.length > 0}
-              {#each player.pinnedArtists as artist (artist.id)}
+            {#if ymPinnedArtists.length > 0}
+              {#each ymPinnedArtists as artist (`${artist.source ?? 'yandex'}:${artist.id}`)}
                 <button
                   class="pl-row"
-                  class:active={player.activeTab === 'artist' && player.selectedArtist?.source === 'yandex' && player.selectedArtist?.id === artist.id}
-                  onclick={() => player.openArtist('yandex', artist.id)}
+                  class:active={player.activeTab === 'artist' && player.selectedArtist?.source === (artist.source ?? 'yandex') && player.selectedArtist?.id === artist.id}
+                  onclick={() => player.openArtist(artist.source ?? 'yandex', artist.id)}
                 >
                   <span class="art-mini">
                     {#if artist.cover_url}
