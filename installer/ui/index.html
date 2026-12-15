@@ -25,7 +25,7 @@
       background:
         radial-gradient(60% 60% at 15% 15%, rgba(var(--dw-a), 0.34), transparent 62%),
         radial-gradient(60% 60% at 88% 82%, rgba(var(--dw-b), 0.28), transparent 62%),
-        rgba(12, 12, 18, 0.92);
+        rgb(12, 12, 18);
       backdrop-filter: blur(28px) saturate(1.8);
       display: flex; flex-direction: column;
     }
@@ -54,6 +54,7 @@
       width: 100%; height: 100%; display: block; border-radius: 14px; object-fit: cover;
     }
 
+    .hero-text { min-width: 0; }
     .hero h1 {
       font-size: 26px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.05;
       background: linear-gradient(95deg, #fff 20%, rgb(var(--dw-b)) 72%, rgb(var(--dw-c)) 100%);
@@ -138,6 +139,7 @@
         <div class="logo-box">
           <img src="volna-icon.png" alt="Volna" />
         </div>
+        <div class="hero-text">
           <h1>Volna Music</h1>
           <p>Яндекс Музыка + SoundCloud + Spotify · Apple Music Liquid Glass &amp; DrainWave</p>
         </div>

@@ -169,6 +169,12 @@ async fn run_install(
         }
 
         write_registry(&dir_str, &exe_str, &setup_str, "0.2.4");
+
+        // Сброс кэша иконок Windows, чтобы ярлыки и панель задач сразу показали новую иконку
+        let _ = Command::new("ie4uinit.exe")
+            .arg("-show")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
     }
 
     if launch_after {
