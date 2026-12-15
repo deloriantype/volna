@@ -7,7 +7,7 @@ use std::process::Command;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
-const VOLNA_EXE: &[u8] = include_bytes!("../../../src-tauri/target/release/volna.exe");
+static VOLNA_EXE: &[u8] = include_bytes!("../../../src-tauri/target/release/volna.exe");
 const GITHUB_RELEASE_API: &str = "https://api.github.com/repos/deloriantype/volna/releases/latest";
 
 #[derive(Serialize)]
