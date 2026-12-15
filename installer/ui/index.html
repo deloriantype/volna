@@ -50,9 +50,10 @@
       width: 60px; height: 60px; flex-shrink: 0;
       filter: drop-shadow(0 10px 22px rgba(var(--dw-a), 0.55));
     }
-    .logo-box img {
-      width: 100%; height: 100%; display: block; border-radius: 14px; object-fit: cover;
-    }
+    .lw { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; animation: drift 3.4s linear infinite; }
+    .lw2 { opacity: 0.55; animation-duration: 4.6s; animation-direction: reverse; }
+    .lw3 { opacity: 0.35; animation-duration: 5.8s; }
+    @keyframes drift { to { transform: translateX(-24px); } }
 
     .hero-text { min-width: 0; }
     .hero h1 {
@@ -137,7 +138,22 @@
     <main class="body">
       <div class="hero">
         <div class="logo-box">
-          <img src="volna-icon.png" alt="Volna" />
+          <svg viewBox="0 0 40 40" width="60" height="60">
+            <defs>
+              <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="rgb(80,160,255)"/>
+                <stop offset="1" stop-color="rgb(255,90,160)"/>
+              </linearGradient>
+              <clipPath id="cp"><rect x="2" y="2" width="36" height="36" rx="11"/></clipPath>
+            </defs>
+            <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#lg)"/>
+            <g clip-path="url(#cp)">
+              <path class="lw" d="M-12 24 C-6 12 0 12 6 24 S18 36 24 24 S36 12 42 24 S54 36 60 24"/>
+              <path class="lw lw2" d="M-12 19 C-6 8 0 8 6 19 S18 30 24 19 S36 8 42 19 S54 30 60 19"/>
+              <path class="lw lw3" d="M-12 29 C-6 18 0 18 6 29 S18 40 24 29 S36 18 42 29 S54 40 60 29"/>
+            </g>
+            <rect x="2" y="2" width="36" height="36" rx="11" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1"/>
+          </svg>
         </div>
         <div class="hero-text">
           <h1>Volna Music</h1>

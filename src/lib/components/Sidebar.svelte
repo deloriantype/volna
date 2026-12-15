@@ -20,7 +20,22 @@
 <aside class="sidebar NavbarDesktop_root">
   <div class="brand" data-tauri-drag-region role="presentation">
     <div class="logo-box NavbarDesktop_logo__" class:tinted={dw.enabled && dw.logoAccent}>
-      <img src="/volna-icon.png" alt="Volna" class="logo" />
+      <svg class="logo" viewBox="0 0 40 40" aria-label="Volna">
+        <defs>
+          <linearGradient id="volnaLg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" style="stop-color: rgb(var(--dw-b))" />
+            <stop offset="1" style="stop-color: rgb(var(--dw-c))" />
+          </linearGradient>
+          <clipPath id="volnaClip"><rect x="2" y="2" width="36" height="36" rx="11" /></clipPath>
+        </defs>
+        <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#volnaLg)" />
+        <g clip-path="url(#volnaClip)">
+          <path class="lw lw1" d="M-12 24 C-6 12 0 12 6 24 S18 36 24 24 S36 12 42 24 S54 36 60 24" />
+          <path class="lw lw2" d="M-12 19 C-6 8 0 8 6 19 S18 30 24 19 S36 8 42 19 S54 30 60 19" />
+          <path class="lw lw3" d="M-12 29 C-6 18 0 18 6 29 S18 40 24 29 S36 18 42 29 S54 40 60 29" />
+        </g>
+        <rect x="2" y="2" width="36" height="36" rx="11" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1" />
+      </svg>
     </div>
     <div class="brand-copy">
       <span class="brand-name" class:tinted={dw.enabled && dw.logoAccent}>Volna</span>
@@ -309,9 +324,19 @@
     width: 100%;
     height: 100%;
     display: block;
-    border-radius: 10px;
-    object-fit: cover;
   }
+
+  .lw {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    opacity: 0.95;
+    animation: lwDrift 3.4s linear infinite;
+  }
+  .lw2 { opacity: 0.55; animation-duration: 4.6s; animation-direction: reverse; }
+  .lw3 { opacity: 0.35; animation-duration: 5.8s; }
+  @keyframes lwDrift { to { transform: translateX(-24px); } }
 
   .brand-copy {
     display: flex;
