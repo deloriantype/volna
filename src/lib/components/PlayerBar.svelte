@@ -178,6 +178,8 @@
       class="top-prog-input"
       aria-label="Перемотка"
     />
+    <!-- Dead zone above the play button so clicks meant for Play don't seek -->
+    <span class="top-prog-deadzone" aria-hidden="true"></span>
   </div>
 
   <div class="bar-body">
@@ -532,6 +534,19 @@
     opacity: 0;
     cursor: pointer;
     margin: 0;
+  }
+
+  .top-prog-deadzone {
+    position: absolute;
+    left: 50%;
+    top: -6px;
+    bottom: -6px;
+    width: 136px;
+    transform: translateX(-50%);
+    z-index: 3;
+    pointer-events: auto;
+    cursor: default;
+    background: transparent;
   }
 
   .bar-body {
