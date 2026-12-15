@@ -21,6 +21,9 @@ const H_FETCH_PL: &str = "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a02
 const H_PL_MUT: &str = "b907ad6b088d5bf7680fa81198996d58398c2d55dfcdf59fcc959e0be98a418a";
 const H_ARTIST: &str = "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7";
 const H_CANVAS: &str = "575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a51";
+const H_HOME: &str = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b";
+/// Spotify "Top 50 - Global" chart playlist.
+const CHART_PLAYLIST_ID: &str = "37i9dQZEVXbMDoHDwVN2tF";
 
 /// Result of any OAuth token exchange / refresh.
 #[derive(Debug, Clone)]
@@ -635,7 +638,8 @@ async fn playlist_page(
         "uri": uri,
         "offset": offset,
         "limit": limit,
-        "includeEpisodeContentRatingsV2": true
+        "includeEpisodeContentRatingsV2": true,
+        "enableWatchFeedEntrypoint": false
     });
     let v = pathfinder(client, access_token, "fetchPlaylistContents", H_FETCH_PL, vars).await?;
     let content = v
@@ -866,6 +870,86 @@ pub async fn search_tracks_fallback(
         }
     }
     Ok(out)
+}
+
+/// Spotify chart — "Top 50 - Global" playlist, first 10 tracks.
+pub async fn get_chart_tracks(
+    client: &reqwest::Client,
+    access_token: &str,
+) -> Result<Vec<Track>> {
+    let mut tracks = get_playlist_tracks(client, access_token, CHART_PLAYLIST_ID).await?;
+    tracks.truncate(10);
+    Ok(tracks)
+}
+
+/// Personal Spotify recommendations: takes the first "Made For <user>" mix
+/// (Discover Weekly / Daily Mix) from the web player home page and returns its
+/// first 10 tracks.
+pub async fn get_home_recommended_tracks(
+    client: &reqwest::Client,
+    access_token: &str,
+    sp_t: &str,
+) -> Result<Vec<Track>> {
+    let vars = json!({
+        "includeHomeChapterVideoCards": false,
+        "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER",
+        "timeZone": "Europe/Moscow",
+        "sp_t": sp_t,
+        "facet": "",
+        "sectionItemsLimit": 10,
+        "includeEpisodeContentRatingsV2": true
+    });
+    let v = pathfinder(client, access_token, "home", H_HOME, vars).await?;
+    let sections = v
+        .pointer("/data/home/sectionContainer/sections/items")
+        .and_then(|s| s.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut playlist_uri: Option<String> = None;
+    // pass 0: personal mixes ("Made For …", "Your top mixes"); pass 1: any playlist shelf
+    for pass in 0..2 {
+        for sec in &sections {
+            let title = sec
+                .pointer("/data/title/transformedLabel")
+                .and_then(|t| t.as_str())
+                .unwrap_or("");
+            let preferred = title.starts_with("Made For") || title.contains("Your top mixes");
+            if pass == 0 && !preferred {
+                continue;
+            }
+            let items = sec
+                .pointer("/sectionItems/items")
+                .and_then(|i| i.as_array())
+                .cloned()
+                .unwrap_or_default();
+            for it in items {
+                let cont = it.get("content").unwrap_or(&Value::Null);
+                if cont.get("__typename").and_then(|t| t.as_str()) != Some("PlaylistResponseWrapper") {
+                    continue;
+                }
+                let uri = cont
+                    .get("_uri")
+                    .and_then(|u| u.as_str())
+                    .or_else(|| cont.pointer("/data/uri").and_then(|u| u.as_str()))
+                    .unwrap_or("");
+                if uri.starts_with("spotify:playlist:") {
+                    playlist_uri = Some(uri.to_string());
+                    break;
+                }
+            }
+            if playlist_uri.is_some() {
+                break;
+            }
+        }
+        if playlist_uri.is_some() {
+            break;
+        }
+    }
+    let uri = playlist_uri.ok_or_else(|| anyhow!("Spotify: рекомендации на главной не найдены"))?;
+    let id = uri.strip_prefix("spotify:playlist:").unwrap_or("");
+    let mut tracks = get_playlist_tracks(client, access_token, id).await?;
+    tracks.truncate(10);
+    Ok(tracks)
 }
 
 /// Decodes the HTML entities Spotify puts in biography text (`&#64;`, `&amp;`, …).

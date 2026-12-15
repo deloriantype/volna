@@ -458,6 +458,38 @@ async fn get_pinned_artists(state: State<'_, AppState>) -> Result<Vec<Artist>, S
 }
 
 #[tauri::command]
+async fn get_spotify_chart(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    if !spotify_user_auth_present(&settings) {
+        return Ok(vec![]);
+    }
+    spotify_with_auth(&state, |c, tok| async move {
+        spotify::get_chart_tracks(&c, &tok).await
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_spotify_recommendations(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    if !spotify_user_auth_present(&settings) {
+        return Ok(vec![]);
+    }
+    let sp_t = settings
+        .spotify_web_cookies
+        .split(';')
+        .filter_map(|p| p.trim().strip_prefix("sp_t="))
+        .next()
+        .unwrap_or("")
+        .to_string();
+    spotify_with_auth(&state, |c, tok| {
+        let sp_t = sp_t.clone();
+        async move { spotify::get_home_recommended_tracks(&c, &tok, &sp_t).await }
+    })
+    .await
+}
+
+#[tauri::command]
 async fn get_spotify_pinned_artists(state: State<'_, AppState>) -> Result<Vec<Artist>, String> {
     let settings = state.settings.lock().unwrap().clone();
     if !spotify_user_auth_present(&settings) {
@@ -3521,6 +3553,8 @@ pub fn run() {
             get_playlists,
             get_pinned_artists,
             get_spotify_pinned_artists,
+            get_spotify_chart,
+            get_spotify_recommendations,
             get_playlist_tracks,
             search_all,
             play_track,
