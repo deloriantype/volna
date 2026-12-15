@@ -42,10 +42,16 @@
     loading = true;
     tracks = [];
     try {
-      tracks = await invoke<Track[]>('get_playlist_tracks', {
-        uid: pl.uid ?? 0,
-        kind: pl.kind ?? 0,
-      });
+      if (pl.source === 'spotify') {
+        tracks = await invoke<Track[]>('get_spotify_playlist_tracks', { playlistId: pl.id });
+      } else {
+        tracks = await invoke<Track[]>('get_playlist_tracks', {
+          uid: pl.uid ?? 0,
+          kind: pl.kind ?? 0,
+        });
+      }
+    } catch (e) {
+      player.showToast(`Не удалось загрузить плейлист: ${e}`);
     } finally {
       loading = false;
     }
@@ -73,6 +79,7 @@
       selectedCustomPl = null;
       player.loadCustomPlaylists();
       if (_ym) loadPlaylists();
+      if (player.spAccount) player.loadSpPlaylists();
     }
   });
 
@@ -269,6 +276,25 @@
         </button>
       {/each}
     </div>
+
+    {#if player.spPlaylists.length > 0}
+      <h2>Плейлисты Spotify</h2>
+      <div class="pl-grid">
+        {#each player.spPlaylists as pl (pl.id)}
+          <button class="pl-card" onclick={() => player.openPlaylist(pl)}>
+            <div class="pl-cov">
+              {#if pl.cover_url}
+                <img src={pl.cover_url} alt={pl.title} loading="lazy" />
+              {:else}
+                <div class="pl-empty">♫</div>
+              {/if}
+            </div>
+            <div class="pl-title">{pl.title}</div>
+            <div class="pl-sub">{pl.description || 'Spotify'}</div>
+          </button>
+        {/each}
+      </div>
+    {/if}
   {:else}
     <div class="detail-top">
       <button

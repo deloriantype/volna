@@ -151,6 +151,31 @@
           {#if player.customPlaylists.length === 0}
             <div class="pl-pop-empty">Создай плейлист во вкладке «Плейлисты»</div>
           {/if}
+          {#if track.source === 'spotify' && player.selectedPlaylist?.source === 'spotify'}
+            <button
+              class="pl-pop-item"
+              onclick={() => {
+                if (player.selectedPlaylist) player.removeFromSpotifyPlaylist(player.selectedPlaylist.id, track);
+                plMenuOpen = false;
+              }}
+            >
+              − Убрать из «{player.selectedPlaylist.title}»
+            </button>
+          {/if}
+          {#if track.source === 'spotify' && player.spPlaylists.length > 0}
+            <div class="pl-pop-empty" style="padding-top: 6px">Spotify:</div>
+            {#each player.spPlaylists.slice(0, 15) as spl (spl.id)}
+              <button
+                class="pl-pop-item"
+                onclick={() => {
+                  player.addToSpotifyPlaylist(spl.id, track);
+                  plMenuOpen = false;
+                }}
+              >
+                ♥ {spl.title}
+              </button>
+            {/each}
+          {/if}
         </div>
       {/if}
     </div>

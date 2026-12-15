@@ -12,6 +12,7 @@
   let ymTracks = $state<Track[]>([]);
   let scTracks = $state<Track[]>([]);
   let spTracks = $state<Track[]>([]);
+  let spError = $state<string | null>(null);
   let recentTracks = $state<Track[]>([]);
   let searchHistory = $state<string[]>([]);
   let loading = $state(false);
@@ -74,13 +75,20 @@
     loading = true;
     hasSearched = true;
     pushHistory(q);
+    spError = null;
     try {
-      const res = await invoke<{ yandex_tracks: Track[]; soundcloud_tracks: Track[]; spotify_tracks: Track[] }>('search_all', {
+      const res = await invoke<{
+        yandex_tracks: Track[];
+        soundcloud_tracks: Track[];
+        spotify_tracks: Track[];
+        spotify_error?: string | null;
+      }>('search_all', {
         query: q,
       });
       ymTracks = res.yandex_tracks;
       scTracks = res.soundcloud_tracks;
       spTracks = res.spotify_tracks ?? [];
+      spError = res.spotify_error ?? null;
     } finally {
       loading = false;
     }
@@ -138,6 +146,10 @@
         SoundCloud ({scTracks.length})
       </button>
     </div>
+  {/if}
+
+  {#if spError && (filter === 'all' || filter === 'spotify')}
+    <div class="empty" style="font-size: 12px; opacity: 0.8">Spotify: {spError}</div>
   {/if}
 
   {#if showIdleHistory}

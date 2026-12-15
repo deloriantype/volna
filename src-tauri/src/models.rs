@@ -57,6 +57,9 @@ pub struct ArtistDetail {
     pub description: Option<String>,
     pub genres: Vec<String>,
     pub followers: Option<u64>,
+    /// Spotify-style monthly listeners (слушателей в месяц).
+    #[serde(default)]
+    pub monthly_listeners: Option<u64>,
     pub likes_count: Option<u64>,
     pub albums_count: Option<u32>,
     pub tracks_count: Option<u32>,
@@ -218,9 +221,24 @@ pub struct AppSettings {
     pub spotify_access_token: String,
     pub spotify_refresh_token: String,
     pub spotify_sp_dc: String,
+    /// Secondary web cookie saved at login (sp_key), sent alongside sp_dc.
+    pub spotify_sp_key: String,
+    /// Cookie header captured from the login window (all *.spotify.com cookies).
+    pub spotify_web_cookies: String,
+    /// Cached TOTP secrets parsed from the web player bundle: "61:<hex>;60:<hex>;…"
+    pub spotify_totp_secrets: String,
+    /// CDN URL of the web player bundle the TOTP secrets came from.
+    pub spotify_bundle_url: String,
     pub spotify_client_id: String,
     pub spotify_client_secret: String,
     pub spotify_proxy: String,
+    /// Unix time (seconds) when spotify_access_token expires; 0 = unknown.
+    pub spotify_token_expires_at: i64,
+    /// When true, every like is duplicated to `like_priority_account` instead of
+    /// the platform the track was found on.
+    pub like_priority_enabled: bool,
+    /// Priority like account: "yandex" | "spotify" | "soundcloud" ("" = none).
+    pub like_priority_account: String,
     // Built-in DPI bypass proxy
     pub dpi_bypass_enabled: bool,
     pub dpi_strategy: String,
@@ -299,9 +317,16 @@ impl Default for AppSettings {
             spotify_access_token: String::new(),
             spotify_refresh_token: String::new(),
             spotify_sp_dc: String::new(),
+            spotify_sp_key: String::new(),
+            spotify_web_cookies: String::new(),
+            spotify_totp_secrets: String::new(),
+            spotify_bundle_url: String::new(),
             spotify_client_id: String::new(),
             spotify_client_secret: String::new(),
             spotify_proxy: String::new(),
+            spotify_token_expires_at: 0,
+            like_priority_enabled: false,
+            like_priority_account: String::new(),
             dpi_bypass_enabled: true,
             dpi_strategy: "tls_rec_sni".to_string(),
             dpi_use_doh: true,
@@ -389,6 +414,9 @@ pub struct SearchResults {
     pub yandex_tracks: Vec<Track>,
     pub soundcloud_tracks: Vec<Track>,
     pub spotify_tracks: Vec<Track>,
+    /// Non-empty when the Spotify part of the search failed (token missing/expired, geo-block, ...).
+    #[serde(default)]
+    pub spotify_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,9 +1,15 @@
 <script lang="ts">
-  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck } from 'lucide-svelte';
+  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown } from 'lucide-svelte';
   import { player, formatDurationReadable } from '../stores/player.svelte';
   import { startWindowDrag } from '../utils/windowDrag';
 
   const dw = $derived(player.addons.drainwave);
+
+  // Collapsible pinned-artist groups (one per connected platform)
+  let spPinsOpen = $state(false);
+  let ymPinsOpen = $state(false);
+  const showSpPins = $derived(player.spPinnedArtists.length > 0 || !!player.spAccount);
+  const showYmPins = $derived(player.pinnedArtists.length > 0 || !!player.settings?.yandex_token);
 </script>
 
 <aside class="sidebar NavbarDesktop_root">
@@ -73,14 +79,16 @@
       <span class="pl-name">Мне нравится</span>
     </button>
 
-    <button
-      class="pl-row"
-      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_sc' && !player.selectedPlaylist}
-      onclick={() => player.openCollection('liked_sc')}
-    >
-      <span class="pl-mini sc"><Flame size={13} fill="currentColor" /></span>
-      <span class="pl-name">SoundCloud Лайки</span>
-    </button>
+    {#if player.scAccount}
+      <button
+        class="pl-row"
+        class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_sc' && !player.selectedPlaylist}
+        onclick={() => player.openCollection('liked_sc')}
+      >
+        <span class="pl-mini sc"><Flame size={13} fill="currentColor" /></span>
+        <span class="pl-name">SoundCloud Лайки</span>
+      </button>
+    {/if}
 
     <button
       class="pl-row"
@@ -92,35 +100,84 @@
     </button>
 
     <div class="sec-label" style="margin-top:8px">Закреплённые артисты</div>
-    {#if player.pinnedArtists.length > 0}
-      {#each player.pinnedArtists as artist}
+    {#if showSpPins || showYmPins}
+      {#if showSpPins}
         <button
-          class="pl-row"
-          class:active={player.activeTab === 'artist' && player.selectedArtist?.id === artist.id}
-          onclick={() => player.openArtist(artist.source ?? 'yandex', artist.id)}
-          title="{artist.name} · {artist.source === 'spotify' ? 'Spotify' : artist.source === 'soundcloud' ? 'SoundCloud' : 'Яндекс Музыка'}"
+          class="pin-group"
+          class:open={spPinsOpen}
+          onclick={() => (spPinsOpen = !spPinsOpen)}
+          aria-expanded={spPinsOpen}
         >
-          <span class="art-mini">
-            {#if artist.cover_url}
-              <img src={artist.cover_url} alt={artist.name} loading="lazy" />
-            {:else}
-              <User size={14} />
-            {/if}
-          </span>
-          <span class="pl-name">{artist.name}</span>
-          {#if artist.source === 'spotify'}
-            <span class="art-src sp" aria-hidden="true"></span>
-          {:else if artist.source === 'soundcloud'}
-            <span class="art-src sc" aria-hidden="true"></span>
-          {/if}
+          <span class="pg-dot sp"></span>
+          <span class="pg-name">Spotify</span>
+          <span class="pg-count">{player.spPinnedArtists.length}</span>
+          <span class="pg-chev"><ChevronDown size={13} /></span>
         </button>
-      {/each}
+        <div class="pin-slide" class:open={spPinsOpen}>
+          <div class="pin-slide-inner">
+            {#if player.spPinnedArtists.length > 0}
+              {#each player.spPinnedArtists as artist (artist.id)}
+                <button
+                  class="pl-row"
+                  class:active={player.activeTab === 'artist' && player.selectedArtist?.source === 'spotify' && player.selectedArtist?.id === artist.id}
+                  onclick={() => player.openArtist('spotify', artist.id)}
+                >
+                  <span class="art-mini">
+                    {#if artist.cover_url}
+                      <img src={artist.cover_url} alt={artist.name} loading="lazy" />
+                    {:else}
+                      <User size={14} />
+                    {/if}
+                  </span>
+                  <span class="pl-name">{artist.name}</span>
+                </button>
+              {/each}
+            {:else}
+              <div class="empty-artists">В библиотеке Spotify пока нет артистов</div>
+            {/if}
+          </div>
+        </div>
+      {/if}
+
+      {#if showYmPins}
+        <button
+          class="pin-group"
+          class:open={ymPinsOpen}
+          onclick={() => (ymPinsOpen = !ymPinsOpen)}
+          aria-expanded={ymPinsOpen}
+        >
+          <span class="pg-dot ym"></span>
+          <span class="pg-name">Яндекс Музыка</span>
+          <span class="pg-count">{player.pinnedArtists.length}</span>
+          <span class="pg-chev"><ChevronDown size={13} /></span>
+        </button>
+        <div class="pin-slide" class:open={ymPinsOpen}>
+          <div class="pin-slide-inner">
+            {#if player.pinnedArtists.length > 0}
+              {#each player.pinnedArtists as artist (artist.id)}
+                <button
+                  class="pl-row"
+                  class:active={player.activeTab === 'artist' && player.selectedArtist?.source === 'yandex' && player.selectedArtist?.id === artist.id}
+                  onclick={() => player.openArtist('yandex', artist.id)}
+                >
+                  <span class="art-mini">
+                    {#if artist.cover_url}
+                      <img src={artist.cover_url} alt={artist.name} loading="lazy" />
+                    {:else}
+                      <User size={14} />
+                    {/if}
+                  </span>
+                  <span class="pl-name">{artist.name}</span>
+                </button>
+              {/each}
+            {:else}
+              <div class="empty-artists">Лайкни артистов в ЯМ, чтобы они закрепились здесь</div>
+            {/if}
+          </div>
+        </div>
+      {/if}
     {:else}
-      <div class="empty-artists">
-        {player.settings?.yandex_token || player.scAccount || player.spAccount
-          ? 'Лайкай треки или артистов — они появятся здесь'
-          : 'Войди в ЯМ, SoundCloud или Spotify, чтобы видеть артистов'}
-      </div>
+      <div class="empty-artists">Войди в ЯМ или Spotify для отображения закрепов</div>
     {/if}
   </div>
 
@@ -153,18 +210,27 @@
 
     <button class="account-pill" onclick={() => player.openSettings('accounts')}>
       {#if player.account}
-        <span class="dot online"></span>
         <span class="acc-name">{player.account.display_name}</span>
       {:else}
-        <span class="dot"></span>
-        <span class="acc-name">Войти в ЯМ</span>
+        <span class="acc-name">Войти на ЯМ , SC или Spotify</span>
       {/if}
-      {#if player.scAccount}
-        <span class="dot sc-on" title="SoundCloud: {player.scAccount.username}"></span>
-      {/if}
-      {#if player.spAccount}
-        <span class="dot sp-on" title="Spotify: {player.spAccount.display_name}"></span>
-      {/if}
+      <span class="acc-dots">
+        <span
+          class="adot sp"
+          class:on={!!player.spAccount}
+          title={player.spAccount ? `Spotify: ${player.spAccount.display_name}` : 'Spotify: не подключён'}
+        ></span>
+        <span
+          class="adot ym"
+          class:on={!!player.account}
+          title={player.account ? `Яндекс Музыка: ${player.account.display_name}` : 'Яндекс Музыка: не подключена'}
+        ></span>
+        <span
+          class="adot sc"
+          class:on={!!player.scAccount}
+          title={player.scAccount ? `SoundCloud: ${player.scAccount.username}` : 'SoundCloud: не подключён'}
+        ></span>
+      </span>
     </button>
 
     <button class="nav-item settings-btn" onclick={() => player.openSettings('addons')}>
@@ -311,6 +377,78 @@
     padding: 4px 10px;
   }
 
+  .pin-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(255, 255, 255, 0.03);
+    color: rgba(255, 255, 255, 0.82);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .pin-group:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .pg-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .pg-dot.sp {
+    background: #1ed760;
+    box-shadow: 0 0 6px #1ed760;
+  }
+  .pg-dot.ym {
+    background: #ffcc00;
+    box-shadow: 0 0 6px #ffcc00;
+  }
+  .pg-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pg-count {
+    font-size: 10.5px;
+    font-weight: 700;
+    opacity: 0.5;
+  }
+  .pg-chev {
+    display: inline-flex;
+    opacity: 0.6;
+    transition: transform 0.2s ease;
+  }
+  .pin-group.open .pg-chev {
+    transform: rotate(180deg);
+  }
+  .pin-slide {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 0.24s ease,
+      opacity 0.2s ease;
+  }
+  .pin-slide.open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .pin-slide-inner {
+    overflow: hidden;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
   .pl-row {
     display: flex;
     align-items: center;
@@ -378,16 +516,6 @@
     border: 1px solid rgba(255, 255, 255, 0.14);
   }
 
-  .art-src {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    margin-left: auto;
-  }
-  .art-src.sc { background: #fb923c; }
-  .art-src.sp { background: #1db954; }
-
   .art-mini img {
     width: 100%;
     height: 100%;
@@ -439,10 +567,10 @@
   .account-pill {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     width: 100%;
     border: none;
-    padding: 8px 11px;
+    padding: 8px 9px;
     border-radius: 12px;
     background: rgba(0, 0, 0, 0.24);
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -457,31 +585,40 @@
     background: rgba(255, 255, 255, 0.09);
   }
 
-  .dot {
+  .acc-dots {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .adot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #6b7280;
-    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.16);
+    transition: background 0.2s ease, box-shadow 0.2s ease;
   }
 
-  .dot.online {
-    background: #22c55e;
-    box-shadow: 0 0 8px #22c55e;
+  .adot.sp.on {
+    background: #1ed760;
+    box-shadow: 0 0 7px #1ed760;
   }
 
-  .dot.sc-on {
-    margin-left: auto;
+  .adot.ym.on {
+    background: #ffcc00;
+    box-shadow: 0 0 7px #ffcc00;
+  }
+
+  .adot.sc.on {
     background: #ff5500;
-    box-shadow: 0 0 8px #ff5500;
-  }
-
-  .dot.sp-on {
-    background: #1db954;
-    box-shadow: 0 0 8px #1db954;
+    box-shadow: 0 0 7px #ff5500;
   }
 
   .acc-name {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

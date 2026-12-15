@@ -332,18 +332,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 8px 24px 24px;
-  }
-
-  .content.border-accent,
-  .content.border-chameleon {
-    outline: 1.5px solid rgba(var(--dw-a), 0.55);
-    outline-offset: -2px;
-  }
-
-  .content.border-rainbow {
-    outline: 1.5px solid rgba(var(--dw-b), 0.65);
-    outline-offset: -2px;
+    padding: 6px 24px 22px;
   }
 
   .dw-hud {

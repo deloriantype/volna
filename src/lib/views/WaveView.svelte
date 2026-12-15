@@ -18,6 +18,8 @@
   let mixSp = $state<boolean>(true);
   let recentTracks = $state<Track[]>([]);
   let landing = $state<LandingData | null>(null);
+  let spChart = $state<Track[]>([]);
+  let spRecs = $state<Track[]>([]);
   let waveCanvas: HTMLCanvasElement | undefined = $state();
   let initialized = false;
 
@@ -29,6 +31,8 @@
   const bass = $derived(player.isPlaying ? player.telemetry.bass : 0);
   const dw = $derived(player.addons.drainwave);
   const hideVibeAnim = $derived(!!(dw.enabled && dw.vibeAnim === 'hide'));
+  const hasLeftCol = $derived((!!landing && landing.chart_tracks.length > 0) || waveTracks.length > 0);
+  const hasRightCol = $derived(spChart.length > 0 || spRecs.length > 0);
 
   const isPlayingWave = $derived(player.isPlaying && player.isWaveMode);
 
@@ -87,6 +91,15 @@
     if (player.settings?.yandex_token) {
       invoke<LandingData>('get_landing')
         .then((l) => (landing = l))
+        .catch(() => {});
+    }
+    const ss = player.settings;
+    if (ss && (ss.spotify_access_token || ss.spotify_sp_dc || ss.spotify_refresh_token)) {
+      invoke<Track[]>('get_spotify_chart')
+        .then((r) => (spChart = r))
+        .catch(() => {});
+      invoke<Track[]>('get_spotify_recommendations')
+        .then((r) => (spRecs = r))
         .catch(() => {});
     }
   }
@@ -382,48 +395,102 @@
     </section>
   {/if}
 
-  {#if landing && landing.chart_tracks.length > 0}
-    <section class="section">
-      <div class="sec-head">
-        <h2><Flame size={18} /> Чарт Яндекс Музыки</h2>
-      </div>
-      <div class="chart-grid">
-        {#each landing.chart_tracks.slice(0, 10) as track, i}
-          <button
-            class="chart-row"
-            class:active={player.currentTrack?.id === track.id}
-            onclick={() => player.playTrack(track, landing?.chart_tracks ?? [], i)}
-          >
-            <span class="chart-pos">{i + 1}</span>
-            <div class="chart-cov">
-              {#if track.cover_url}
-                <img src={track.cover_url} alt={track.title} loading="lazy" />
-              {:else}
-                <span>♪</span>
-              {/if}
+  {#if hasLeftCol || hasRightCol}
+    <div class="dual-col" class:single={!(hasLeftCol && hasRightCol)}>
+      <div class="col">
+        {#if landing && landing.chart_tracks.length > 0}
+          <section class="section">
+            <div class="sec-head">
+              <h2><Flame size={18} /> Чарт Яндекс Музыки</h2>
             </div>
-            <div class="chart-meta">
-              <div class="chart-title">{track.title}</div>
-              <div class="chart-art">{track.artists.map((a) => a.name).join(', ')}</div>
+            <div class="chart-grid">
+              {#each landing.chart_tracks.slice(0, 10) as track, i}
+                <button
+                  class="chart-row"
+                  class:active={player.currentTrack?.id === track.id}
+                  onclick={() => player.playTrack(track, landing?.chart_tracks ?? [], i)}
+                >
+                  <span class="chart-pos">{i + 1}</span>
+                  <div class="chart-cov">
+                    {#if track.cover_url}
+                      <img src={track.cover_url} alt={track.title} loading="lazy" />
+                    {:else}
+                      <span>♪</span>
+                    {/if}
+                  </div>
+                  <div class="chart-meta">
+                    <div class="chart-title">{track.title}</div>
+                    <div class="chart-art">{track.artists.map((a) => a.name).join(', ')}</div>
+                  </div>
+                  <span class="chart-dur">{formatTime(track.duration_ms / 1000)}</span>
+                </button>
+              {/each}
             </div>
-            <span class="chart-dur">{formatTime(track.duration_ms / 1000)}</span>
-          </button>
-        {/each}
-      </div>
-    </section>
-  {/if}
+          </section>
+        {/if}
 
-  {#if waveTracks.length > 0}
-    <section class="section">
-      <div class="sec-head">
-        <h2>Треки Моей волны</h2>
+        {#if waveTracks.length > 0}
+          <section class="section">
+            <div class="sec-head">
+              <h2>Треки Моей волны</h2>
+            </div>
+            <div class="list">
+              {#each waveTracks as track, i}
+                <TrackRow {track} index={i} list={waveTracks} fromWave={true} />
+              {/each}
+            </div>
+          </section>
+        {/if}
       </div>
-      <div class="list">
-        {#each waveTracks as track, i}
-          <TrackRow {track} index={i} list={waveTracks} fromWave={true} />
-        {/each}
-      </div>
-    </section>
+
+      {#if hasRightCol}
+        <div class="col">
+          {#if spChart.length > 0}
+            <section class="section">
+              <div class="sec-head">
+                <h2><Disc size={18} /> Чарт Spotify</h2>
+              </div>
+              <div class="chart-grid">
+                {#each spChart as track, i}
+                  <button
+                    class="chart-row"
+                    class:active={player.currentTrack?.id === track.id}
+                    onclick={() => player.playTrack(track, spChart, i)}
+                  >
+                    <span class="chart-pos">{i + 1}</span>
+                    <div class="chart-cov">
+                      {#if track.cover_url}
+                        <img src={track.cover_url} alt={track.title} loading="lazy" />
+                      {:else}
+                        <span>♪</span>
+                      {/if}
+                    </div>
+                    <div class="chart-meta">
+                      <div class="chart-title">{track.title}</div>
+                      <div class="chart-art">{track.artists.map((a) => a.name).join(', ')}</div>
+                    </div>
+                    <span class="chart-dur">{formatTime(track.duration_ms / 1000)}</span>
+                  </button>
+                {/each}
+              </div>
+            </section>
+          {/if}
+
+          {#if spRecs.length > 0}
+            <section class="section">
+              <div class="sec-head">
+                <h2>Рекомендации Spotify</h2>
+              </div>
+              <div class="list">
+                {#each spRecs as track, i}
+                  <TrackRow {track} index={i} list={spRecs} />
+                {/each}
+              </div>
+            </section>
+          {/if}
+        </div>
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -861,12 +928,29 @@
     margin-top: 2px;
   }
 
+  .dual-col {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+
+  .dual-col.single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dual-col .col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
   .chart-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-flow: column;
-    grid-template-rows: repeat(5, auto);
-    gap: 6px 18px;
+    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+    gap: 6px;
   }
 
   .chart-row {

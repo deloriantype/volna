@@ -55,6 +55,18 @@ impl Database {
                 track_json TEXT NOT NULL,
                 liked_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS spotify_like_links (
+                track_key TEXT PRIMARY KEY,
+                spotify_id TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS yandex_like_links (
+                track_key TEXT PRIMARY KEY,
+                yandex_id TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS soundcloud_like_links (
+                track_key TEXT PRIMARY KEY,
+                soundcloud_id TEXT NOT NULL
+            );
             ",
         )?;
 
@@ -357,6 +369,99 @@ impl Database {
                 .collect()
         };
         out
+    }
+
+    /// Remembers which Spotify track a liked non-Spotify track (SoundCloud /
+    /// Яндекс Музыка) was mirrored to, so an unlike removes the same track.
+    pub fn set_like_link(&self, track_key: &str, spotify_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO spotify_like_links (track_key, spotify_id) VALUES (?1, ?2)
+             ON CONFLICT(track_key) DO UPDATE SET spotify_id = excluded.spotify_id",
+            params![track_key, spotify_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_like_link(&self, track_key: &str) -> Option<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT spotify_id FROM spotify_like_links WHERE track_key = ?1",
+            params![track_key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    }
+
+    pub fn remove_like_link(&self, track_key: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM spotify_like_links WHERE track_key = ?1",
+            params![track_key],
+        )?;
+        Ok(())
+    }
+
+    /// Remembers which Яндекс Музыка track a liked non-Yandex track was
+    /// mirrored to, so an unlike removes the same track.
+    pub fn set_yandex_like_link(&self, track_key: &str, yandex_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO yandex_like_links (track_key, yandex_id) VALUES (?1, ?2)
+             ON CONFLICT(track_key) DO UPDATE SET yandex_id = excluded.yandex_id",
+            params![track_key, yandex_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_yandex_like_link(&self, track_key: &str) -> Option<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT yandex_id FROM yandex_like_links WHERE track_key = ?1",
+            params![track_key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    }
+
+    pub fn remove_yandex_like_link(&self, track_key: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM yandex_like_links WHERE track_key = ?1",
+            params![track_key],
+        )?;
+        Ok(())
+    }
+
+    /// Remembers which SoundCloud track a liked track from another source was
+    /// mirrored to, so an unlike removes the same track.
+    pub fn set_soundcloud_like_link(&self, track_key: &str, soundcloud_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO soundcloud_like_links (track_key, soundcloud_id) VALUES (?1, ?2)
+             ON CONFLICT(track_key) DO UPDATE SET soundcloud_id = excluded.soundcloud_id",
+            params![track_key, soundcloud_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_soundcloud_like_link(&self, track_key: &str) -> Option<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT soundcloud_id FROM soundcloud_like_links WHERE track_key = ?1",
+            params![track_key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    }
+
+    pub fn remove_soundcloud_like_link(&self, track_key: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM soundcloud_like_links WHERE track_key = ?1",
+            params![track_key],
+        )?;
+        Ok(())
     }
 
     pub fn get_local_liked_keys(&self) -> Vec<String> {

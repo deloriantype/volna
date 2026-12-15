@@ -890,6 +890,7 @@ pub async fn get_artist_detail(
         description,
         genres,
         followers: None,
+        monthly_listeners: None,
         likes_count,
         albums_count,
         tracks_count,

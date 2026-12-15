@@ -39,6 +39,41 @@
   let titleBox: HTMLDivElement | undefined = $state();
   let titleOverflow = $state(false);
   let moreOpen = $state(false);
+  let moreBtn: HTMLButtonElement | undefined = $state();
+  let morePos = $state({ right: 12, bottom: 80 });
+
+  function toggleMore() {
+    if (!moreOpen && moreBtn) {
+      const r = moreBtn.getBoundingClientRect();
+      morePos = {
+        right: Math.max(8, Math.round(window.innerWidth - r.right)),
+        bottom: Math.max(8, Math.round(window.innerHeight - r.top + 6)),
+      };
+    }
+    moreOpen = !moreOpen;
+  }
+
+  // Portal action: renders the menu directly under <body> instead of inside the
+  // player bar. The player bar has its own backdrop-filter, which makes it a
+  // "backdrop root" — a nested backdrop-filter cannot blur what's behind it
+  // (the track list). Teleporting to <body> makes the blur real.
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return {
+      destroy() {
+        node.remove();
+      },
+    };
+  }
+
+  $effect(() => {
+    if (!moreOpen) return;
+    const close = () => {
+      moreOpen = false;
+    };
+    window.addEventListener('resize', close);
+    return () => window.removeEventListener('resize', close);
+  });
   let showSourceBadge = $state(false);
 
   const track = $derived(player.currentTrack);
@@ -144,6 +179,8 @@
       class="top-prog-input"
       aria-label="Перемотка"
     />
+    <!-- Dead zone above the play button so clicks meant for Play don't seek -->
+    <span class="top-prog-deadzone" aria-hidden="true"></span>
   </div>
 
   <div class="bar-body">
@@ -360,15 +397,16 @@
       />
       <div class="pb-more-wrap">
         <button
+          bind:this={moreBtn}
           class="btn-ghost icon-sm"
           class:active-toggle={moreOpen}
           title="Дополнительно"
-          onclick={() => (moreOpen = !moreOpen)}
+          onclick={toggleMore}
         >
           <MoreHorizontal size={16} />
         </button>
         {#if moreOpen}
-          <div class="pb-more-menu liquid-glass" role="menu" tabindex="-1">
+          <div use:portal class="pb-more-menu" role="menu" tabindex="-1" style={`right: ${morePos.right}px; bottom: ${morePos.bottom}px`}>
             {#if track}
               <button class="pb-mi" onclick={() => { moreOpen = false; player.downloadTrack(track); }}>
                 <ArrowDownToLine size={14} /> Скачать трек
@@ -451,18 +489,17 @@
     position: relative;
     margin: 0 14px;
     width: calc(100% - 28px);
-    height: 4px;
+    height: 7px;
     border-radius: 99px;
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.12);
     z-index: 5;
     cursor: pointer;
-    transition: height 0.15s ease;
+    transition: background-color 0.15s ease;
     flex-shrink: 0;
   }
 
   .top-progress:hover {
-    height: 6px;
+    background: rgba(255, 255, 255, 0.2);
   }
 
   .top-prog-fill {
@@ -494,9 +531,23 @@
     position: absolute;
     inset: -6px 0;
     width: 100%;
+    height: calc(100% + 12px);
     opacity: 0;
     cursor: pointer;
     margin: 0;
+  }
+
+  .top-prog-deadzone {
+    position: absolute;
+    left: 50%;
+    top: -6px;
+    bottom: -6px;
+    width: 136px;
+    transform: translateX(-50%);
+    z-index: 3;
+    pointer-events: auto;
+    cursor: default;
+    background: transparent;
   }
 
   .bar-body {
@@ -516,16 +567,22 @@
   }
 
   .pb-more-menu {
-    position: absolute;
-    right: 0;
-    bottom: 38px;
+    position: fixed;
     min-width: 210px;
     padding: 6px;
     border-radius: 14px;
     display: flex;
     flex-direction: column;
     gap: 2px;
-    z-index: 80;
+    z-index: 9999;
+    /* pure blur — no darkening tint, just frosted glass */
+    background: transparent;
+    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+    backdrop-filter: blur(24px) saturate(1.4);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      0 18px 44px -12px rgba(0, 0, 0, 0.78),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
 
   .pb-mi {

@@ -45,6 +45,7 @@ export interface ArtistDetail {
   description?: string;
   genres: string[];
   followers?: number;
+  monthly_listeners?: number | null;
   likes_count?: number;
   albums_count?: number;
   tracks_count?: number;
@@ -160,9 +161,16 @@ export interface AppSettings {
   spotify_access_token: string;
   spotify_refresh_token: string;
   spotify_sp_dc: string;
+  spotify_sp_key?: string;
+  spotify_web_cookies?: string;
+  spotify_totp_secrets?: string;
+  spotify_bundle_url?: string;
+  like_priority_enabled: boolean;
+  like_priority_account: string;
   spotify_client_id: string;
   spotify_client_secret: string;
   spotify_proxy: string;
+  spotify_token_expires_at: number;
   dpi_bypass_enabled: boolean;
   dpi_strategy: string;
   dpi_use_doh: boolean;
@@ -323,7 +331,10 @@ class PlayerStore {
   selectedArtist = $state<{ source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null>(null);
   selectedPlaylist = $state<Playlist | null>(null);
   ymPlaylists = $state<Playlist[]>([]);
+  spPlaylists = $state<Playlist[]>([]);
   pinnedArtists = $state<Artist[]>([]);
+  /** Artists from the user's Spotify library (pinned first). */
+  spPinnedArtists = $state<Artist[]>([]);
   customPlaylists = $state<CustomPlaylist[]>([]);
   addons = $state<AddonsConfig>(mergeAddonsConfig({}));
   queueOpen = $state<boolean>(false);
@@ -431,11 +442,13 @@ class PlayerStore {
         .catch(() => {});
     }
 
-    if (s.spotify_access_token || s.spotify_sp_dc) {
+    if (s.spotify_access_token || s.spotify_sp_dc || s.spotify_refresh_token) {
       invoke<SpotifyAccountInfo>('verify_spotify_token')
         .then((acc) => {
           this.spAccount = acc;
           this.loadLikedTracks('spotify', true);
+          this.loadSpPlaylists();
+          this.loadSpPinnedArtists();
         })
         .catch(() => {});
     }
@@ -529,12 +542,24 @@ class PlayerStore {
           this.settings = { ...this.settings, spotify_access_token: ev.payload.token };
         }
         this.loadPinnedArtists();
+        this.loadSpPlaylists();
+        this.loadSpPinnedArtists();
         this.showToast(`Spotify: вход выполнен (${ev.payload.account.display_name})`);
       }
     );
 
     await listen<string>('spotify-auth-error', (ev) => {
       this.showToast(`Ошибка входа Spotify: ${ev.payload}`);
+    });
+
+    await listen<Partial<AppSettings>>('spotify-settings-updated', (ev) => {
+      if (this.settings) {
+        this.settings = { ...this.settings, ...ev.payload };
+      }
+    });
+
+    await listen<string>('spotify-error', (ev) => {
+      this.showToast(ev.payload);
     });
 
     await listen<string>('audio-error', (ev) => {
@@ -705,8 +730,18 @@ class PlayerStore {
   async logoutSpotify() {
     await invoke('logout_spotify');
     this.spAccount = null;
+    this.spPlaylists = [];
+    this.spPinnedArtists = [];
     if (this.settings) {
-      this.settings = { ...this.settings, spotify_access_token: '', spotify_sp_dc: '' };
+      this.settings = {
+        ...this.settings,
+        spotify_access_token: '',
+        spotify_refresh_token: '',
+        spotify_sp_dc: '',
+        spotify_sp_key: '',
+        spotify_web_cookies: '',
+        spotify_token_expires_at: 0,
+      };
     }
     this.showToast('Вышли из аккаунта Spotify');
   }
@@ -857,11 +892,56 @@ class PlayerStore {
     } catch {}
   }
 
+  async loadSpPlaylists() {
+    if (!this.spAccount) {
+      this.spPlaylists = [];
+      return;
+    }
+    try {
+      this.spPlaylists = await invoke<Playlist[]>('get_spotify_playlists');
+    } catch (e) {
+      this.spPlaylists = [];
+    }
+    try {
+      // Sync "liked" state with the real Spotify library so hearts are accurate.
+      const liked = await invoke<Track[]>('get_spotify_liked_tracks');
+      const next = new Set(this.likedIds);
+      for (const t of liked) next.add(`${t.source}:${t.id}`);
+      this.likedIds = next;
+    } catch {}
+  }
+
+  async addToSpotifyPlaylist(playlistId: string, track: Track) {
+    try {
+      await invoke('spotify_playlist_add_track', { playlistId, trackId: track.id });
+      this.showToast(`Добавлено в Spotify: ${track.title}`);
+    } catch (e) {
+      this.showToast(`Spotify: ${e}`);
+    }
+  }
+
+  async removeFromSpotifyPlaylist(playlistId: string, track: Track) {
+    try {
+      await invoke('spotify_playlist_remove_track', { playlistId, trackId: track.id });
+      this.showToast(`Убрано из плейлиста Spotify: ${track.title}`);
+    } catch (e) {
+      this.showToast(`Spotify: ${e}`);
+    }
+  }
+
   async loadPinnedArtists() {
     if (!this.settings) return;
     try {
       this.pinnedArtists = await invoke<Artist[]>('get_pinned_artists');
     } catch {}
+  }
+
+  async loadSpPinnedArtists() {
+    try {
+      this.spPinnedArtists = await invoke<Artist[]>('get_spotify_pinned_artists');
+    } catch {
+      this.spPinnedArtists = [];
+    }
   }
 
   openAlbum(albumId: string) {
@@ -1400,6 +1480,21 @@ class PlayerStore {
     else this.likedSc = apply(this.likedSc);
   }
 
+  /** Which service receives a like for this track (priority account or its own platform). */
+  likeTargetLabel(track: Track): string | null {
+    const s = this.settings;
+    if (!s) return null;
+    const prio = s.like_priority_enabled ? s.like_priority_account : '';
+    const target =
+      prio === 'yandex' || prio === 'spotify' || prio === 'soundcloud' ? prio : track.source;
+    if (target === 'yandex') return s.yandex_token ? 'Яндекс Музыка' : null;
+    if (target === 'spotify') {
+      return s.spotify_access_token || s.spotify_refresh_token || s.spotify_sp_dc ? 'Spotify' : null;
+    }
+    if (target === 'soundcloud') return s.soundcloud_oauth_token ? 'SoundCloud' : null;
+    return null;
+  }
+
   async toggleLike(track: Track): Promise<boolean> {
     const key = `${track.source}:${track.id}`;
     const was = this.likedIds.has(key);
@@ -1410,7 +1505,9 @@ class PlayerStore {
     this.updateLikedListCache(track, !was);
     try {
       await invoke('toggle_like_track', { track, liked: !was });
-      this.showToast(was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые');
+      const label = this.likeTargetLabel(track);
+      const suffix = label ? ` (${label})` : '';
+      this.showToast((was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые') + suffix);
     } catch (e) {
       const rollback = new Set(this.likedIds);
       if (was) rollback.add(key);

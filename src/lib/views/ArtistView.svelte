@@ -47,10 +47,17 @@
       </div>
       <div class="meta">
         <div class="kicker">
-          {detail.source === 'yandex' ? 'ЯНДЕКС МУЗЫКА • АРТИСТ' : 'SOUNDCLOUD • ПРОФИЛЬ'}
+          {detail.source === 'yandex' ? 'ЯНДЕКС МУЗЫКА • АРТИСТ' : detail.source === 'spotify' ? 'SPOTIFY • АРТИСТ' : 'SOUNDCLOUD • ПРОФИЛЬ'}
         </div>
         <h1>{detail.name}</h1>
-        {#if bi.enabled && bi.artistGenres && detail.genres.length > 0}
+        {#if detail.source === 'spotify' && detail.monthly_listeners}
+          <p class="sub">
+            {detail.monthly_listeners.toLocaleString('ru-RU')} слушателей в месяц
+            {#if detail.followers}
+              • {detail.followers.toLocaleString('ru-RU')} подписчиков
+            {/if}
+          </p>
+        {:else if bi.enabled && bi.artistGenres && detail.genres.length > 0}
           <p class="sub">{detail.genres.join(' • ')}</p>
         {:else if detail.followers !== undefined && detail.followers !== null}
           <p class="sub">{detail.followers.toLocaleString('ru-RU')} подписчиков</p>
@@ -61,7 +68,7 @@
               <span>♥ {detail.likes_count.toLocaleString('ru-RU')} лайков</span>
             {/if}
             {#if bi.albumsCount && detail.albums_count}
-              <span>💿 {detail.albums_count} альбомов</span>
+              <span>💿 {detail.albums_count} {detail.source === 'spotify' ? 'релизов' : 'альбомов'}</span>
             {/if}
             {#if bi.tracksCount && detail.tracks_count}
               <span>♪ {detail.tracks_count} треков</span>
