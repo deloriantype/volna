@@ -1577,7 +1577,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                     let _ = state.db.save_settings(&s);
                 }
             }
-            let (sc_bytes, sc_codec) = soundcloud::fetch_track_audio_bytes_with_fallback(
+            match soundcloud::fetch_track_audio_bytes_with_fallback(
                 &sc_c,
                 Some(&sc_alt),
                 &cid,
@@ -1586,9 +1586,40 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                 track.stream_url.as_deref(),
             )
             .await
-            .map_err(|e| e.to_string())?;
-            track.codec = Some(sc_codec);
-            sc_bytes
+            {
+                Ok((sc_bytes, sc_codec)) => {
+                    if is_truncated_preview(&sc_bytes, &sc_codec, track.duration_ms, false) {
+                        if let Ok((fb_bytes, fb_codec, fb_br)) =
+                            resolve_soundcloud_fallback_audio(&state, &settings, &track).await
+                        {
+                            track.codec = Some(fb_codec);
+                            if fb_br.is_some() {
+                                track.bitrate = fb_br;
+                            }
+                            fb_bytes
+                        } else {
+                            track.codec = Some(sc_codec);
+                            sc_bytes
+                        }
+                    } else {
+                        track.codec = Some(sc_codec);
+                        sc_bytes
+                    }
+                }
+                Err(sc_err) => {
+                    if let Ok((fb_bytes, fb_codec, fb_br)) =
+                        resolve_soundcloud_fallback_audio(&state, &settings, &track).await
+                    {
+                        track.codec = Some(fb_codec);
+                        if fb_br.is_some() {
+                            track.bitrate = fb_br;
+                        }
+                        fb_bytes
+                    } else {
+                        return Err(sc_err.to_string());
+                    }
+                }
+            }
         }
         TrackSource::Yandex => {
             let override_url = if settings.fckcensor_enabled {
@@ -1749,7 +1780,7 @@ async fn download_track(
                     cid = discovered;
                 }
             }
-            soundcloud::fetch_track_audio_bytes_with_fallback(
+            match soundcloud::fetch_track_audio_bytes_with_fallback(
                 &sc_c,
                 Some(&sc_alt),
                 &cid,
@@ -1758,7 +1789,18 @@ async fn download_track(
                 track.stream_url.as_deref(),
             )
             .await
-            .map_err(|e| e.to_string())?
+            {
+                Ok((sc_bytes, sc_codec)) => (sc_bytes, sc_codec),
+                Err(sc_err) => {
+                    if let Ok((fb_bytes, fb_codec, _)) =
+                        resolve_soundcloud_fallback_audio(&state, &settings, &track).await
+                    {
+                        (fb_bytes, fb_codec)
+                    } else {
+                        return Err(sc_err.to_string());
+                    }
+                }
+            }
         }
         TrackSource::Yandex => {
             let override_url = if settings.fckcensor_enabled {
@@ -1931,6 +1973,43 @@ fn decode_html_entities(s: &str) -> String {
         .replace("&nbsp;", " ")
 }
 
+fn strip_excluded_divs(html_block: &str) -> String {
+    let mut out = String::with_capacity(html_block.len());
+    let mut rest = html_block;
+    while let Some(pos) = rest.find("data-exclude-from-selection=\"true\"") {
+        let before = &rest[..pos];
+        if let Some(div_start) = before.rfind("<div") {
+            out.push_str(&before[..div_start]);
+            let mut depth = 0i32;
+            let bytes = rest[div_start..].as_bytes();
+            let mut i = 0usize;
+            let mut end_rel = None;
+            while i < bytes.len() {
+                if bytes[i] == b'<' {
+                    if bytes[i..].starts_with(b"<div") {
+                        depth += 1;
+                    } else if bytes[i..].starts_with(b"</div>") {
+                        depth -= 1;
+                        if depth == 0 {
+                            end_rel = Some(i + 6);
+                            break;
+                        }
+                    }
+                }
+                i += 1;
+            }
+            if let Some(end) = end_rel {
+                rest = rest.get(div_start + end..).unwrap_or("");
+                continue;
+            }
+        }
+        out.push_str(&rest[..pos + 1]);
+        rest = &rest[pos + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn extract_genius_lyrics_from_html(html: &str) -> Option<String> {
     let mut out = String::new();
     let mut rest = html;
@@ -1958,11 +2037,14 @@ fn extract_genius_lyrics_from_html(html: &str) -> Option<String> {
             i += 1;
         }
         let Some(end) = end_idx else { break };
-        let block = &inner_start[..end];
+        let block = strip_excluded_divs(&inner_start[..end]);
         let with_nl = block
             .replace("<br/>", "\n")
             .replace("<br />", "\n")
-            .replace("<br>", "\n");
+            .replace("<br>", "\n")
+            .replace("&#x27;", "'")
+            .replace("&#39;", "'")
+            .replace("&#x200b;", "");
         let mut plain = String::with_capacity(with_nl.len());
         let mut in_tag = false;
         for ch in with_nl.chars() {
@@ -1986,7 +2068,13 @@ fn extract_genius_lyrics_from_html(html: &str) -> Option<String> {
     let cleaned: Vec<&str> = out
         .lines()
         .map(|l| l.trim())
-        .filter(|l| !l.is_empty())
+        .filter(|l| {
+            !l.is_empty()
+                && !l.ends_with("Contributors")
+                && *l != "Translations"
+                && !l.ends_with("Lyrics")
+                && *l != "Read More"
+        })
         .collect();
     if cleaned.len() < 3 {
         None
@@ -1995,71 +2083,132 @@ fn extract_genius_lyrics_from_html(html: &str) -> Option<String> {
     }
 }
 
+fn genius_queries(title: &str, artist: &str) -> Vec<String> {
+    let mut queries = Vec::new();
+    let cleaned_title = clean_genius_query(title);
+    let primary_artist = artist
+        .split([',', '&', '×'])
+        .next()
+        .unwrap_or(artist)
+        .trim();
+
+    if let Some((_, right)) = cleaned_title
+        .split_once(" - ")
+        .or_else(|| cleaned_title.split_once(" — "))
+    {
+        if !cleaned_title.is_empty() {
+            queries.push(cleaned_title.clone());
+        }
+        let bare = right.trim().to_string();
+        if !bare.is_empty() && !primary_artist.is_empty() {
+            queries.push(format!("{primary_artist} {bare}"));
+        }
+        if !bare.is_empty() {
+            queries.push(bare);
+        }
+    } else {
+        if !primary_artist.is_empty() && !cleaned_title.is_empty() {
+            queries.push(format!("{primary_artist} {cleaned_title}"));
+        }
+        if !cleaned_title.is_empty() {
+            queries.push(cleaned_title);
+        }
+    }
+    queries.dedup();
+    queries
+}
+
 async fn fetch_genius_lyrics(
-    client: &reqwest::Client,
+    clients: &[&reqwest::Client],
     title: &str,
     artist: &str,
 ) -> Option<String> {
-    let q_title = clean_genius_query(title);
-    let q = format!("{} {}", artist.trim(), q_title).trim().to_string();
-    if q.is_empty() {
+    let queries = genius_queries(title, artist);
+    if queries.is_empty() {
         return None;
     }
     let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    let search_url = format!("https://genius.com/api/search/multi?q={}", url_encode(&q));
-    let resp = client
-        .get(&search_url)
-        .header("User-Agent", ua)
-        .send()
-        .await
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let json: serde_json::Value = resp.json().await.ok()?;
-    let sections = json
-        .get("response")?
-        .get("sections")?
-        .as_array()?;
+    let want_title = matching::normalize_text(&clean_genius_query(title));
+    let want_artist = matching::normalize_text(artist);
 
-    let mut song_url: Option<String> = None;
-    for sec in sections {
-        let sec_type = sec.get("type").and_then(|t| t.as_str()).unwrap_or("");
-        if sec_type != "song" && sec_type != "top_hit" {
-            continue;
+    for q in queries {
+        let search_url = format!("https://genius.com/api/search/multi?q={}", url_encode(&q));
+        let mut resp_ok = None;
+        for &client in clients {
+            if let Ok(r) = client
+                .get(&search_url)
+                .header("User-Agent", ua)
+                .header("Accept", "application/json")
+                .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
+                .send()
+                .await
+            {
+                if r.status().is_success() {
+                    resp_ok = Some((client, r));
+                    break;
+                }
+            }
         }
-        if let Some(hits) = sec.get("hits").and_then(|h| h.as_array()) {
-            for hit in hits {
-                let hit_type = hit.get("type").and_then(|t| t.as_str()).unwrap_or("");
-                if hit_type == "song" {
-                    if let Some(u) = hit
-                        .get("result")
-                        .and_then(|r| r.get("url"))
-                        .and_then(|u| u.as_str())
-                    {
-                        song_url = Some(u.to_string());
-                        break;
+        let Some((used_client, resp)) = resp_ok else { continue };
+        let Ok(json) = resp.json::<serde_json::Value>().await else { continue };
+        let Some(sections) = json.get("response").and_then(|r| r.get("sections")).and_then(|s| s.as_array()) else {
+            continue;
+        };
+
+        let mut candidates: Vec<(f32, String)> = Vec::new();
+        for sec in sections {
+            let sec_type = sec.get("type").and_then(|t| t.as_str()).unwrap_or("");
+            if sec_type != "song" && sec_type != "top_hit" {
+                continue;
+            }
+            if let Some(hits) = sec.get("hits").and_then(|h| h.as_array()) {
+                for hit in hits {
+                    if hit.get("type").and_then(|t| t.as_str()) != Some("song") {
+                        continue;
+                    }
+                    let Some(res) = hit.get("result") else { continue };
+                    let Some(u) = res.get("url").and_then(|x| x.as_str()) else { continue };
+                    let h_title = res.get("title").and_then(|x| x.as_str()).unwrap_or("");
+                    let h_artist = res
+                        .pointer("/primary_artist/name")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("");
+                    if h_artist.contains("Genius Translations") || h_artist.contains("Genius Romanizations") {
+                        continue;
+                    }
+                    let t_sim = matching::similarity(&want_title, &matching::normalize_text(h_title));
+                    let a_sim = if want_artist.is_empty() {
+                        0.5
+                    } else {
+                        matching::similarity(&want_artist, &matching::normalize_text(h_artist))
+                    };
+                    let score = t_sim * 0.65 + a_sim * 0.35;
+                    candidates.push((score, u.to_string()));
+                }
+            }
+        }
+        candidates.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+        for (_, page_url) in candidates.into_iter().take(2) {
+            if let Ok(page_resp) = used_client
+                .get(&page_url)
+                .header("User-Agent", ua)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
+                .send()
+                .await
+            {
+                if page_resp.status().is_success() {
+                    if let Ok(html) = page_resp.text().await {
+                        if let Some(lyr) = extract_genius_lyrics_from_html(&html) {
+                            return Some(lyr);
+                        }
                     }
                 }
             }
         }
-        if song_url.is_some() {
-            break;
-        }
     }
-
-    let page_url = song_url?;
-    let page_resp = client
-        .get(&page_url)
-        .header("User-Agent", ua)
-        .send()
-        .await
-        .ok()?;
-    if !page_resp.status().is_success() {
-        return None;
-    }
-    let html = page_resp.text().await.ok()?;
-    extract_genius_lyrics_from_html(&html)
+    None
 }
 
 fn text_overlap_ratio(a: &str, b: &str) -> f64 {
@@ -2202,7 +2351,9 @@ async fn get_lyrics(
                 .await
             }
         };
-        let genius_fut = fetch_genius_lyrics(&sc_c, &title, &artist);
+        let (sc_g1, sc_g2) = sc_clients(&state);
+        let genius_clients = [&sc_g1, &sc_g2];
+        let genius_fut = fetch_genius_lyrics(&genius_clients, &title, &artist);
         let (desc_opt, genius_opt) = tokio::join!(desc_fut, genius_fut);
 
         match (desc_opt, genius_opt) {
@@ -2243,13 +2394,16 @@ async fn get_lyrics(
             }
             (None, None) => {}
         }
-    } else if let Some(genius) = fetch_genius_lyrics(&sc_c, &title, &artist).await {
-        return Ok(Some(LyricsData {
-            synced: false,
-            lines: vec![],
-            plain: Some(genius),
-            source: "genius".to_string(),
-        }));
+    } else {
+        let (sc_g1, sc_g2) = sc_clients(&state);
+        if let Some(genius) = fetch_genius_lyrics(&[&sc_g1, &sc_g2], &title, &artist).await {
+            return Ok(Some(LyricsData {
+                synced: false,
+                lines: vec![],
+                plain: Some(genius),
+                source: "genius".to_string(),
+            }));
+        }
     }
 
     Ok(None)
@@ -2486,6 +2640,14 @@ async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> 
 /// Likes/unlikes a track in the user's SoundCloud favorites.
 /// SoundCloud tracks are updated directly; tracks from other sources are
 /// matched via SoundCloud search and linked in the DB.
+fn sc_webview_data_dir() -> std::path::PathBuf {
+    let mut dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
+    dir.push("Volna");
+    dir.push("sc-webview");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
 async fn soundcloud_like_via_webview(
     app: &AppHandle,
     state: &AppState,
@@ -2497,6 +2659,7 @@ async fn soundcloud_like_via_webview(
 ) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("soundcloud-action") {
         let _ = w.destroy();
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
     }
     let raw_id = track_id.strip_prefix("sc:").unwrap_or(track_id);
     let method = if liked { "PUT" } else { "DELETE" };
@@ -2552,6 +2715,7 @@ async fn soundcloud_like_via_webview(
         .inner_size(500.0, 660.0)
         .center()
         .visible(false)
+        .data_directory(sc_webview_data_dir())
         .initialization_script(&init_script);
 
     if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
@@ -3029,6 +3193,7 @@ async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Res
         .title("Вход в SoundCloud")
         .inner_size(500.0, 700.0)
         .center()
+        .data_directory(sc_webview_data_dir())
         .initialization_script(init_script);
 
     if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
@@ -4150,6 +4315,79 @@ async fn spotify_playlist_remove_track(
 ///  4. Spotify's own preview URL, if the track carries one.
 /// A wrong song is never played: the matcher rejects candidates whose artist
 /// or duration doesn't fit.
+async fn resolve_soundcloud_fallback_audio(
+    state: &AppState,
+    settings: &AppSettings,
+    track: &Track,
+) -> Result<(Vec<u8>, String, Option<u32>), String> {
+    let artist_first = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
+    let artist_all = track
+        .artists
+        .iter()
+        .map(|a| a.name.clone())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let artist_all = if artist_all.trim().is_empty() {
+        artist_first.clone()
+    } else {
+        artist_all
+    };
+    let clean_t = clean_genius_query(&track.title);
+    let q = if clean_t.contains(" - ") || clean_t.contains(" — ") || artist_first.is_empty() {
+        clean_t
+    } else {
+        format!("{artist_first} {clean_t}").trim().to_string()
+    };
+    if q.is_empty() {
+        return Err("Пустое название трека SoundCloud".into());
+    }
+
+    // 1) Yandex Music (full track when logged in)
+    if !settings.yandex_token.is_empty() {
+        if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
+            if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                .and_then(|i| found.get(i))
+            {
+                if let Ok((url, bitrate, codec, flagged_preview)) = yandex::get_stream_url_ex(
+                    &state.ym_client,
+                    &settings.yandex_token,
+                    &best.id,
+                    &settings.audio_quality,
+                )
+                .await
+                {
+                    if let Ok(resp) = state.ym_client.get(&url).send().await {
+                        if resp.status().is_success() {
+                            if let Ok(b) = resp.bytes().await {
+                                let bytes_vec = b.to_vec();
+                                if !is_truncated_preview(&bytes_vec, &codec, track.duration_ms, flagged_preview) {
+                                    return Ok((bytes_vec, codec, Some(bitrate)));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2) YouTube InnerTube Audio (DPI + Direct fallback)
+    let (sc_c, sc_alt) = sc_clients(state);
+    for yt_client in [&sc_c, &sc_alt] {
+        if let Ok(found) = youtube::search_tracks(yt_client, &q).await {
+            if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                .and_then(|i| found.get(i))
+            {
+                if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
+                    return Ok((yt_b, yt_codec, Some(160)));
+                }
+            }
+        }
+    }
+
+    Err("Трек недоступен в SoundCloud и не найден в резервных источниках".into())
+}
+
 async fn resolve_spotify_audio_bytes(
     state: &AppState,
     settings: &AppSettings,
@@ -5384,4 +5622,24 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Volna");
+}
+
+#[cfg(test)]
+mod genius_tests {
+    use super::*;
+
+    #[test]
+    fn extract_genius_strips_header_junk_divs() {
+        let html = r#"
+            <div data-lyrics-container="true">
+                <div data-exclude-from-selection="true"><div>12 Contributors</div>Translations<div>Русский</div>Holey Sock Lyrics</div>
+                First line here<br/>Second line here<br/>Third line here<br/>Fourth line here
+            </div>
+        "#;
+        let res = extract_genius_lyrics_from_html(html).expect("lyrics should be extracted");
+        assert!(!res.contains("Contributors"));
+        assert!(!res.contains("Translations"));
+        assert!(res.contains("First line here"));
+        assert!(res.contains("Fourth line here"));
+    }
 }

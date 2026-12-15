@@ -337,7 +337,7 @@ pub fn parse_sc_track(v: &Value) -> Option<Track> {
         cover_url,
         duration_ms,
         explicit: false,
-        available: transcoding_url.is_some(),
+        available: true,
         bitrate: Some(128),
         codec: Some("mp3".to_string()),
         stream_url: transcoding_url,
@@ -390,6 +390,63 @@ fn resolve_hls_url(base: Option<&reqwest::Url>, raw: &str) -> String {
     trimmed.to_string()
 }
 
+fn demux_mpeg_ts_audio(data: &[u8]) -> Option<Vec<u8>> {
+    if data.len() < 376 || data[0] != 0x47 || data[188] != 0x47 {
+        return None;
+    }
+    let mut audio_pid: Option<u16> = None;
+    let mut out = Vec::with_capacity(data.len());
+
+    for pkt in data.chunks_exact(188) {
+        if pkt[0] != 0x47 {
+            continue;
+        }
+        let pusi = (pkt[1] & 0x40) != 0;
+        let pid = (((pkt[1] & 0x1F) as u16) << 8) | (pkt[2] as u16);
+        if pid == 0 || pid == 0x1FFF {
+            continue;
+        }
+        let afc = (pkt[3] >> 4) & 0x03;
+        if afc == 0 || afc == 2 {
+            continue;
+        }
+        let mut offset = 4usize;
+        if afc == 3 {
+            let af_len = pkt[4] as usize;
+            offset = 5 + af_len;
+        }
+        if offset >= 188 {
+            continue;
+        }
+        let payload = &pkt[offset..];
+        if pusi {
+            if payload.len() >= 9
+                && payload[0] == 0x00
+                && payload[1] == 0x00
+                && payload[2] == 0x01
+            {
+                let stream_id = payload[3];
+                if (0xC0..=0xDF).contains(&stream_id) {
+                    audio_pid = Some(pid);
+                    let hdr_len = payload[8] as usize;
+                    let es_start = 9 + hdr_len;
+                    if es_start < payload.len() {
+                        out.extend_from_slice(&payload[es_start..]);
+                    }
+                }
+            }
+        } else if audio_pid == Some(pid) {
+            out.extend_from_slice(payload);
+        }
+    }
+
+    if out.len() > 256 {
+        Some(out)
+    } else {
+        None
+    }
+}
+
 async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Result<Vec<u8>> {
     let resp = client.get(media_url).send().await?;
     if !resp.status().is_success() {
@@ -425,6 +482,9 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
         for line in playlist.lines().map(str::trim) {
             if line.is_empty() {
                 continue;
+            }
+            if line.starts_with("#EXT-X-KEY:") && !line.contains("METHOD=NONE") {
+                return Err(anyhow!("Encrypted HLS stream unsupported, trying next"));
             }
             if let Some(rest) = line.strip_prefix("#EXT-X-MAP:") {
                 if let Some(start) = rest.find("URI=\"") {
@@ -470,9 +530,15 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
                 out.extend_from_slice(&seg_bytes);
             }
         }
+        if let Some(demuxed) = demux_mpeg_ts_audio(&out) {
+            return Ok(demuxed);
+        }
         return Ok(out);
     }
 
+    if let Some(demuxed) = demux_mpeg_ts_audio(&bytes) {
+        return Ok(demuxed);
+    }
     Ok(bytes)
 }
 
@@ -918,4 +984,45 @@ pub async fn set_artist_follow(
         }
     }
     Err(last_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demux_mpeg_ts_extracts_audio_es() {
+        let mut ts = Vec::new();
+        // Packet 1: PUSI audio PES packet on PID 0x0100 with 270 bytes of 0xFF 0xFB MP3 payload
+        let mut p1 = vec![0xFFu8; 188];
+        p1[0] = 0x47;
+        p1[1] = 0x41; // PUSI + PID hi 0x01
+        p1[2] = 0x00; // PID lo 0x00
+        p1[3] = 0x10; // payload only
+        // PES header (9 bytes)
+        p1[4] = 0x00;
+        p1[5] = 0x00;
+        p1[6] = 0x01;
+        p1[7] = 0xC0; // MPEG audio stream
+        p1[8] = 0x00;
+        p1[9] = 0x00;
+        p1[10] = 0x80;
+        p1[11] = 0x00;
+        p1[12] = 0x00; // header_data_len = 0
+        p1[13] = 0xFF;
+        p1[14] = 0xFB;
+        ts.extend_from_slice(&p1);
+
+        let mut p2 = vec![0xAAu8; 188];
+        p2[0] = 0x47;
+        p2[1] = 0x01;
+        p2[2] = 0x00;
+        p2[3] = 0x10;
+        ts.extend_from_slice(&p2);
+
+        let es = demux_mpeg_ts_audio(&ts).expect("should demux MPEG-TS audio");
+        assert_eq!(es[0], 0xFF);
+        assert_eq!(es[1], 0xFB);
+        assert_eq!(es.len(), (188 - 13) + (188 - 4));
+    }
 }
