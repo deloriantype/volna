@@ -406,7 +406,7 @@
   .wave-view {
     display: flex;
     flex-direction: column;
-    gap: 26px;
+    gap: 14px;
   }
 
   /* Hero макета: живые волны + веер из 3 обложек */
@@ -414,12 +414,12 @@
     position: relative;
     overflow: hidden;
     border-radius: 28px;
-    padding: 28px 34px;
+    padding: 20px 34px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 28px;
-    min-height: 268px;
+    min-height: 236px;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.05);
   }
@@ -720,7 +720,7 @@
   .section {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
 
   .sec-head {
@@ -748,7 +748,8 @@
     display: flex;
     gap: 14px;
     overflow-x: auto;
-    padding: 4px 2px 8px;
+    overflow-y: hidden;
+    padding: 6px 2px 8px;
   }
 
   .sq-card {
@@ -766,7 +767,7 @@
   }
 
   .sq-card.recent {
-    width: 156px;
+    width: 148px;
   }
 
   .sq-card:hover {

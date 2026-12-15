@@ -332,7 +332,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 8px 24px 24px;
+    padding: 6px 24px 22px;
   }
 
   .content.border-accent,
