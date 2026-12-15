@@ -9,6 +9,7 @@ mod slopless;
 mod soundcloud;
 mod spotify;
 mod web_token;
+mod windivert_dpi;
 mod yandex;
 mod youtube;
 
@@ -105,7 +106,7 @@ use models::{
     AlbumDetail, AppSettings, Artist, ArtistDetail, CustomPlaylist, DominantColors, DpiAutoResult,
     DpiStatus, DpiTestReport, DpiToggleResult, FckCensorOverride, HotkeysConfig, LandingData,
     ListeningStats, LyricsData, PinnedArtist, Playlist, SearchResults, SoundCloudAccountInfo,
-    SpotifyAccountInfo, Track, TrackSource, YandexAccountInfo,
+    SpotifyAccountInfo, Track, TrackSource, WinDivertStatus, YandexAccountInfo,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -182,7 +183,7 @@ fn effective_proxy(
     if !fb.is_empty() {
         return fb.to_string();
     }
-    if settings.dpi_bypass_enabled {
+    if settings.dpi_bypass_enabled && settings.dpi_mode != "windivert" {
         return dpi.proxy_url();
     }
     String::new()
@@ -255,16 +256,22 @@ async fn save_settings(
 
     let net_changed = settings.dpi_bypass_enabled != prev.dpi_bypass_enabled
         || settings.dpi_strategy != prev.dpi_strategy
+        || settings.dpi_mode != prev.dpi_mode
+        || settings.windivert_preset != prev.windivert_preset
         || settings.dpi_use_doh != prev.dpi_use_doh
         || settings.soundcloud_proxy != prev.soundcloud_proxy
         || settings.spotify_proxy != prev.spotify_proxy;
 
     if net_changed {
+        let proxy_on = settings.dpi_bypass_enabled && settings.dpi_mode != "windivert";
         state.dpi_proxy.update_config(
-            settings.dpi_bypass_enabled,
+            proxy_on,
             &settings.dpi_strategy,
             settings.dpi_use_doh,
         );
+        if !settings.dpi_bypass_enabled || settings.dpi_mode == "builtin" {
+            let _ = windivert_dpi::stop();
+        }
         let sc_proxy = effective_proxy(&settings.soundcloud_proxy, "", &settings, &state.dpi_proxy);
         if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
             *state.sc_client.lock().unwrap() = new_sc;
@@ -2479,8 +2486,147 @@ async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> 
 /// Likes/unlikes a track in the user's SoundCloud favorites.
 /// SoundCloud tracks are updated directly; tracks from other sources are
 /// matched via SoundCloud search and linked in the DB.
+async fn soundcloud_like_via_webview(
+    app: &AppHandle,
+    state: &AppState,
+    cid: &str,
+    token: &str,
+    user_id: u64,
+    track_id: &str,
+    liked: bool,
+) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("soundcloud-action") {
+        let _ = w.destroy();
+    }
+    let raw_id = track_id.strip_prefix("sc:").unwrap_or(track_id);
+    let method = if liked { "PUT" } else { "DELETE" };
+    let api_url = if cid.trim().is_empty() {
+        format!("https://api-v2.soundcloud.com/users/{user_id}/track_likes/{raw_id}")
+    } else {
+        format!("https://api-v2.soundcloud.com/users/{user_id}/track_likes/{raw_id}?client_id={cid}")
+    };
+
+    let init_script = format!(
+        r#"(function() {{
+            if (window.__volnaScAct) return;
+            window.__volnaScAct = true;
+            if (location.hostname !== 'soundcloud.com') return;
+            fetch({api_url_json}, {{
+                method: {method_json},
+                credentials: 'include',
+                headers: {{
+                    'Authorization': {auth_json},
+                    'Accept': 'application/json, text/javascript, */*; q=0.01'
+                }}
+            }}).then(function(r) {{
+                if (r.ok) {{
+                    location.replace('https://volna.local/sc-action?ok=1&cookies=' + encodeURIComponent(document.cookie || ''));
+                }} else if (r.status === 403) {{
+                    location.replace('https://volna.local/sc-action?captcha=1');
+                }} else {{
+                    location.replace('https://volna.local/sc-action?err=' + encodeURIComponent('HTTP ' + r.status));
+                }}
+            }}).catch(function(e) {{
+                location.replace('https://volna.local/sc-action?err=' + encodeURIComponent(String(e)));
+            }});
+        }})();"#,
+        api_url_json = serde_json::to_string(&api_url).unwrap_or_default(),
+        method_json = serde_json::to_string(method).unwrap_or_default(),
+        auth_json = serde_json::to_string(&format!("OAuth {token}")).unwrap_or_default(),
+    );
+
+    let proxy_str = {
+        let s = state.settings.lock().unwrap();
+        effective_proxy(&s.soundcloud_proxy, "", &s, &state.dpi_proxy)
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+    let tx_slot = Arc::new(Mutex::new(Some(tx)));
+    let app_c = app.clone();
+
+    let start_url: tauri::Url = "https://soundcloud.com/robots.txt"
+        .parse()
+        .map_err(|e| format!("{e}"))?;
+
+    let mut builder = WebviewWindowBuilder::new(app, "soundcloud-action", WebviewUrl::External(start_url))
+        .title("SoundCloud")
+        .inner_size(500.0, 660.0)
+        .center()
+        .visible(false)
+        .initialization_script(&init_script);
+
+    if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
+        if !proxy_str.trim().is_empty() {
+            builder = builder.proxy_url(proxy_url);
+        }
+    }
+
+    builder
+        .on_navigation(move |url| {
+            if url.host_str() == Some("volna.local") {
+                let mut ok = false;
+                let mut captcha = false;
+                let mut cookies = String::new();
+                let mut err = String::new();
+                for (k, v) in url.query_pairs() {
+                    if k == "ok" && v == "1" {
+                        ok = true;
+                    } else if k == "captcha" && v == "1" {
+                        captcha = true;
+                    } else if k == "cookies" {
+                        cookies = v.into_owned();
+                    } else if k == "err" {
+                        err = v.into_owned();
+                    }
+                }
+                if ok && !cookies.is_empty() {
+                    let st = app_c.state::<AppState>();
+                    let mut s = st.settings.lock().unwrap();
+                    s.soundcloud_cookies = cookies;
+                    let _ = st.db.save_settings(&s);
+                }
+                if captcha {
+                    if let Some(w) = app_c.get_webview_window("soundcloud-action") {
+                        let _ = w.eval("location.replace('https://soundcloud.com')");
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                } else if let Some(w) = app_c.get_webview_window("soundcloud-action") {
+                    let _ = w.destroy();
+                }
+                if let Some(sender) = tx_slot.lock().unwrap().take() {
+                    if ok {
+                        let _ = sender.send(Ok(()));
+                    } else if captcha {
+                        let _ = sender.send(Err("SC_CAPTCHA_REQUIRED".to_string()));
+                    } else {
+                        let _ = sender.send(Err(err));
+                    }
+                }
+                return false;
+            }
+            true
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    match tokio::time::timeout(std::time::Duration::from_secs(12), rx).await {
+        Ok(Ok(res)) => res,
+        _ => {
+            if let Some(w) = app.get_webview_window("soundcloud-action") {
+                let _ = w.destroy();
+            }
+            Err("Таймаут выполнения лайка SoundCloud".to_string())
+        }
+    }
+}
+
 /// Returns Ok(true) if SoundCloud was updated.
-async fn mirror_like_to_soundcloud(state: &AppState, track: &Track, liked: bool) -> Result<bool, String> {
+async fn mirror_like_to_soundcloud(
+    app: &AppHandle,
+    state: &AppState,
+    track: &Track,
+    liked: bool,
+) -> Result<bool, String> {
     let (cid, token, cookies) = {
         let s = state.settings.lock().unwrap();
         (
@@ -2556,6 +2702,13 @@ async fn mirror_like_to_soundcloud(state: &AppState, track: &Track, liked: bool)
             }
         }
     }
+    if let Err(ref err) = like_res {
+        if err.to_string().contains("SC_CAPTCHA_REQUIRED") {
+            like_res = soundcloud_like_via_webview(app, state, &cid, &token, account.id, &target_id, liked)
+                .await
+                .map_err(|e| anyhow::anyhow!(e));
+        }
+    }
     like_res.map_err(|e| e.to_string())?;
     if !matches!(track.source, TrackSource::Soundcloud) {
         if liked {
@@ -2581,6 +2734,7 @@ async fn mirror_like_to_soundcloud(state: &AppState, track: &Track, liked: bool)
 /// settings, every like goes to that account instead.
 #[tauri::command]
 async fn toggle_like_track(
+    app: AppHandle,
     state: State<'_, AppState>,
     track: Track,
     liked: bool,
@@ -2609,9 +2763,9 @@ async fn toggle_like_track(
                 .map_err(|e| format!("Яндекс Музыка: не удалось изменить лайк — {e}"))?;
         }
         "soundcloud" => {
-            if let Err(e) = mirror_like_to_soundcloud(&state, &track, liked).await {
+            if let Err(e) = mirror_like_to_soundcloud(&app, &state, &track, liked).await {
                 if e.contains("SC_CAPTCHA_REQUIRED") {
-                    pending_err = Some("SoundCloud запросил проверку капчи — лайк сохранён в Volna. Перевойдите в SoundCloud (Настройки → Аккаунты), чтобы обновить сессию.".to_string());
+                    pending_err = Some("SoundCloud запросил проверку — пройдите её в открывшемся окне. Лайк сохранён в Volna.".to_string());
                 } else {
                     return Err(format!("SoundCloud: не удалось изменить лайк — {e}"));
                 }
@@ -4508,6 +4662,68 @@ fn save_external_drainwave_settings(settings: serde_json::Value) -> Result<(), S
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[tauri::command]
+async fn get_windivert_status(state: State<'_, AppState>) -> Result<WinDivertStatus, String> {
+    let preset = state.settings.lock().unwrap().windivert_preset.clone();
+    Ok(windivert_dpi::status(&preset))
+}
+
+#[tauri::command]
+async fn install_windivert_dpi(state: State<'_, AppState>) -> Result<WinDivertStatus, String> {
+    let preset = state.settings.lock().unwrap().windivert_preset.clone();
+    let client = state.ym_client.clone();
+    windivert_dpi::download_binaries(&client)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(windivert_dpi::status(&preset))
+}
+
+#[tauri::command]
+async fn start_windivert_dpi(
+    state: State<'_, AppState>,
+    preset: Option<String>,
+) -> Result<WinDivertStatus, String> {
+    let chosen = {
+        let mut s = state.settings.lock().unwrap();
+        if let Some(p) = preset {
+            s.windivert_preset = windivert_dpi::normalize_preset(&p).to_string();
+        }
+        s.dpi_bypass_enabled = true;
+        s.dpi_mode = "windivert".to_string();
+        state.dpi_proxy.update_config(false, &s.dpi_strategy, s.dpi_use_doh);
+        let _ = state.db.save_settings(&s);
+        s.windivert_preset.clone()
+    };
+    if !windivert_dpi::is_installed() {
+        let client = state.ym_client.clone();
+        windivert_dpi::download_binaries(&client)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    windivert_dpi::start(&chosen).map_err(|e| e.to_string())?;
+    let updated = state.settings.lock().unwrap().clone();
+    if let Ok(new_sc) = soundcloud::build_soundcloud_client("") {
+        *state.sc_client.lock().unwrap() = new_sc;
+    }
+    let sp_proxy = effective_proxy(&updated.spotify_proxy, "", &updated, &state.dpi_proxy);
+    if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
+        *state.sp_client.lock().unwrap() = new_sp;
+    }
+    Ok(windivert_dpi::status(&chosen))
+}
+
+#[tauri::command]
+async fn stop_windivert_dpi(state: State<'_, AppState>) -> Result<WinDivertStatus, String> {
+    windivert_dpi::stop().map_err(|e| e.to_string())?;
+    let preset = state.settings.lock().unwrap().windivert_preset.clone();
+    Ok(windivert_dpi::status(&preset))
+}
+
+#[tauri::command]
+async fn test_direct_connection() -> Result<Vec<models::DpiTargetProbe>, String> {
+    Ok(dpi_proxy::probe_targets("").await)
+}
+
+#[tauri::command]
 async fn get_dpi_status(state: State<'_, AppState>) -> Result<DpiStatus, String> {
     Ok(state.dpi_proxy.status())
 }
@@ -4855,13 +5071,17 @@ pub fn run() {
                 .build()
                 .expect("Failed to build YM HTTP client");
             let dpi_cfg = dpi_proxy::DpiConfig {
-                enabled: settings.dpi_bypass_enabled,
+                enabled: settings.dpi_bypass_enabled && settings.dpi_mode != "windivert",
                 strategy: dpi_proxy::DpiStrategy::from_str_lossy(&settings.dpi_strategy),
                 use_doh: settings.dpi_use_doh,
             };
             let dpi_proxy = dpi_proxy::DpiProxy::start(settings.dpi_port, dpi_cfg.clone())
                 .or_else(|_| dpi_proxy::DpiProxy::start(0, dpi_cfg))
                 .expect("Failed to start built-in DPI proxy");
+
+            let startup_dpi_auto = settings.dpi_bypass_enabled && settings.dpi_mode != "windivert";
+            let startup_dpi_mode = settings.dpi_mode.clone();
+            let startup_wd_preset = settings.windivert_preset.clone();
 
             let sc_proxy = effective_proxy(&settings.soundcloud_proxy, "", &settings, &dpi_proxy);
             let sc_client = soundcloud::build_soundcloud_client(&sc_proxy)
@@ -4982,6 +5202,7 @@ pub fn run() {
                             let _ = app_h.emit("hotkey-action", "like_track");
                         }
                         "quit" => {
+                            let _ = windivert_dpi::stop();
                             app_h.exit(0);
                         }
                         _ => {}
@@ -5024,6 +5245,25 @@ pub fn run() {
                 });
             }
 
+            if startup_dpi_auto {
+                let app_h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                    let st = app_h.state::<AppState>();
+                    let res = dpi_proxy::quick_verify_and_select(&st.dpi_proxy).await;
+                    let sc_ok = res.results.iter().any(|r| r.name == "SoundCloud" && r.ok);
+                    if sc_ok {
+                        let mut s = st.settings.lock().unwrap();
+                        if s.dpi_strategy != res.selected_strategy {
+                            s.dpi_strategy = res.selected_strategy.clone();
+                            let _ = st.db.save_settings(&s);
+                        }
+                    } else if startup_dpi_mode == "auto" && windivert_dpi::is_installed() {
+                        let _ = windivert_dpi::start(&startup_wd_preset);
+                    }
+                });
+            }
+
             #[cfg(target_os = "windows")]
             if let Some(w) = app.get_webview_window("main") {
                 win_round::apply_rounded_corners(&w, w.is_maximized().unwrap_or(false), 14.0);
@@ -5054,6 +5294,7 @@ pub fn run() {
                         api.prevent_close();
                         let _ = window.hide();
                     } else {
+                        let _ = windivert_dpi::stop();
                         let h = window.app_handle();
                         for lbl in ["yandex-auth", "soundcloud-auth", "spotify-auth"] {
                             if let Some(w) = h.get_webview_window(lbl) {
@@ -5133,6 +5374,11 @@ pub fn run() {
             test_dpi_connection,
             auto_select_dpi_strategy,
             toggle_dpi_bypass,
+            get_windivert_status,
+            install_windivert_dpi,
+            start_windivert_dpi,
+            stop_windivert_dpi,
+            test_direct_connection,
             check_github_update,
             install_github_update,
         ])

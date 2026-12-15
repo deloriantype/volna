@@ -18,6 +18,8 @@ pub enum DpiStrategy {
     TlsRecSni,
     TlsRec1Byte,
     TlsRecMulti,
+    TlsRecSniBytes,
+    HybridTlsTcp,
     TcpSniSplit,
     Tcp1ByteFirst,
     TcpChunks,
@@ -27,8 +29,10 @@ impl DpiStrategy {
     pub fn all() -> &'static [DpiStrategy] {
         &[
             DpiStrategy::TlsRecSni,
-            DpiStrategy::TlsRec1Byte,
+            DpiStrategy::TlsRecSniBytes,
+            DpiStrategy::HybridTlsTcp,
             DpiStrategy::TlsRecMulti,
+            DpiStrategy::TlsRec1Byte,
             DpiStrategy::TcpSniSplit,
             DpiStrategy::Tcp1ByteFirst,
             DpiStrategy::TcpChunks,
@@ -40,6 +44,8 @@ impl DpiStrategy {
             "tls_rec_sni" => Self::TlsRecSni,
             "tls_rec_1byte" => Self::TlsRec1Byte,
             "tls_rec_multi" => Self::TlsRecMulti,
+            "tls_rec_sni_bytes" => Self::TlsRecSniBytes,
+            "hybrid_tls_tcp" => Self::HybridTlsTcp,
             "tcp_sni_split" => Self::TcpSniSplit,
             "tcp_1byte_first" => Self::Tcp1ByteFirst,
             "tcp_chunks" => Self::TcpChunks,
@@ -52,6 +58,8 @@ impl DpiStrategy {
             Self::TlsRecSni => "tls_rec_sni",
             Self::TlsRec1Byte => "tls_rec_1byte",
             Self::TlsRecMulti => "tls_rec_multi",
+            Self::TlsRecSniBytes => "tls_rec_sni_bytes",
+            Self::HybridTlsTcp => "hybrid_tls_tcp",
             Self::TcpSniSplit => "tcp_sni_split",
             Self::Tcp1ByteFirst => "tcp_1byte_first",
             Self::TcpChunks => "tcp_chunks",
@@ -63,6 +71,8 @@ impl DpiStrategy {
             Self::TlsRecSni => "TLS Record Split (SNI)",
             Self::TlsRec1Byte => "TLS Record Split (1 байт)",
             Self::TlsRecMulti => "TLS Record Multi-split (3 части)",
+            Self::TlsRecSniBytes => "TLS Record SNI побайтово (усиленный)",
+            Self::HybridTlsTcp => "Гибрид TLS + TCP Split (12 мс)",
             Self::TcpSniSplit => "TCP Split по SNI",
             Self::Tcp1ByteFirst => "TCP 1 байт + остаток (SpoofDPI)",
             Self::TcpChunks => "TCP мелкие чанки (2 байта)",
@@ -210,37 +220,41 @@ impl DpiProxy {
 
     async fn query_doh(&self, host: &str) -> Result<Vec<IpAddr>> {
         let endpoints = [
+            format!("https://dns.adguard-dns.com/resolve?name={host}&type=A"),
+            format!("https://dns.quad9.net:5053/dns-query?name={host}&type=A"),
+            format!("https://doh.sb/dns-query?name={host}&type=A"),
             format!("https://1.1.1.1/dns-query?name={host}&type=A"),
-            format!("https://cloudflare-dns.com/dns-query?name={host}&type=A"),
             format!("https://8.8.8.8/resolve?name={host}&type=A"),
-            format!("https://dns.google/resolve?name={host}&type=A"),
+            format!("https://dns.nextdns.io/?name={host}&type=A"),
         ];
+        let mut set = tokio::task::JoinSet::new();
         for url in endpoints {
-            let Ok(resp) = self
-                .doh_client
-                .get(&url)
-                .header("Accept", "application/dns-json")
-                .send()
-                .await
-            else {
-                continue;
-            };
-            if !resp.status().is_success() {
-                continue;
-            }
-            let Ok(json) = resp.json::<Value>().await else {
-                continue;
-            };
-            if let Some(answers) = json.get("Answer").and_then(|v| v.as_array()) {
+            let cli = self.doh_client.clone();
+            set.spawn(async move {
+                let resp = cli
+                    .get(&url)
+                    .header("Accept", "application/dns-json")
+                    .send()
+                    .await
+                    .ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let json = resp.json::<Value>().await.ok()?;
+                let answers = json.get("Answer")?.as_array()?;
                 let ips: Vec<IpAddr> = answers
                     .iter()
                     .filter(|a| a.get("type").and_then(|t| t.as_u64()) == Some(1))
                     .filter_map(|a| a.get("data").and_then(|d| d.as_str()))
                     .filter_map(|s| s.parse::<IpAddr>().ok())
                     .collect();
-                if !ips.is_empty() {
-                    return Ok(ips);
-                }
+                if ips.is_empty() { None } else { Some(ips) }
+            });
+        }
+        while let Some(res) = set.join_next().await {
+            if let Ok(Some(ips)) = res {
+                set.abort_all();
+                return Ok(ips);
             }
         }
         Err(anyhow!("DoH returned no A records for {host}"))
@@ -631,13 +645,13 @@ async fn relay_with_dpi(mut client: TcpStream, mut upstream: TcpStream, cfg: Dpi
                     .map(|(s, e)| if e - s > 1 { s + (e - s) / 2 } else { s + 1 })
                     .unwrap_or(rec_len / 2);
                 let frags = split_tls_record(version, payload, &[split_pt]);
-                write_fragments(&mut upstream, &frags, tail, 3).await?;
+                write_fragments(&mut upstream, &frags, tail, 8).await?;
             }
             DpiStrategy::TlsRec1Byte if full_record_in_buf => {
                 let payload = &pkt[5..5 + rec_len];
                 let tail = &pkt[5 + rec_len..n];
                 let frags = split_tls_record(version, payload, &[1]);
-                write_fragments(&mut upstream, &frags, tail, 3).await?;
+                write_fragments(&mut upstream, &frags, tail, 8).await?;
             }
             DpiStrategy::TlsRecMulti if full_record_in_buf => {
                 let payload = &pkt[5..5 + rec_len];
@@ -646,9 +660,50 @@ async fn relay_with_dpi(mut client: TcpStream, mut upstream: TcpStream, cfg: Dpi
                     .map(|(s, e)| if e - s > 1 { s + (e - s) / 2 } else { s + 1 })
                     .unwrap_or(rec_len / 2);
                 let frags = split_tls_record(version, payload, &[1, sni_mid]);
-                write_fragments(&mut upstream, &frags, tail, 3).await?;
+                write_fragments(&mut upstream, &frags, tail, 8).await?;
             }
-            DpiStrategy::TlsRecSni | DpiStrategy::TcpSniSplit => {
+            DpiStrategy::TlsRecSniBytes if full_record_in_buf => {
+                let payload = &pkt[5..5 + rec_len];
+                let tail = &pkt[5 + rec_len..n];
+                let mut pts = Vec::new();
+                if let Some((s, e)) = find_sni_range(payload) {
+                    let mut p = s + 2;
+                    while p < e {
+                        pts.push(p);
+                        p += 2;
+                    }
+                }
+                if pts.is_empty() {
+                    pts.push(1);
+                    pts.push(rec_len / 2);
+                }
+                let frags = split_tls_record(version, payload, &pts);
+                write_fragments(&mut upstream, &frags, tail, 8).await?;
+            }
+            DpiStrategy::HybridTlsTcp if full_record_in_buf => {
+                let payload = &pkt[5..5 + rec_len];
+                let tail = &pkt[5 + rec_len..n];
+                let sni_mid = find_sni_range(payload)
+                    .map(|(s, e)| if e - s > 1 { s + (e - s) / 2 } else { s + 1 })
+                    .unwrap_or(rec_len / 2);
+                let frags = split_tls_record(version, payload, &[1, sni_mid]);
+                for (idx, frag) in frags.iter().enumerate() {
+                    if idx == 0 && frag.len() > 2 {
+                        write_tcp_split(&mut upstream, frag, 1, 12).await?;
+                    } else {
+                        upstream.write_all(frag).await?;
+                        upstream.flush().await?;
+                    }
+                    if idx + 1 < frags.len() {
+                        tokio::time::sleep(Duration::from_millis(12)).await;
+                    }
+                }
+                if !tail.is_empty() {
+                    upstream.write_all(tail).await?;
+                    upstream.flush().await?;
+                }
+            }
+            DpiStrategy::TlsRecSni | DpiStrategy::TlsRecSniBytes | DpiStrategy::HybridTlsTcp | DpiStrategy::TcpSniSplit => {
                 let payload = &pkt[5..];
                 let split_at = find_sni_range(payload)
                     .map(|(s, e)| 5 + if e - s > 1 { s + (e - s) / 2 } else { s + 1 })
@@ -914,6 +969,27 @@ mod tests {
             assert_eq!(rec[0], 0x16);
             assert_eq!(rec[1], 0x03);
             assert_eq!(rec[2], 0x01);
+            let len = u16::from_be_bytes([rec[3], rec[4]]) as usize;
+            assert_eq!(rec.len(), 5 + len);
+            reassembled.extend_from_slice(&rec[5..]);
+        }
+        assert_eq!(reassembled, hello);
+    }
+
+    #[test]
+    fn test_split_tls_record_sni_bytes() {
+        let hello = build_fake_client_hello("api-v2.soundcloud.com");
+        let (s, e) = find_sni_range(&hello).unwrap();
+        let mut pts = Vec::new();
+        let mut p = s + 2;
+        while p < e {
+            pts.push(p);
+            p += 2;
+        }
+        let records = split_tls_record([0x03, 0x01], &hello, &pts);
+        assert!(records.len() > 5);
+        let mut reassembled = Vec::new();
+        for rec in &records {
             let len = u16::from_be_bytes([rec[3], rec[4]]) as usize;
             assert_eq!(rec.len(), 5 + len);
             reassembled.extend_from_slice(&rec[5..]);

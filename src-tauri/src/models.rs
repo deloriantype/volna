@@ -244,6 +244,10 @@ pub struct AppSettings {
     // Built-in DPI bypass proxy
     pub dpi_bypass_enabled: bool,
     pub dpi_strategy: String,
+    #[serde(default = "default_dpi_mode")]
+    pub dpi_mode: String, // "builtin" | "windivert" | "auto"
+    #[serde(default = "default_windivert_preset")]
+    pub windivert_preset: String, // "fake_multisplit" | "fake_disorder" | "split_badsum"
     pub dpi_use_doh: bool,
     pub dpi_port: u16,
     // DrainWave Visuals
@@ -315,6 +319,14 @@ fn default_true() -> bool {
     true
 }
 
+fn default_dpi_mode() -> String {
+    "builtin".to_string()
+}
+
+fn default_windivert_preset() -> String {
+    "fake_multisplit".to_string()
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -338,6 +350,8 @@ impl Default for AppSettings {
             like_priority_account: String::new(),
             dpi_bypass_enabled: true,
             dpi_strategy: "tls_rec_sni".to_string(),
+            dpi_mode: "builtin".to_string(),
+            windivert_preset: "fake_multisplit".to_string(),
             dpi_use_doh: true,
             dpi_port: 18080,
             shader_bg: true,
@@ -463,6 +477,14 @@ pub struct DpiStatus {
     pub use_doh: bool,
     pub active_connections: u64,
     pub total_requests: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WinDivertStatus {
+    pub installed: bool,
+    pub running: bool,
+    pub preset: String,
+    pub dir: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

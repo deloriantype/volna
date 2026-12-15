@@ -86,7 +86,16 @@
     release_url: string;
     notes: string;
   } | null>(null);
+  interface WinDivertStatus {
+    installed: boolean;
+    running: boolean;
+    preset: string;
+    dir: string;
+  }
+
   let dpiStatus = $state<DpiStatus | null>(null);
+  let winDivertStatus = $state<WinDivertStatus | null>(null);
+  let winDivertBusy = $state(false);
   let dpiProbes = $state<DpiTargetProbe[]>([]);
   let dpiTesting = $state(false);
   let dpiAutoSelecting = $state(false);
@@ -182,6 +191,44 @@
       dpiStatus = await invoke<DpiStatus>('get_dpi_status');
     } catch {
       dpiStatus = null;
+    }
+    try {
+      winDivertStatus = await invoke<WinDivertStatus>('get_windivert_status');
+    } catch {
+      winDivertStatus = null;
+    }
+  }
+
+  async function startWinDivert() {
+    if (!draft || winDivertBusy) return;
+    winDivertBusy = true;
+    try {
+      const st = await invoke<WinDivertStatus>('start_windivert_dpi', {
+        preset: draft.windivert_preset ?? 'fake_multisplit',
+      });
+      winDivertStatus = st;
+      draft.dpi_mode = 'windivert';
+      draft.dpi_bypass_enabled = true;
+      await refreshDpiStatus();
+      dpiProbes = await invoke<DpiTargetProbe[]>('test_direct_connection');
+      player.showToast('WinDivert (Zapret) запущен');
+    } catch (e) {
+      player.showToast(`Ошибка WinDivert: ${e}`);
+    } finally {
+      winDivertBusy = false;
+    }
+  }
+
+  async function stopWinDivert() {
+    if (winDivertBusy) return;
+    winDivertBusy = true;
+    try {
+      winDivertStatus = await invoke<WinDivertStatus>('stop_windivert_dpi');
+      player.showToast('WinDivert остановлен');
+    } catch (e) {
+      player.showToast(`Ошибка остановки WinDivert: ${e}`);
+    } finally {
+      winDivertBusy = false;
     }
   }
 
@@ -704,6 +751,70 @@
               </button>
             </div>
 
+            <div class="dpi-modes" role="group" aria-label="Режим обхода DPI">
+              <button
+                type="button"
+                class="dpi-mode-btn"
+                class:active={(draft.dpi_mode ?? 'builtin') === 'builtin'}
+                onclick={() => {
+                  if (!draft) return;
+                  draft.dpi_mode = 'builtin';
+                }}
+              >
+                Встроенный прокси
+              </button>
+              <button
+                type="button"
+                class="dpi-mode-btn"
+                class:active={draft.dpi_mode === 'windivert'}
+                onclick={() => {
+                  if (!draft) return;
+                  draft.dpi_mode = 'windivert';
+                }}
+              >
+                WinDivert (Zapret)
+              </button>
+              <button
+                type="button"
+                class="dpi-mode-btn"
+                class:active={draft.dpi_mode === 'auto'}
+                onclick={() => {
+                  if (!draft) return;
+                  draft.dpi_mode = 'auto';
+                }}
+              >
+                Авто (Прокси → WinDivert)
+              </button>
+            </div>
+
+            {#if draft.dpi_mode === 'windivert' || draft.dpi_mode === 'auto'}
+              <div class="wd-box">
+                <div class="row-inline" style="justify-content:space-between">
+                  <span style="font-size:12px;opacity:0.85">
+                    Драйвер ядра (Zapret): <b>{winDivertStatus?.running ? 'Запущен' : winDivertStatus?.installed ? 'Установлен, не запущен' : 'Не скачан'}</b>
+                  </span>
+                </div>
+                <label>
+                  Пресет WinDivert
+                  <select class="dpi-select" bind:value={draft.windivert_preset}>
+                    <option value="fake_multisplit">Fake + Multisplit (рекомендуется для РФ)</option>
+                    <option value="fake_disorder">Fake + Disorder2 (альтернатива)</option>
+                    <option value="split_badsum">Fake + Badsum (агрессивный)</option>
+                  </select>
+                </label>
+                <div class="row-inline">
+                  <button class="sec-btn" onclick={startWinDivert} disabled={winDivertBusy}>
+                    {winDivertBusy ? 'Запуск...' : winDivertStatus?.installed ? 'Запустить (UAC)' : 'Скачать и запустить (UAC)'}
+                  </button>
+                  {#if winDivertStatus?.running}
+                    <button class="sec-btn" onclick={stopWinDivert} disabled={winDivertBusy}>
+                      Остановить
+                    </button>
+                  {/if}
+                </div>
+              </div>
+            {/if}
+
             {#if (dpiProbes.length > 0 ? dpiProbes : player.dpiProbes).length > 0}
               <div class="dpi-probes">
                 {#each (dpiProbes.length > 0 ? dpiProbes : player.dpiProbes) as p}
@@ -737,6 +848,8 @@
                   Стратегия фрагментации TLS / TCP
                   <select class="dpi-select" bind:value={draft.dpi_strategy}>
                     <option value="tls_rec_sni">TLS Record Split (SNI) — рекомендуется</option>
+                    <option value="tls_rec_sni_bytes">TLS Record SNI побайтово (усиленный)</option>
+                    <option value="hybrid_tls_tcp">Гибрид TLS + TCP Split (12 мс)</option>
                     <option value="tls_rec_1byte">TLS Record Split (1 байт)</option>
                     <option value="tls_rec_multi">TLS Record Multi-split (3 части)</option>
                     <option value="tcp_sni_split">TCP Split по SNI</option>
@@ -1381,6 +1494,48 @@
   .dpi-main-btn:disabled {
     opacity: 0.65;
     cursor: wait;
+  }
+
+  .dpi-modes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .dpi-mode-btn {
+    padding: 7px 8px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .dpi-mode-btn:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: #fff;
+  }
+
+  .dpi-mode-btn.active {
+    background: rgba(var(--dw-b), 0.24);
+    border-color: rgba(var(--dw-b), 0.7);
+    color: #fff;
+  }
+
+  .wd-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    margin-top: 4px;
   }
 
   .dpi-select {

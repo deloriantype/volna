@@ -174,6 +174,8 @@ export interface AppSettings {
   spotify_token_expires_at: number;
   dpi_bypass_enabled: boolean;
   dpi_strategy: string;
+  dpi_mode?: 'builtin' | 'windivert' | 'auto';
+  windivert_preset?: 'fake_multisplit' | 'fake_disorder' | 'split_badsum';
   dpi_use_doh: boolean;
   dpi_port: number;
   shader_bg: boolean;
