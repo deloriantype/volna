@@ -335,17 +335,6 @@
     padding: 6px 24px 22px;
   }
 
-  .content.border-accent,
-  .content.border-chameleon {
-    outline: 1.5px solid rgba(var(--dw-a), 0.55);
-    outline-offset: -2px;
-  }
-
-  .content.border-rainbow {
-    outline: 1.5px solid rgba(var(--dw-b), 0.65);
-    outline-offset: -2px;
-  }
-
   .dw-hud {
     position: fixed;
     left: 12px;

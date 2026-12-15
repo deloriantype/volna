@@ -486,18 +486,17 @@
     position: relative;
     margin: 0 14px;
     width: calc(100% - 28px);
-    height: 4px;
+    height: 9px;
     border-radius: 99px;
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.12);
     z-index: 5;
     cursor: pointer;
-    transition: height 0.15s ease;
+    transition: background-color 0.15s ease;
     flex-shrink: 0;
   }
 
   .top-progress:hover {
-    height: 6px;
+    background: rgba(255, 255, 255, 0.2);
   }
 
   .top-prog-fill {
@@ -527,8 +526,9 @@
 
   .top-prog-input {
     position: absolute;
-    inset: -6px 0;
+    inset: -5px 0;
     width: 100%;
+    height: calc(100% + 10px);
     opacity: 0;
     cursor: pointer;
     margin: 0;
