@@ -713,80 +713,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                 sc_b
             }
         }
-        TrackSource::Spotify => {
-            let artist_q = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
-            let q = format!("{artist_q} {}", track.title).trim().to_string();
-            let mut resolved_bytes: Option<Vec<u8>> = None;
-
-            if !settings.yandex_token.is_empty() && !q.is_empty() {
-                if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
-                    let idx = matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms);
-                    if let Some(best) = idx.and_then(|i| found.get(i)) {
-                        if let Ok((url, bitrate, codec)) =
-                            yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &best.id, &settings.audio_quality).await
-                        {
-                            if let Ok(resp) = state.ym_client.get(&url).send().await {
-                                if let Ok(b) = resp.bytes().await {
-                                    track.bitrate = Some(bitrate);
-                                    track.codec = Some(codec);
-                                    if track.background_video_url.is_none() {
-                                        track.background_video_url = best.background_video_url.clone();
-                                    }
-                                    resolved_bytes = Some(b.to_vec());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if resolved_bytes.is_none() && !q.is_empty() {
-                let sc_c = state.sc_client.lock().unwrap().clone();
-                let mut cid = settings.soundcloud_client_id.clone();
-                if cid.is_empty() {
-                    if let Ok(discovered) = soundcloud::discover_client_id(&sc_c).await {
-                        cid = discovered;
-                    }
-                }
-                if !cid.is_empty() {
-                    if let Ok(found) = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await {
-                        let idx = matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms);
-                        if let Some(best) = idx.and_then(|i| found.get(i)) {
-                            if let Ok((sc_b, sc_c_codec)) = soundcloud::fetch_track_audio_bytes(
-                                &sc_c,
-                                &cid,
-                                &settings.soundcloud_oauth_token,
-                                &best.id,
-                                best.stream_url.as_deref(),
-                            )
-                            .await
-                            {
-                                track.codec = Some(sc_c_codec);
-                                track.bitrate = Some(128);
-                                resolved_bytes = Some(sc_b);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if let Some(bytes) = resolved_bytes {
-                bytes
-            } else if let Some(preview_url) = &track.stream_url {
-                let sp_c = state.sp_client.lock().unwrap().clone();
-                track.codec = Some("mp3".to_string());
-                sp_c.get(preview_url)
-                    .send()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .bytes()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .to_vec()
-            } else {
-                return Err("Не удалось найти аудиопоток для трека Spotify".into());
-            }
-        }
+        TrackSource::Spotify => resolve_spotify_audio_bytes(&state, &settings, &mut track).await?,
         }
     };
 
@@ -937,61 +864,9 @@ async fn download_track(
             }
         }
         TrackSource::Spotify => {
-            let artist_q = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
-            let q = format!("{artist_q} {}", track.title).trim().to_string();
-            let mut found_bytes: Option<(Vec<u8>, String)> = None;
-            if !settings.yandex_token.is_empty() && !q.is_empty() {
-                if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
-                    let idx = matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms);
-                    if let Some(best) = idx.and_then(|i| found.get(i)) {
-                        if let Ok((url, _, codec)) =
-                            yandex::get_stream_url(&state.ym_client, &settings.yandex_token, &best.id, &settings.audio_quality).await
-                        {
-                            if let Ok(resp) = state.ym_client.get(&url).send().await {
-                                if let Ok(b) = resp.bytes().await {
-                                    found_bytes = Some((b.to_vec(), codec));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if found_bytes.is_none() && !q.is_empty() {
-                let sc_c = state.sc_client.lock().unwrap().clone();
-                let mut cid = settings.soundcloud_client_id.clone();
-                if cid.is_empty() {
-                    if let Ok(discovered) = soundcloud::discover_client_id(&sc_c).await {
-                        cid = discovered;
-                    }
-                }
-                if !cid.is_empty() {
-                    if let Ok(found) = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await {
-                        let idx = matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms);
-                        if let Some(best) = idx.and_then(|i| found.get(i)) {
-                            if let Ok((sc_b, sc_c_codec)) = soundcloud::fetch_track_audio_bytes(
-                                &sc_c,
-                                &cid,
-                                &settings.soundcloud_oauth_token,
-                                &best.id,
-                                best.stream_url.as_deref(),
-                            )
-                            .await
-                            {
-                                found_bytes = Some((sc_b, sc_c_codec));
-                            }
-                        }
-                    }
-                }
-            }
-            if let Some(res) = found_bytes {
-                res
-            } else if let Some(preview) = &track.stream_url {
-                let sp_c = state.sp_client.lock().unwrap().clone();
-                let b = sp_c.get(preview).send().await.map_err(|e| e.to_string())?.bytes().await.map_err(|e| e.to_string())?.to_vec();
-                (b, "mp3".to_string())
-            } else {
-                return Err("Не удалось скачать трек Spotify".into());
-            }
+            let b = resolve_spotify_audio_bytes(&state, &settings, &mut track).await?;
+            let codec = track.codec.clone().unwrap_or_else(|| "mp3".to_string());
+            (b, codec)
         }
     };
 
@@ -1242,7 +1117,7 @@ async fn mirror_like_to_spotify(state: &AppState, track: &Track, liked: bool) ->
             })
             .await?;
             if let Some(idx) =
-                matching::pick_best_match(&results, &track.title, &artist_main, track.duration_ms)
+                matching::pick_best_match(&results, &track.title, &track.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>().join(" "), track.duration_ms)
             {
                 let raw = results[idx].id.strip_prefix("sp:").unwrap_or(&results[idx].id);
                 found = Some(raw.to_string());
@@ -1317,7 +1192,7 @@ async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> 
                 .await
                 .map_err(|e| e.to_string())?;
             if let Some(idx) =
-                matching::pick_best_match(&results, &track.title, &artist_main, track.duration_ms)
+                matching::pick_best_match(&results, &track.title, &track.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>().join(" "), track.duration_ms)
             {
                 found = Some(results[idx].id.clone());
                 break;
@@ -1389,7 +1264,7 @@ async fn mirror_like_to_soundcloud(state: &AppState, track: &Track, liked: bool)
                 r.available = true;
             }
             if let Some(idx) =
-                matching::pick_best_match(&results, &track.title, &artist_main, track.duration_ms)
+                matching::pick_best_match(&results, &track.title, &track.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>().join(" "), track.duration_ms)
             {
                 found = Some(results[idx].id.clone());
                 break;
@@ -2778,6 +2653,166 @@ async fn spotify_playlist_remove_track(
 }
 
 
+/// Resolves audio bytes for a Spotify track through free sources.
+///
+/// Order:
+///  1. Яндекс Музыка — full quality, but only with a saved Yandex token;
+///  2. SoundCloud — strict fuzzy match (artist + title + duration);
+///  3. Яндекс Музыка anonymous search — works without a token, but Yandex
+///     only hands out a 30-second preview for anonymous requests;
+///  4. Spotify's own preview URL, if the track carries one.
+/// A wrong song is never played: the matcher rejects candidates whose artist
+/// or duration doesn't fit.
+async fn resolve_spotify_audio_bytes(
+    state: &AppState,
+    settings: &AppSettings,
+    track: &mut Track,
+) -> Result<Vec<u8>, String> {
+    let artist_first = track.artists.first().map(|a| a.name.clone()).unwrap_or_default();
+    let artist_all = track
+        .artists
+        .iter()
+        .map(|a| a.name.clone())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let artist_all = if artist_all.trim().is_empty() {
+        artist_first.clone()
+    } else {
+        artist_all
+    };
+    let q = format!("{artist_first} {}", track.title).trim().to_string();
+    if q.is_empty() {
+        return Err("Не удалось определить название трека Spotify".into());
+    }
+
+    // 1) Yandex Music with a token: full track / chosen quality.
+    if !settings.yandex_token.is_empty() {
+        if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
+            if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                .and_then(|i| found.get(i))
+            {
+                if let Ok((url, bitrate, codec)) = yandex::get_stream_url(
+                    &state.ym_client,
+                    &settings.yandex_token,
+                    &best.id,
+                    &settings.audio_quality,
+                )
+                .await
+                {
+                    eprintln!(
+                        "[spotify-resolve] '{}' -> yandex '{}' by {:?}",
+                        track.title,
+                        best.title,
+                        best.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>()
+                    );
+                    if let Ok(resp) = state.ym_client.get(&url).send().await {
+                        if let Ok(b) = resp.bytes().await {
+                            track.bitrate = Some(bitrate);
+                            track.codec = Some(codec);
+                            if track.background_video_url.is_none() {
+                                track.background_video_url = best.background_video_url.clone();
+                            }
+                            return Ok(b.to_vec());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2) SoundCloud with strict matching.
+    {
+        let sc_c = state.sc_client.lock().unwrap().clone();
+        let mut cid = settings.soundcloud_client_id.clone();
+        if cid.is_empty() {
+            if let Ok(discovered) = soundcloud::discover_client_id(&sc_c).await {
+                cid = discovered;
+            }
+        }
+        if !cid.is_empty() {
+            if let Ok(mut found) =
+                soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await
+            {
+                for t in found.iter_mut() {
+                    t.available = true;
+                }
+                if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                    .and_then(|i| found.get(i))
+                {
+                    eprintln!(
+                        "[spotify-resolve] '{}' -> soundcloud '{}' by {:?}",
+                        track.title,
+                        best.title,
+                        best.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>()
+                    );
+                    if let Ok((sc_b, sc_codec)) = soundcloud::fetch_track_audio_bytes(
+                        &sc_c,
+                        &cid,
+                        &settings.soundcloud_oauth_token,
+                        &best.id,
+                        best.stream_url.as_deref(),
+                    )
+                    .await
+                    {
+                        track.bitrate = Some(128);
+                        track.codec = Some(sc_codec);
+                        if track.background_video_url.is_none() {
+                            track.background_video_url = best.background_video_url.clone();
+                        }
+                        return Ok(sc_b);
+                    }
+                }
+            }
+        }
+    }
+
+    // 3) Yandex anonymous (30s preview) — better than failing when the track is
+    //    missing on SoundCloud and no Yandex account is linked.
+    if settings.yandex_token.is_empty() {
+        if let Ok(found) = yandex::search(&state.ym_client, "", &q).await {
+            if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                .and_then(|i| found.get(i))
+            {
+                if let Ok((url, _, codec)) =
+                    yandex::get_stream_url(&state.ym_client, "", &best.id, "normal").await
+                {
+                    eprintln!(
+                        "[spotify-resolve] '{}' -> yandex-anon(pool) '{}' by {:?}",
+                        track.title,
+                        best.title,
+                        best.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>()
+                    );
+                    if let Ok(resp) = state.ym_client.get(&url).send().await {
+                        if let Ok(b) = resp.bytes().await {
+                            track.bitrate = Some(128);
+                            track.codec = Some(codec);
+                            return Ok(b.to_vec());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 4) Spotify's own preview URL, if present.
+    if let Some(preview_url) = &track.stream_url {
+        let sp_c = state.sp_client.lock().unwrap().clone();
+        track.codec = Some("mp3".to_string());
+        let b = sp_c
+            .get(preview_url)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .bytes()
+            .await
+            .map_err(|e| e.to_string())?
+            .to_vec();
+        return Ok(b);
+    }
+
+    Err("Не удалось найти аудиопоток для этого трека Spotify: нет подходящего совпадения в Яндекс Музыке и SoundCloud. Войдите в Яндекс Музыку (Настройки → Аккаунты) для полного доступа.".into())
+}
+
 async fn resolve_via_soundcloud_fallback(
     state: &State<'_, AppState>,
     settings: &AppSettings,
@@ -2794,14 +2829,22 @@ async fn resolve_via_soundcloud_fallback(
         return Err("Нет доступа к потоку (нужен SoundCloud client_id или подписка)".into());
     }
     let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+    let artist_all = track
+        .artists
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
     let q = format!("{artist_q} {}", track.title).trim().to_string();
-    let found = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q)
+    let mut found = soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q)
         .await
         .map_err(|e| e.to_string())?;
-    let best = found
-        .into_iter()
-        .find(|t| t.available)
+    for t in found.iter_mut() {
+        t.available = true; // search results are streamable even if transcoding info is absent
+    }
+    let idx = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
         .ok_or_else(|| "Трек не найден в бесплатных источниках".to_string())?;
+    let best = &found[idx];
     soundcloud::fetch_track_audio_bytes(
         &sc_c,
         &cid,

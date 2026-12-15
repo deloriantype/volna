@@ -83,20 +83,29 @@ pub fn similarity(a: &str, b: &str) -> f32 {
 }
 
 /// Combined score of a candidate against the wanted title/artist/duration.
+///
+/// Strict on purpose: streaming a wrong song is worse than finding nothing.
+/// A candidate is rejected outright when
+///   * the title similarity is below 0.5,
+///   * the artist does not match at all (similarity < 0.34) — e.g. "Ice Peak"
+///     by another artist must never stand in for "Ice Peak" by Taxodus,
+///   * the duration differs by more than 25 seconds.
+/// All artists of the candidate are compared (a track credited to
+/// "Taxodus, KAGEBUNNY" matches a query for just "Taxodus").
 pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms: u64) -> f32 {
     let q_title = normalize_text(title);
     let q_artist = normalize_text(artist);
     let c_title = normalize_text(&candidate.title);
-    let c_artist = normalize_text(
-        &candidate
-            .artists
-            .first()
-            .map(|a| a.name.clone())
-            .unwrap_or_default(),
-    );
+    let cand_artists = candidate
+        .artists
+        .iter()
+        .map(|a| a.name.clone())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let c_artist = normalize_text(&cand_artists);
 
     let title_sim = similarity(&q_title, &c_title);
-    if title_sim < 0.34 {
+    if title_sim < 0.5 {
         return 0.0;
     }
     let artist_sim = if q_artist.is_empty() {
@@ -104,14 +113,20 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
     } else {
         similarity(&q_artist, &c_artist)
     };
+    if !q_artist.is_empty() && artist_sim < 0.34 {
+        return 0.0;
+    }
     let dur_sim = if duration_ms > 0 && candidate.duration_ms > 0 {
         let delta_sec = (duration_ms as f64 - candidate.duration_ms as f64).abs() / 1000.0;
+        if delta_sec > 25.0 {
+            return 0.0;
+        }
         (1.0 - delta_sec / 25.0).clamp(0.0, 1.0) as f32
     } else {
         0.5
     };
 
-    0.55 * title_sim + 0.30 * artist_sim + 0.15 * dur_sim
+    0.55 * title_sim + 0.33 * artist_sim + 0.12 * dur_sim
 }
 
 /// Returns the index of the best matching available candidate, if any is good enough.
@@ -134,7 +149,7 @@ pub fn pick_best_match(
             best = Some((i, score));
         }
     }
-    best.filter(|(_, s)| *s >= 0.5).map(|(i, _)| i)
+    best.filter(|(_, s)| *s >= 0.62).map(|(i, _)| i)
 }
 
 #[cfg(test)]
@@ -195,6 +210,31 @@ mod tests {
             215_218,
         );
         assert_eq!(idx, Some(0));
+    }
+
+    #[test]
+    fn rejects_same_title_by_wrong_artist() {
+        // SoundCloud search for "Taxodus Ice Peak" returns other people's "Ice Peak"
+        let candidates = vec![track("Ice Peak", "SILLYDUFFER", 208_771)];
+        assert_eq!(
+            pick_best_match(&candidates, "Ice Peak", "Taxodus, KAGEBUNNY, Solvein", 272_000),
+            None
+        );
+    }
+
+    #[test]
+    fn matches_when_one_of_several_artists_coincides() {
+        let candidates = vec![track("Ice Peak", "Taxodus, KAGEBUNNY, Solvein", 272_870)];
+        assert_eq!(
+            pick_best_match(&candidates, "Ice Peak", "Taxodus", 272_000),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn rejects_far_duration() {
+        let candidates = vec![track("Atomic", "Taxodus", 420_000)];
+        assert_eq!(pick_best_match(&candidates, "Atomic", "Taxodus", 138_000), None);
     }
 
     #[test]
