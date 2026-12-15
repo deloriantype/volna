@@ -30,15 +30,23 @@ body {
 }
 
 #app {
+  position: relative;
+  isolation: isolate;
+  contain: paint;
   width: 100%;
   height: 100%;
   overflow: hidden;
   background: #0d0d14;
   border-radius: 14px;
+  clip-path: inset(0 round 14px);
+  border: none;
+  outline: none;
+  box-shadow: none;
 }
 
 html.win-maximized #app {
   border-radius: 0;
+  clip-path: none;
 }
 
 ::-webkit-scrollbar {
@@ -384,6 +392,193 @@ html[data-style="persona"][data-mode="light"] .stage-root {
 html[data-style="persona"][data-mode="light"] .fs-root .btn-ghost,
 html[data-style="persona"][data-mode="light"] .stage-root .btn-ghost {
   color: rgba(255, 255, 255, 0.85);
+}
+
+/* ── Unified Light Mode Contrast Fixes (Apple Light + Persona Light) ── */
+html[data-mode="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(17, 19, 28, 0.2);
+}
+html[data-mode="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(17, 19, 28, 0.36);
+}
+html[data-mode="light"] .right-col {
+  background: rgba(255, 255, 255, 0.24) !important;
+}
+html[data-mode="light"] .content-topbar {
+  background: rgba(255, 255, 255, 0.32) !important;
+  border-bottom-color: rgba(17, 19, 28, 0.08) !important;
+}
+html[data-mode="light"] .win-btn,
+html[data-mode="light"] .nav-arr,
+html[data-mode="light"] .topbar-search {
+  background: rgba(17, 19, 28, 0.07) !important;
+  color: rgba(17, 19, 28, 0.82) !important;
+  border-color: rgba(17, 19, 28, 0.12) !important;
+}
+html[data-mode="light"] .win-btn:hover,
+html[data-mode="light"] .nav-arr:hover:not(:disabled),
+html[data-mode="light"] .topbar-search:hover {
+  background: rgba(17, 19, 28, 0.13) !important;
+  color: #11131c !important;
+}
+html[data-mode="light"] .win-btn.close:hover {
+  background: rgba(239, 68, 68, 0.88) !important;
+  color: #fff !important;
+}
+html[data-mode="light"] .sec-label,
+html[data-mode="light"] .sec-sub,
+html[data-mode="light"] .empty-artists,
+html[data-mode="light"] .time-sub,
+html[data-mode="light"] .sq-sub,
+html[data-mode="light"] .chart-pos,
+html[data-mode="light"] .chart-art,
+html[data-mode="light"] .chart-dur,
+html[data-mode="light"] .track-row .idx,
+html[data-mode="light"] .track-row .artists,
+html[data-mode="light"] .track-row .album,
+html[data-mode="light"] .track-row .dur,
+html[data-mode="light"] .track-row .ver,
+html[data-mode="light"] .playerbar .artist,
+html[data-mode="light"] .playerbar .time-readout,
+html[data-mode="light"] .playerbar .empty-track,
+html[data-mode="light"] .art-hero .sub,
+html[data-mode="light"] .art-hero .bi-stats,
+html[data-mode="light"] .art-hero .desc,
+html[data-mode="light"] .album-hero .sub,
+html[data-mode="light"] .album-hero .lbl,
+html[data-mode="light"] .alb-s,
+html[data-mode="light"] .pl-sub,
+html[data-mode="light"] .detail-sub,
+html[data-mode="light"] .q-art,
+html[data-mode="light"] .q-dur,
+html[data-mode="light"] .q-empty,
+html[data-mode="light"] .eq-title p,
+html[data-mode="light"] .eq-sec .sec-label,
+html[data-mode="light"] .qual-sec .sec-label,
+html[data-mode="light"] .fx-card .sec-label,
+html[data-mode="light"] .band-db,
+html[data-mode="light"] .band-hz,
+html[data-mode="light"] .empty,
+html[data-mode="light"] .loading,
+html[data-mode="light"] .skin-card span {
+  color: rgba(17, 19, 28, 0.66) !important;
+}
+html[data-mode="light"] .pin-group,
+html[data-mode="light"] .acc-name,
+html[data-mode="light"] .time-row,
+html[data-mode="light"] .dpi-pill,
+html[data-mode="light"] .track-row .name,
+html[data-mode="light"] .sq-title,
+html[data-mode="light"] .chart-title,
+html[data-mode="light"] .chart-row,
+html[data-mode="light"] .art-hero h1,
+html[data-mode="light"] .album-hero h1,
+html[data-mode="light"] .alb-card,
+html[data-mode="light"] .alb-t,
+html[data-mode="light"] .pl-card,
+html[data-mode="light"] .pl-title,
+html[data-mode="light"] .col-header h1,
+html[data-mode="light"] .detail-title,
+html[data-mode="light"] .idle-head,
+html[data-mode="light"] .hist-go,
+html[data-mode="light"] .q-item,
+html[data-mode="light"] .kv b,
+html[data-mode="light"] .drawer h4,
+html[data-mode="light"] .skin-card,
+html[data-mode="light"] .skin-card b,
+html[data-mode="light"] .hk-row,
+html[data-mode="light"] .eq-title h3,
+html[data-mode="light"] .toast {
+  color: #11131c !important;
+}
+html[data-mode="light"] .pin-group,
+html[data-mode="light"] .sq-card,
+html[data-mode="light"] .fy-pill:not(.active),
+html[data-mode="light"] .plat-pill:not(.active),
+html[data-mode="light"] .follow-btn:not(.followed),
+html[data-mode="light"] .filter-pills button:not(.active),
+html[data-mode="light"] .col-tabs button:not(.active),
+html[data-mode="light"] .hist-chip,
+html[data-mode="light"] .pl-card,
+html[data-mode="light"] .qual-pills button:not(.active),
+html[data-mode="light"] .preset-btn:not(.active),
+html[data-mode="light"] .hk-row,
+html[data-mode="light"] .skin-card:not(.active),
+html[data-mode="light"] .kv {
+  background: rgba(255, 255, 255, 0.72) !important;
+  border-color: rgba(17, 19, 28, 0.12) !important;
+  color: rgba(17, 19, 28, 0.82) !important;
+}
+html[data-mode="light"] .col-tabs button.active,
+html[data-mode="light"] .filter-pills button.active,
+html[data-mode="light"] .qual-pills button.active,
+html[data-mode="light"] .preset-btn.active {
+  background: rgba(var(--dw-b), 0.22) !important;
+  border-color: rgb(var(--dw-b)) !important;
+  color: #0b1220 !important;
+}
+html[data-mode="light"] .search-bar,
+html[data-mode="light"] .new-pl-box input,
+html[data-mode="light"] .filter-input,
+html[data-mode="light"] .drawer input,
+html[data-mode="light"] .modal input,
+html[data-mode="light"] .modal select,
+html[data-mode="light"] .hk-btn {
+  background: rgba(255, 255, 255, 0.85) !important;
+  border-color: rgba(17, 19, 28, 0.15) !important;
+  color: #11131c !important;
+}
+html[data-mode="light"] .search-bar input,
+html[data-mode="light"] .go-btn {
+  color: #11131c !important;
+}
+html[data-mode="light"] .play-btn,
+html[data-mode="light"] .play-all,
+html[data-mode="light"] .act-play {
+  background: #11131c !important;
+  color: #fff !important;
+}
+html[data-mode="light"] .play-btn.accent {
+  background: rgb(var(--dw-a)) !important;
+  color: #fff !important;
+}
+html[data-mode="light"] .qual-chip {
+  background: linear-gradient(135deg, rgba(var(--dw-b), 0.22), rgba(var(--dw-c), 0.18)) !important;
+  border-color: rgba(var(--dw-b), 0.7) !important;
+  color: #0f172a !important;
+}
+html[data-mode="light"] .pb-more-menu,
+html[data-mode="light"] .prio-pop {
+  background: rgba(252, 252, 255, 0.94) !important;
+  border-color: rgba(17, 19, 28, 0.14) !important;
+}
+html[data-mode="light"] .pb-mi,
+html[data-mode="light"] .prio-opt {
+  color: #11131c !important;
+}
+html[data-mode="light"] .pb-mi:hover,
+html[data-mode="light"] .prio-opt:hover {
+  background: rgba(17, 19, 28, 0.08) !important;
+}
+/* Keep Wave Hero vibrant dark card so white hero text & FFT canvas always pop in light mode */
+html[data-mode="light"] .hero {
+  background: linear-gradient(135deg, #1b1530, #12172a) !important;
+  color: #fff !important;
+}
+html[data-mode="light"] .hero .hero-h1,
+html[data-mode="light"] .hero .hero-sub,
+html[data-mode="light"] .hero .hero-hint,
+html[data-mode="light"] .hero .hero-live {
+  color: #fff !important;
+}
+html[data-mode="light"] .playerbar .slider {
+  background: rgba(17, 19, 28, 0.18) !important;
+}
+html[data-mode="light"] .playerbar .slider::-webkit-slider-thumb {
+  background: #11131c !important;
+}
+html[data-mode="light"] .top-progress {
+  background: rgba(17, 19, 28, 0.12) !important;
 }
 
 /* -- Like FX particles -- */

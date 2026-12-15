@@ -1,4 +1,7 @@
-use crate::models::{Album, Artist, ArtistDetail, Playlist, SpotifyAccountInfo, Track, TrackSource};
+use crate::models::{
+    Album, Artist, ArtistDetail, LyricsData, LyricsLine, LyricsWord, Playlist, SpotifyAccountInfo,
+    Track, TrackSource,
+};
 use anyhow::{anyhow, Result};
 use base64::Engine;
 use serde_json::{json, Value};
@@ -1584,4 +1587,184 @@ pub async fn search_artist_id(
         return Ok(Some(id.clone()));
     }
     Ok(candidates.into_iter().next().map(|(id, _)| id))
+}
+
+pub async fn set_artist_follow(
+    client: &reqwest::Client,
+    access_token: &str,
+    artist_id: &str,
+    follow: bool,
+) -> Result<()> {
+    if access_token.trim().is_empty() {
+        return Err(anyhow!("Spotify access_token is empty"));
+    }
+    let clean_id = artist_id
+        .trim()
+        .strip_prefix("sp:")
+        .unwrap_or(artist_id.trim());
+    let clean_id = clean_id.strip_prefix("spotify:artist:").unwrap_or(clean_id);
+    if clean_id.is_empty() || clean_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err(anyhow!("Spotify: некорректный id артиста"));
+    }
+
+    let uri = format!("spotify:artist:{clean_id}");
+    let (op, field) = if follow {
+        ("addToLibrary", "addLibraryItems")
+    } else {
+        ("removeFromLibrary", "removeLibraryItems")
+    };
+    if let Ok(v) = pathfinder(
+        client,
+        access_token,
+        op,
+        H_LIB_MUT,
+        json!({ "libraryItemUris": [uri] }),
+    )
+    .await
+    {
+        if check_mutation(&v, field).is_ok() {
+            return Ok(());
+        }
+    }
+
+    let method = if follow { reqwest::Method::PUT } else { reqwest::Method::DELETE };
+    let resp = client
+        .request(method, format!("{SP_API}/me/following"))
+        .bearer_auth(access_token.trim())
+        .timeout(API_TIMEOUT)
+        .query(&[("type", "artist"), ("ids", clean_id)])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(api_error("follow artist", resp).await);
+    }
+    Ok(())
+}
+
+pub async fn get_color_lyrics(
+    client: &reqwest::Client,
+    access_token: &str,
+    track_id: &str,
+) -> Option<LyricsData> {
+    if access_token.trim().is_empty() {
+        return None;
+    }
+    let clean_id = clean_track_id(track_id);
+    if clean_id.is_empty() || clean_id.contains(':') || clean_id.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let url = format!(
+        "https://spclient.wg.spotify.com/color-lyrics/v2/track/{clean_id}?format=json&vocalRemoval=false&market=from_token"
+    );
+    let resp = client
+        .get(&url)
+        .timeout(API_TIMEOUT)
+        .bearer_auth(access_token.trim())
+        .header("app-platform", "WebPlayer")
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let json: Value = resp.json().await.ok()?;
+    let lyr = json.get("lyrics")?;
+    let sync_type = lyr.get("syncType").and_then(|s| s.as_str()).unwrap_or("");
+    let raw_lines = lyr.get("lines").and_then(|l| l.as_array())?;
+    let is_synced_type = sync_type == "LINE_SYNCED" || sync_type == "SYLLABLE_SYNCED";
+    let mut parsed_entries: Vec<(LyricsLine, Option<u64>)> = Vec::new();
+    let mut plain_lines: Vec<String> = Vec::new();
+
+    for item in raw_lines {
+        let text = item
+            .get("words")
+            .and_then(|w| w.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let is_pause_marker = text.is_empty() || text.chars().all(|c| "♪♫•.…- ".contains(c));
+        if is_pause_marker && !is_synced_type {
+            continue;
+        }
+        if !is_pause_marker {
+            plain_lines.push(text.clone());
+        }
+        let start_ms = item
+            .get("startTimeMs")
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+            })
+            .unwrap_or(0);
+        let end_ms = item.get("endTimeMs").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+        });
+        let words: Vec<LyricsWord> = if is_pause_marker {
+            Vec::new()
+        } else {
+            item.get("syllables")
+                .and_then(|s| s.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|sy| {
+                            let w_txt = sy.get("words").and_then(|w| w.as_str())?.trim();
+                            if w_txt.is_empty() {
+                                return None;
+                            }
+                            let t = sy
+                                .get("startTimeMs")
+                                .and_then(|v| {
+                                    v.as_u64()
+                                        .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+                                })
+                                .unwrap_or(start_ms);
+                            Some(LyricsWord {
+                                time_ms: t,
+                                text: w_txt.to_string(),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        parsed_entries.push((
+            LyricsLine {
+                time_ms: start_ms,
+                text: if is_pause_marker { String::new() } else { text },
+                words,
+            },
+            end_ms,
+        ));
+    }
+
+    let mut lines: Vec<LyricsLine> = Vec::with_capacity(parsed_entries.len());
+    for (idx, (line, end_ms)) in parsed_entries.iter().enumerate() {
+        lines.push(line.clone());
+        if let Some(end_t) = end_ms {
+            if *end_t > line.time_ms && !line.text.is_empty() {
+                let next_start = parsed_entries.get(idx + 1).map(|(nl, _)| nl.time_ms);
+                let gap = next_start.map(|ns| ns.saturating_sub(*end_t)).unwrap_or(1000);
+                if gap > 600 {
+                    lines.push(LyricsLine {
+                        time_ms: *end_t,
+                        text: String::new(),
+                        words: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
+
+    if plain_lines.is_empty() {
+        return None;
+    }
+    let is_synced = is_synced_type && !lines.is_empty();
+    Some(LyricsData {
+        synced: is_synced,
+        lines: if is_synced { lines } else { Vec::new() },
+        plain: Some(plain_lines.join("\n")),
+        source: "spotify".to_string(),
+    })
 }

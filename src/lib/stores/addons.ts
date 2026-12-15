@@ -139,7 +139,8 @@ export const DEFAULT_ADDONS_CONFIG: AddonsConfig = {
     backingFx: true,
     chantFx: 'auto',
     lyricsStyle: 'apple',
-    lyricsOffset: 100,
+    lyricsOffset: 0,
+    lyricsOffsetCalibrated: true,
     vocalSync: true,
     hotkeys: true,
     showButton: false,
@@ -206,38 +207,17 @@ export const ADDONS_META: AddonMeta[] = [
     sections: [
       {
         num: 1,
-        title: 'Визуализация',
+        title: 'Пульсация и реакция на звук',
         items: [
-          { id: 'speakerOutside', name: 'Динамик вне сцены', description: 'Показывать сабвуфер и волны вне сцены', type: 'boolean' },
           { id: 'shockwaves', name: 'Ударные волны', description: 'Кольца, расходящиеся на ударах бочки', type: 'boolean' },
-          {
-            id: 'waveStyle',
-            name: 'Вид волн',
-            type: 'select',
-            options: [
-              { value: 'neon', label: 'Неон' },
-              { value: 'classic', label: 'Классика' },
-            ],
-          },
-          { id: 'vizOpacity', name: 'Яркость визуализации (%)', type: 'slider', min: 0, max: 100, step: 5 },
-          { id: 'vizSize', name: 'Размер (%)', type: 'slider', min: 40, max: 220, step: 10 },
+          { id: 'quakeAmp', name: 'Сила тряски (%)', type: 'slider', min: 0, max: 300, step: 10 },
+          { id: 'shake', name: 'Тряска на ударах', type: 'boolean' },
+          { id: 'coverPulse', name: 'Пульсация обложки в плеере', type: 'boolean' },
+          { id: 'edgeFlash', name: 'Вспышка по краям', type: 'boolean' },
         ],
       },
       {
         num: 2,
-        title: 'Пульсация',
-        items: [
-          { id: 'quake', name: 'Качать интерфейс', description: 'Интерфейс слегка увеличивается в такт', type: 'boolean' },
-          { id: 'quakeNavbar', name: 'Качать и меню слева', type: 'boolean' },
-          { id: 'quakeAmp', name: 'Сила (%)', type: 'slider', min: 0, max: 300, step: 10 },
-          { id: 'shake', name: 'Тряска на ударах', type: 'boolean' },
-          { id: 'coverPulse', name: 'Пульсация обложки в плеере', type: 'boolean' },
-          { id: 'edgeFlash', name: 'Вспышка по краям', type: 'boolean' },
-          { id: 'sensitivity', name: 'Чувствительность (%)', type: 'slider', min: 50, max: 200, step: 10 },
-        ],
-      },
-      {
-        num: 3,
         title: 'Цвета',
         items: [
           {
@@ -267,15 +247,7 @@ export const ADDONS_META: AddonMeta[] = [
         ],
       },
       {
-        num: 4,
-        title: 'Apple Music и интерфейс',
-        items: [
-          { id: 'appleMusicFs', name: 'Полноэкранный плеер Apple Music (macOS)', type: 'boolean' },
-          { id: 'appleMusicUi', name: 'Стиль Apple Music (macOS) для интерфейса', type: 'boolean' },
-        ],
-      },
-      {
-        num: 5,
+        num: 3,
         title: 'Фон и стекло',
         items: [
           { id: 'appBg', name: 'Обложка на фоне', description: 'Обложка текущего трека за всем интерфейсом', type: 'boolean' },
@@ -302,7 +274,7 @@ export const ADDONS_META: AddonMeta[] = [
         ],
       },
       {
-        num: 6,
+        num: 4,
         title: 'Форма и границы',
         items: [
           { id: 'radiusOn', name: 'Своё скругление', type: 'boolean' },
@@ -320,13 +292,12 @@ export const ADDONS_META: AddonMeta[] = [
           },
           { id: 'bordersMain', name: 'Границы у панелей', type: 'boolean' },
           { id: 'bordersPlayer', name: 'Граница у плеера', type: 'boolean' },
-          { id: 'vibeCoverSwap', name: '«Моя волна»: обложка вместо фото', type: 'boolean' },
           { id: 'progressBg', name: 'Прогресс на фоне плеера', type: 'boolean' },
           { id: 'progressOpacity', name: 'Яркость прогресса (%)', type: 'slider', min: 5, max: 80, step: 5 },
         ],
       },
       {
-        num: 7,
+        num: 5,
         title: 'Эффекты фона',
         items: [
           { id: 'noise', name: 'Зерно', type: 'slider', min: 0, max: 50, step: 5 },
@@ -335,7 +306,7 @@ export const ADDONS_META: AddonMeta[] = [
         ],
       },
       {
-        num: 8,
+        num: 6,
         title: 'Полноэкранный плеер',
         items: [
           {
@@ -378,7 +349,7 @@ export const ADDONS_META: AddonMeta[] = [
         ],
       },
       {
-        num: 9,
+        num: 7,
         title: 'Частицы',
         items: [
           { id: 'particles', name: 'Частицы', type: 'boolean' },
@@ -390,11 +361,10 @@ export const ADDONS_META: AddonMeta[] = [
         ],
       },
       {
-        num: 10,
+        num: 8,
         title: 'Сцена',
         items: [
-          { id: 'stageEnabled', name: 'Расширенная сцена', type: 'boolean' },
-          { id: 'controls', name: 'Кнопки на обложке', type: 'boolean' },
+          { id: 'controls', name: 'Кнопки на виниле в центре', type: 'boolean' },
           {
             id: 'stageLayout',
             name: 'Режим сцены',
@@ -411,7 +381,7 @@ export const ADDONS_META: AddonMeta[] = [
         ],
       },
       {
-        num: 11,
+        num: 9,
         title: 'Сцена: фон',
         items: [
           {
@@ -428,11 +398,10 @@ export const ADDONS_META: AddonMeta[] = [
         ],
       },
       {
-        num: 12,
+        num: 10,
         title: 'Сцена: текст песни',
         items: [
           { id: 'lyrics', name: 'Показывать текст', type: 'boolean' },
-          { id: 'extLyrics', name: 'Текст из LRCLIB / Genius', type: 'boolean' },
           { id: 'autoLyrics', name: 'Открывать текст автоматически', type: 'boolean' },
           {
             id: 'vocalSync',
@@ -515,14 +484,13 @@ export const ADDONS_META: AddonMeta[] = [
               { value: 'hl', label: 'Пустые буквы (контур)' },
             ],
           },
-          { id: 'lyricsOffset', name: 'Опережение текста (мс)', type: 'slider', min: -500, max: 500, step: 25 },
+          { id: 'lyricsOffset', name: 'Смещение синхронизации текста (мс)', type: 'slider', min: -500, max: 500, step: 10 },
         ],
       },
       {
-        num: 13,
-        title: 'Управление и производительность',
+        num: 11,
+        title: 'Производительность и отладка',
         items: [
-          { id: 'hotkeys', name: 'Горячие клавиши', type: 'boolean' },
           { id: 'showButton', name: 'Кнопка «Сцена»', type: 'boolean' },
           {
             id: 'perfProfile',
@@ -567,9 +535,7 @@ export const ADDONS_META: AddonMeta[] = [
         title: 'Плейлисты',
         items: [
           { id: 'trackNumbers', name: 'Порядковый номер треков', type: 'boolean' },
-          { id: 'trackAddedDate', name: 'Дата добавления трека', type: 'boolean' },
           { id: 'totalDuration', name: 'Количество и длительность треков', type: 'boolean' },
-          { id: 'privateIcon', name: 'Иконка приватного плейлиста', type: 'boolean' },
         ],
       },
       {
@@ -604,15 +570,7 @@ export const ADDONS_META: AddonMeta[] = [
     accent: '#22c55e',
     iconBg: 'linear-gradient(135deg, #27272a, #09090b)',
     iconLabel: 'FCK',
-    sections: [
-      {
-        num: 1,
-        title: 'Основные',
-        items: [
-          { id: 'liteMode', name: 'Упрощённый режим (подменять только аудио)', type: 'boolean' },
-        ],
-      },
-    ],
+    sections: [],
   },
   {
     id: 'slopless',
@@ -711,6 +669,13 @@ export function mergeAddonsConfig(raw: any): AddonsConfig {
   const out: any = {};
   for (const key of Object.keys(DEFAULT_ADDONS_CONFIG) as AddonId[]) {
     out[key] = { ...DEFAULT_ADDONS_CONFIG[key], ...(raw?.[key] ?? {}) };
+  }
+  // Сброс старого захардкоженного сдвига +100ms на 0ms при первом обновлении до откалиброванной версии
+  if (out.drainwave && !raw?.drainwave?.lyricsOffsetCalibrated) {
+    if (out.drainwave.lyricsOffset === 100 || out.drainwave.lyricsOffset == null) {
+      out.drainwave.lyricsOffset = 0;
+    }
+    out.drainwave.lyricsOffsetCalibrated = true;
   }
   return out as AddonsConfig;
 }

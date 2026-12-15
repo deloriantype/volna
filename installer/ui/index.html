@@ -21,13 +21,12 @@
     .shell {
       position: relative; width: 100%; height: 100%;
       border-radius: 18px; overflow: hidden;
+      clip-path: inset(0 round 18px);
       background:
         radial-gradient(60% 60% at 15% 15%, rgba(var(--dw-a), 0.34), transparent 62%),
         radial-gradient(60% 60% at 88% 82%, rgba(var(--dw-b), 0.28), transparent 62%),
-        rgba(12, 12, 18, 0.86);
+        rgba(12, 12, 18, 0.92);
       backdrop-filter: blur(28px) saturate(1.8);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
       display: flex; flex-direction: column;
     }
     .topbar {
@@ -51,10 +50,9 @@
       width: 60px; height: 60px; flex-shrink: 0;
       filter: drop-shadow(0 10px 22px rgba(var(--dw-a), 0.55));
     }
-    .lw { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; animation: drift 3.4s linear infinite; }
-    .lw2 { opacity: 0.55; animation-duration: 4.6s; animation-direction: reverse; }
-    .lw3 { opacity: 0.35; animation-duration: 5.8s; }
-    @keyframes drift { to { transform: translateX(-24px); } }
+    .logo-box img {
+      width: 100%; height: 100%; display: block; border-radius: 14px; object-fit: cover;
+    }
 
     .hero h1 {
       font-size: 26px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.05;
@@ -128,7 +126,7 @@
 <body>
   <div class="shell">
     <header class="topbar" data-tauri-drag-region>
-      <span class="top-title" data-tauri-drag-region>Установщик Volna · v0.2.3</span>
+      <span class="top-title" data-tauri-drag-region>Установщик Volna · v0.2.4</span>
       <div class="win-btns">
         <button class="wbtn" id="minBtn" title="Свернуть">—</button>
         <button class="wbtn close" id="closeBtn" title="Закрыть">✕</button>
@@ -138,24 +136,8 @@
     <main class="body">
       <div class="hero">
         <div class="logo-box">
-          <svg viewBox="0 0 40 40" width="60" height="60">
-            <defs>
-              <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="rgb(80,160,255)"/>
-                <stop offset="1" stop-color="rgb(255,90,160)"/>
-              </linearGradient>
-              <clipPath id="cp"><rect x="2" y="2" width="36" height="36" rx="11"/></clipPath>
-            </defs>
-            <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#lg)"/>
-            <g clip-path="url(#cp)">
-              <path class="lw" d="M-12 24 C-6 12 0 12 6 24 S18 36 24 24 S36 12 42 24 S54 36 60 24"/>
-              <path class="lw lw2" d="M-12 19 C-6 8 0 8 6 19 S18 30 24 19 S36 8 42 19 S54 30 60 19"/>
-              <path class="lw lw3" d="M-12 29 C-6 18 0 18 6 29 S18 40 24 29 S36 18 42 29 S54 40 60 29"/>
-            </g>
-            <rect x="2" y="2" width="36" height="36" rx="11" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1"/>
-          </svg>
+          <img src="volna-icon.png" alt="Volna" />
         </div>
-        <div>
           <h1>Volna Music</h1>
           <p>Яндекс Музыка + SoundCloud + Spotify · Apple Music Liquid Glass &amp; DrainWave</p>
         </div>
@@ -181,7 +163,7 @@
       <div class="card" id="manageCard" style="display:none">
         <div>
           <div class="lbl">Обнаружена установленная Volna</div>
-          <div class="inst-info" id="instVer">Версия: 0.2.3</div>
+          <div class="inst-info" id="instVer">Версия: 0.2.4</div>
           <div class="inst-path" id="instPath"></div>
         </div>
         <label class="chk"><input type="checkbox" id="chkLaunchUpd" checked /> Запустить Volna после обновления</label>
@@ -236,7 +218,7 @@
       if (st.installed) {
         mode = 'manage';
         manageCard.style.display = 'flex';
-        document.getElementById('instVer').textContent = 'Установленная версия: ' + (st.installed_version || '0.2.3');
+        document.getElementById('instVer').textContent = 'Установленная версия: ' + (st.installed_version || '0.2.4');
         document.getElementById('instPath').textContent = st.install_dir;
         primaryBtn.textContent = 'Обновить с GitHub';
       } else {

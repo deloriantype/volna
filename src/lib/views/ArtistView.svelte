@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, Play, Loader2 } from 'lucide-svelte';
+  import { ArrowLeft, Play, Loader2, Heart, Check } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { player, type ArtistDetail } from '../stores/player.svelte';
   import TrackRow from '../components/TrackRow.svelte';
@@ -19,8 +19,32 @@
   let switchLoading = $state(false);
   let switchError = $state<string | null>(null);
   let unavailable = $state<Partial<Record<Platform, string>>>({});
+  let followBusy = $state(false);
   let showAllTracks = $state(false);
   const bi = $derived(player.addons.betterinfo);
+
+  const isFollowed = $derived(detail ? player.isArtistFollowed(detail.source, detail.id) : false);
+  const canFollowCurrent = $derived.by(() => {
+    if (!detail) return false;
+    if (detail.source === 'yandex') return !!player.settings?.yandex_token?.trim();
+    if (detail.source === 'soundcloud') return !!player.settings?.soundcloud_oauth_token?.trim();
+    return hasSpotifyAuth;
+  });
+
+  async function onFollowClick() {
+    if (!detail || followBusy || !canFollowCurrent) return;
+    followBusy = true;
+    try {
+      await player.toggleFollowArtist({
+        id: detail.id,
+        name: detail.name,
+        cover_url: detail.cover_url,
+        source: detail.source,
+      });
+    } finally {
+      followBusy = false;
+    }
+  }
 
   const platformCache = new Map<string, ArtistDetail | 'not_found'>();
   let reqSeq = 0;
@@ -237,14 +261,43 @@
         {#if bi.enabled && bi.artistDesc && detail.description}
           <p class="desc">{detail.description}</p>
         {/if}
-        {#if detail.top_tracks.length > 0}
+        <div class="hero-actions-row">
+          {#if detail.top_tracks.length > 0}
+            <button
+              class="play-all"
+              onclick={() => detail && player.playTrack(detail.top_tracks[0], detail.top_tracks, 0)}
+            >
+              <Play size={16} fill="currentColor" /> Слушать популярное
+            </button>
+          {/if}
           <button
-            class="play-all"
-            onclick={() => detail && player.playTrack(detail.top_tracks[0], detail.top_tracks, 0)}
+            type="button"
+            class="follow-btn p-{detail.source}"
+            class:followed={isFollowed}
+            disabled={followBusy || !canFollowCurrent}
+            title={!canFollowCurrent
+              ? `Войдите в ${detail.source === 'yandex' ? 'Яндекс Музыку' : detail.source === 'spotify' ? 'Spotify' : 'SoundCloud'}`
+              : isFollowed
+                ? 'Убрать подписку / открепить'
+                : 'Подписаться / закрепить артиста'}
+            onclick={onFollowClick}
           >
-            <Play size={16} fill="currentColor" /> Слушать популярное
+            {#if isFollowed}
+              <Check size={15} />
+            {:else}
+              <Heart size={15} />
+            {/if}
+            <span>
+              {#if detail.source === 'yandex'}
+                {isFollowed ? 'В закрепе ЯМ' : 'Закрепить в ЯМ'}
+              {:else if detail.source === 'spotify'}
+                {isFollowed ? 'Вы подписаны' : 'Follow в Spotify'}
+              {:else}
+                {isFollowed ? 'Вы подписаны' : 'Подписаться в SC'}
+              {/if}
+            </span>
           </button>
-        {/if}
+        </div>
       </div>
     </div>
 
@@ -364,9 +417,54 @@
     font-size: 12px; color: rgba(255,255,255,0.52); margin-top: 6px;
     display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
+  .hero-actions-row {
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
   .play-all {
-    margin-top: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px;
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px;
     border-radius: 99px; border: none; background: #fff; color: #0b0b12; font-weight: 700; font-size: 13px; font-family: inherit; cursor: pointer;
+  }
+  .follow-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 16px;
+    border-radius: 99px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.08);
+    color: #fff;
+    font-weight: 700;
+    font-size: 12.5px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  }
+  .follow-btn:hover:not(:disabled) {
+    background: rgba(255,255,255,0.16);
+    transform: translateY(-1px);
+  }
+  .follow-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .follow-btn.followed.p-yandex {
+    background: #ffdb4d;
+    border-color: #ffdb4d;
+    color: #111;
+  }
+  .follow-btn.followed.p-spotify {
+    background: #1db954;
+    border-color: #1db954;
+    color: #08120b;
+  }
+  .follow-btn.followed.p-soundcloud {
+    background: #fb923c;
+    border-color: #fb923c;
+    color: #180b04;
   }
   .sec { display: flex; flex-direction: column; gap: 10px; }
   .sec-head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

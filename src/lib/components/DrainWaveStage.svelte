@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, Play, Pause, SkipBack, SkipForward, Heart } from 'lucide-svelte';
+  import { X, Play, Pause, SkipBack, SkipForward, Heart, Shuffle, Repeat } from 'lucide-svelte';
   import { player, formatTime, type Track } from '../stores/player.svelte';
   import {
     ANIMS,
@@ -33,7 +33,12 @@
   let vidOk = $state(false);
   let seekDragging = $state(false);
   let seekPreviewRatio = $state<number | null>(null);
+  let bottomControlsHover = $state(false);
   let hudText = $state('');
+
+  function toggleRepeat() {
+    player.repeat = player.repeat === 'none' ? 'all' : player.repeat === 'all' ? 'one' : 'none';
+  }
 
   let stageRootEl: HTMLDivElement | undefined = $state();
   let dropLightEl: HTMLDivElement | undefined = $state();
@@ -626,17 +631,20 @@
         if (toks[i].bk) base *= 0.78;
         const lastCh = w.slice(-1);
         let pause = 0;
-        if (lastCh === ',') pause = 0.55;
-        else if (lastCh === '—' || lastCh === '–') pause = 0.45;
-        else if (lastCh === ';' || lastCh === ':') pause = 0.65;
-        else if (lastCh === '.' || lastCh === '!' || lastCh === '?' || lastCh === '…') pause = 0.85;
+        if (i < words.length - 1) {
+          if (lastCh === ',') pause = 0.52;
+          else if (lastCh === '—' || lastCh === '–') pause = 0.42;
+          else if (lastCh === ';' || lastCh === ':') pause = 0.6;
+          else if (lastCh === '.' || lastCh === '!' || lastCh === '?' || lastCh === '…') pause = 0.72;
+        }
         return base + pause;
       };
 
       const wt = words.map((w, i) => wordWeight(w, i));
       const totalWeight = wt.reduce((a, b) => a + b, 0) || 1;
-      const naturalSpan = Math.max(0.85, totalWeight * 0.25);
-      const activeSpan = Math.min(lineDur * 0.88, Math.max(lineDur * 0.42, naturalSpan));
+      const naturalSpan = Math.max(0.75, totalWeight * 0.24);
+      const phraseDur = Math.min(lineDur, Math.max(1.05, totalWeight * 0.44) + 0.3);
+      const activeSpan = clamp(naturalSpan, phraseDur * 0.56, Math.min(phraseDur, lineDur) * 0.90);
       let acc = 0;
       const effMode = plan ? plan.mode : (dw.lyricsMode ?? 'words');
       const useCensor = dw.censorFx ?? true;
@@ -1025,16 +1033,25 @@
         lastTelPos = telPos;
       }
 
-      // Compute 300Hz-3.5kHz vocal band energy & onset flux from 60Hz FFT spectrum
+      // Вычисляем реальную энергию вокальных формант (320 Гц - 3.3 кГц, полосы 12..24) и сибилянтов (3.3 - 7.8 кГц, 24..28)
       const spec = player.telemetry.spectrum;
       let vocalEnergy = 0;
-      if (player.isPlaying && spec && spec.length >= 16) {
-        let sum = 0;
-        for (let b = 4; b < 16; b++) sum += spec[b] ?? 0;
-        vocalEnergy = sum / 12;
+      let attackEnergy = 0;
+      if (player.isPlaying && spec && spec.length >= 28) {
+        let lowSum = 0;
+        for (let b = 0; b < 6; b++) lowSum += spec[b] ?? 0;
+        const bassBleed = (lowSum / 6) * 0.22;
+
+        let formSum = 0;
+        for (let b = 12; b < 24; b++) formSum += spec[b] ?? 0;
+        vocalEnergy = Math.max(0, formSum / 12 - bassBleed);
+
+        let sibSum = 0;
+        for (let b = 24; b < 28; b++) sibSum += spec[b] ?? 0;
+        attackEnergy = vocalEnergy * 0.72 + (sibSum / 4) * 0.28;
       }
-      const vocalFlux = Math.max(0, vocalEnergy - prevVocalEnergy);
-      prevVocalEnergy = vocalEnergy;
+      const vocalFlux = Math.max(0, attackEnergy - prevVocalEnergy);
+      prevVocalEnergy = attackEnergy;
       avgVocalFlux = avgVocalFlux * 0.92 + vocalFlux * 0.08;
 
       const rawPulse = player.isPlaying ? player.telemetry.bass : 0;
@@ -1127,13 +1144,13 @@
 
       // Lyrics polling & waiting countdown / intro phrase (synced OR auto-teleprompter)
       const lines = effectiveLines.length > 0 ? effectiveLines : null;
-      const offsetSec = (dw.lyricsOffset ?? 100) / 1000;
+      const offsetSec = (dw.lyricsOffset ?? 0) / 1000;
       const tPos = smoothPos + offsetSec;
 
       if ((dw.lyrics ?? true) && lines && lines.length > 0) {
         let idx = -1;
         for (let i = 0; i < lines.length; i++) {
-          if (lines[i].time_ms / 1000 <= tPos + 0.05) idx = i;
+          if (lines[i].time_ms / 1000 <= tPos + 0.015) idx = i;
           else break;
         }
 
@@ -1443,37 +1460,88 @@
       <div bind:this={kNextEl} class="dws-k-ctx dws-k-next"></div>
     </div>
 
-    <!-- Название трека и артист над полосой прогресса (как в DrainWave/script.js) -->
-    <div id="dw-title">
-      <b id="dw-t1">{track.title}</b>
-      <span id="dw-t2">{track.artists.map((a) => a.name).join(', ')}</span>
-    </div>
+    <!-- Нижний HUD: название трека, скрытые кнопки при наведении между названием и прогресс-баром, полоса прогресса -->
+    <div class="dws-bottom-hud" class:controls-open={bottomControlsHover}>
+      <div id="dw-title">
+        <b id="dw-t1">{track.title}</b>
+        <span id="dw-t2">{track.artists.map((a) => a.name).join(', ')}</span>
+      </div>
 
-    {#if showProgress}
       <div
-        id="dws-prog"
+        class="dws-between-hover"
         role="presentation"
+        onpointerenter={() => (bottomControlsHover = true)}
+        onpointerleave={() => (bottomControlsHover = false)}
         onclick={(e) => e.stopPropagation()}
         ondblclick={(e) => e.stopPropagation()}
       >
-        <span bind:this={progCurEl}>{formatTime(displayRatio * dur)}</span>
-        <div
-          class="dws-prog-hit"
-          role="slider"
-          tabindex="0"
-          aria-label="Перемотка"
-          aria-valuenow={displayRatio}
-          onpointerdown={onSeekDown}
-          onpointermove={onSeekMove}
-          onpointerup={onSeekUp}
-        >
-          <div class="dws-prog-trk">
-            <div bind:this={progBarEl} class="dws-prog-bar" style="transform: scaleX({displayRatio});"></div>
-          </div>
+        <div class="dws-hover-controls" class:visible={bottomControlsHover}>
+          <button
+            class="dws-hb sm"
+            class:on={player.shuffle}
+            onclick={() => (player.shuffle = !player.shuffle)}
+            title="Перемешать"
+          >
+            <Shuffle size={14} />
+          </button>
+          <button class="dws-hb" onclick={() => player.prev()} title="Предыдущий (←)">
+            <SkipBack size={16} fill="currentColor" />
+          </button>
+          <button class="dws-hb dws-hb-play" onclick={() => player.togglePlay()} title="Пауза / играть (Пробел)">
+            {#if player.isPlaying}
+              <Pause size={18} fill="currentColor" />
+            {:else}
+              <Play size={18} fill="currentColor" style="margin-left:2px" />
+            {/if}
+          </button>
+          <button class="dws-hb" onclick={() => player.next()} title="Следующий (→)">
+            <SkipForward size={16} fill="currentColor" />
+          </button>
+          <button
+            class="dws-hb sm"
+            class:on={player.repeat !== 'none'}
+            onclick={toggleRepeat}
+            title="Повтор: {player.repeat}"
+          >
+            <Repeat size={14} />
+          </button>
+          <button
+            class="dws-hb sm dws-hb-like"
+            class:liked={player.isLiked(track)}
+            onclick={() => player.toggleLike(track)}
+            title="Нравится"
+          >
+            <Heart size={15} fill={player.isLiked(track) ? 'currentColor' : 'none'} />
+          </button>
         </div>
-        <span bind:this={progDurEl}>{formatTime(dur)}</span>
       </div>
-    {/if}
+
+      {#if showProgress}
+        <div
+          id="dws-prog"
+          role="presentation"
+          onclick={(e) => e.stopPropagation()}
+          ondblclick={(e) => e.stopPropagation()}
+        >
+          <span bind:this={progCurEl}>{formatTime(displayRatio * dur)}</span>
+          <div
+            class="dws-prog-hit"
+            role="slider"
+            tabindex="0"
+            aria-label="Перемотка"
+            aria-valuenow={displayRatio}
+            onpointerdown={onSeekDown}
+            onpointermove={onSeekMove}
+            onpointerup={onSeekUp}
+          >
+            <div class="dws-prog-trk">
+              <div bind:this={progBarEl} class="dws-prog-bar" style="transform: scaleX({displayRatio});"></div>
+            </div>
+          </div>
+          <span bind:this={progDurEl}>{formatTime(dur)}</span>
+        </div>
+      {/if}
+    </div>
 
     {#if dw.debugHud && hudText}
       <pre class="dws-hud">{hudText}</pre>
@@ -1739,12 +1807,20 @@
   .dws-k-prev { top: 28vh; }
   .dws-k-next { top: 68vh; }
 
-  #dw-title {
+  .dws-bottom-hud {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 7.5vh;
-    z-index: 14;
+    left: 50%;
+    bottom: 2.2vh;
+    transform: translateX(-50%);
+    width: min(620px, 82vw);
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  #dw-title {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1753,24 +1829,96 @@
     color: #fff;
     font: 500 15px/1.2 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
     text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85), 0 0 18px rgba(var(--dw-a), 0.7);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .dws-bottom-hud.controls-open #dw-title {
+    transform: translateY(-4px);
   }
   #dw-t1 {
     font-size: 22px;
     font-weight: 800;
     letter-spacing: 0.01em;
+    text-align: center;
   }
   #dw-t2 {
     font-size: 13.5px;
     opacity: 0.78;
+    text-align: center;
+  }
+
+  .dws-between-hover {
+    width: min(400px, 72vw);
+    min-height: 22px;
+    padding: 4px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+  }
+
+  .dws-hover-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(14, 14, 22, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(16px) saturate(160%);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    transform: translateY(6px) scale(0.94);
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .dws-hover-controls.visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+
+  .dws-hb {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.86);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+  .dws-hb.sm {
+    width: 28px;
+    height: 28px;
+    color: rgba(255, 255, 255, 0.68);
+  }
+  .dws-hb:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    transform: scale(1.08);
+  }
+  .dws-hb.on {
+    color: rgb(var(--dw-b));
+  }
+  .dws-hb-like.liked {
+    color: #ff4f7a;
+  }
+  .dws-hb-play {
+    width: 38px;
+    height: 38px;
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+  }
+  .dws-hb-play:hover {
+    background: rgba(255, 255, 255, 0.28);
   }
 
   #dws-prog {
-    position: fixed;
-    left: 50%;
-    bottom: 2.2vh;
-    transform: translateX(-50%);
     width: min(600px, 76vw);
-    z-index: 15;
     display: flex;
     align-items: center;
     gap: 12px;

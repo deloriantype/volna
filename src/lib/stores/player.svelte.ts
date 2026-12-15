@@ -335,6 +335,7 @@ class PlayerStore {
   pinnedArtists = $state<Artist[]>([]);
   /** Artists from the user's Spotify library (pinned first). */
   spPinnedArtists = $state<Artist[]>([]);
+  scPinnedArtists = $state<Artist[]>([]);
   customPlaylists = $state<CustomPlaylist[]>([]);
   addons = $state<AddonsConfig>(mergeAddonsConfig({}));
   queueOpen = $state<boolean>(false);
@@ -438,6 +439,7 @@ class PlayerStore {
         .then((acc) => {
           this.scAccount = acc;
           this.loadLikedTracks('soundcloud', true);
+          this.loadScPinnedArtists();
         })
         .catch(() => {});
     }
@@ -526,6 +528,7 @@ class PlayerStore {
           };
         }
         this.loadPinnedArtists();
+        this.loadScPinnedArtists();
         this.showToast(`SoundCloud: вход выполнен (${ev.payload.account.username})`);
       }
     );
@@ -944,6 +947,88 @@ class PlayerStore {
     }
   }
 
+  async loadScPinnedArtists() {
+    try {
+      this.scPinnedArtists = await invoke<Artist[]>('get_soundcloud_pinned_artists');
+    } catch {
+      this.scPinnedArtists = [];
+    }
+  }
+
+  private cleanArtistId(source: 'yandex' | 'soundcloud' | 'spotify', id: string): string {
+    if (source === 'spotify') return id.replace(/^sp:/, '').replace(/^spotify:artist:/, '');
+    if (source === 'soundcloud') return id.replace(/^sc:/, '');
+    return id;
+  }
+
+  isArtistFollowed(source: 'yandex' | 'soundcloud' | 'spotify', id: string): boolean {
+    const clean = this.cleanArtistId(source, id);
+    if (!clean) return false;
+    if (source === 'spotify') {
+      return this.spPinnedArtists.some((a) => this.cleanArtistId('spotify', a.id) === clean);
+    }
+    if (source === 'soundcloud') {
+      return this.scPinnedArtists.some((a) => this.cleanArtistId('soundcloud', a.id) === clean);
+    }
+    return this.pinnedArtists.some((a) => (!a.source || a.source === 'yandex') && a.id === clean);
+  }
+
+  async toggleFollowArtist(artist: {
+    id: string;
+    name: string;
+    cover_url?: string;
+    source: 'yandex' | 'soundcloud' | 'spotify';
+  }): Promise<boolean> {
+    const clean = this.cleanArtistId(artist.source, artist.id);
+    const was = this.isArtistFollowed(artist.source, clean);
+    const follow = !was;
+    const item: Artist = {
+      id: clean,
+      name: artist.name,
+      cover_url: artist.cover_url,
+      source: artist.source,
+    };
+
+    const applyList = (list: Artist[], add: boolean) =>
+      add
+        ? [item, ...list.filter((a) => this.cleanArtistId(artist.source, a.id) !== clean)]
+        : list.filter((a) => this.cleanArtistId(artist.source, a.id) !== clean);
+
+    const prevYm = this.pinnedArtists;
+    const prevSp = this.spPinnedArtists;
+    const prevSc = this.scPinnedArtists;
+
+    if (artist.source === 'spotify') {
+      this.spPinnedArtists = applyList(this.spPinnedArtists, follow);
+    } else if (artist.source === 'soundcloud') {
+      this.scPinnedArtists = applyList(this.scPinnedArtists, follow);
+    } else {
+      this.pinnedArtists = applyList(this.pinnedArtists, follow);
+    }
+
+    try {
+      await invoke('toggle_follow_artist', {
+        source: artist.source,
+        artistId: clean,
+        follow,
+      });
+      const platLabel =
+        artist.source === 'yandex' ? 'Яндекс Музыка' : artist.source === 'spotify' ? 'Spotify' : 'SoundCloud';
+      this.showToast(
+        follow
+          ? `${artist.source === 'yandex' ? 'Закреплено' : 'Подписка оформлена'}: ${artist.name} (${platLabel})`
+          : `Отписка: ${artist.name} (${platLabel})`
+      );
+      return follow;
+    } catch (e) {
+      this.pinnedArtists = prevYm;
+      this.spPinnedArtists = prevSp;
+      this.scPinnedArtists = prevSc;
+      this.showToast(`Не удалось обновить подписку: ${e}`);
+      return was;
+    }
+  }
+
   openAlbum(albumId: string) {
     this.navigate('album', { albumId });
   }
@@ -992,6 +1077,7 @@ class PlayerStore {
   async logoutSoundCloud() {
     await invoke('logout_soundcloud');
     this.scAccount = null;
+    this.scPinnedArtists = [];
     if (this.settings) {
       this.settings = { ...this.settings, soundcloud_oauth_token: '' };
     }
@@ -1260,6 +1346,7 @@ class PlayerStore {
         trackId: updated.id,
         title: updated.title,
         artist: artistName,
+        durationMs: updated.duration_ms || null,
       })
         .then((l) => {
           if (seq === this.playSeq && this.currentTrack?.id === updated.id) this.lyrics = l;

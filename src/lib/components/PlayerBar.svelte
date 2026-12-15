@@ -737,28 +737,35 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 4px 9px;
+    padding: 4px 10px;
     border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.8);
+    border: 1px solid rgba(var(--dw-b), 0.68);
+    background: linear-gradient(135deg, rgba(var(--dw-b), 0.28), rgba(var(--dw-c), 0.22));
+    color: #fff;
     font-size: 10.5px;
-    font-weight: 700;
+    font-weight: 800;
+    letter-spacing: 0.04em;
     font-family: inherit;
     cursor: pointer;
     flex-shrink: 0;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    box-shadow:
+      0 0 14px -4px rgba(var(--dw-b), 0.6),
+      inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
   }
 
   .qual-chip:hover {
-    background: rgba(255, 255, 255, 0.14);
-    color: #fff;
+    background: linear-gradient(135deg, rgba(var(--dw-b), 0.38), rgba(var(--dw-c), 0.3));
+    border-color: rgb(var(--dw-b));
+    transform: translateY(-1px);
   }
 
   .qual-chip.eq-on {
-    border-color: rgba(var(--dw-b), 0.55);
-    color: rgb(var(--dw-b));
-    background: rgba(var(--dw-b), 0.14);
+    border-color: rgb(var(--dw-c));
+    background: linear-gradient(135deg, rgba(var(--dw-c), 0.32), rgba(var(--dw-b), 0.3));
+    box-shadow:
+      0 0 18px -3px rgba(var(--dw-c), 0.78),
+      inset 0 1px 0 rgba(255, 255, 255, 0.28);
   }
 
   .artist {

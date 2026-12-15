@@ -181,12 +181,18 @@
     const resize = () => {
       const eco = dw.perfProfile === 'eco';
       const dpr = eco ? 0.75 : Math.min(window.devicePixelRatio || 1, 1.25);
-      const scale = eco ? 0.25 : 0.38;
-      glCanvas.width = Math.max(160, Math.floor(window.innerWidth * scale));
-      glCanvas.height = Math.max(90, Math.floor(window.innerHeight * scale));
+      const scale = eco ? 0.18 : 0.25;
+      glCanvas.width = Math.min(360, Math.max(120, Math.floor(window.innerWidth * scale)));
+      glCanvas.height = Math.min(202, Math.max(68, Math.floor(window.innerHeight * scale)));
       gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-      partCanvas.width = Math.floor(window.innerWidth * dpr);
-      partCanvas.height = Math.floor(window.innerHeight * dpr);
+      const wantPartBuf = dw.enabled && dw.particles && !eco && !isPersona && !isLight;
+      if (wantPartBuf) {
+        partCanvas.width = Math.floor(window.innerWidth * dpr);
+        partCanvas.height = Math.floor(window.innerHeight * dpr);
+      } else {
+        partCanvas.width = 1;
+        partCanvas.height = 1;
+      }
     };
     resize();
     window.addEventListener('resize', resize);
@@ -198,26 +204,36 @@
     const start = performance.now();
 
     const frame = (now: number) => {
+      raf = 0;
+      if (document.hidden) return;
       raf = requestAnimationFrame(frame);
-      if (document.hidden || player.fullscreenOpen || player.stageOpen) return;
+      if (player.fullscreenOpen || player.stageOpen) return;
 
+      const enabled = dw.enabled;
+      const idleLow = !player.isPlaying && smoothBass < 0.004 && Math.abs(targetPx - curPx) < 0.1;
       const lim = dw.fpsLimit ?? 'native';
-      const minStep =
+      let minStep =
         lim === '30' ? 32.0
         : lim === '60' ? 15.8
         : lim === '120' ? 7.8
         : lim === '144' ? 6.4
         : 0;
+      if (idleLow) {
+        if (!enabled || isPersona || isLight) {
+          minStep = Math.max(minStep, 250.0);
+        } else {
+          minStep = Math.max(minStep, 125.0);
+        }
+      }
       if (minStep > 0 && now - lastDraw < minStep) return;
       const dt = Math.min(0.1, (now - (lastDraw || now)) / 1000 || 0.016);
       lastDraw = now;
 
-      const enabled = dw.enabled;
       const targetBass = player.isPlaying ? player.telemetry.bass : 0;
       const bassAlpha = 1 - Math.exp(-dt * 12);
       smoothBass += (targetBass - smoothBass) * bassAlpha;
 
-      if (enabled && !isPersona) {
+      if (enabled && !isPersona && !isLight) {
         const t = (now - start) / 1000;
         const c = player.colors;
         gl.uniform1f(uTime, t);
@@ -240,8 +256,15 @@
         }
       }
 
-      const wantParticles = !!(pCtx && enabled && dw.particles && dw.perfProfile !== 'eco' && !isPersona);
+      const wantParticles = !!(pCtx && enabled && dw.particles && dw.perfProfile !== 'eco' && !isPersona && !isLight);
       if (wantParticles && pCtx) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+        const pw = Math.floor(window.innerWidth * dpr);
+        const ph = Math.floor(window.innerHeight * dpr);
+        if (partCanvas.width !== pw || partCanvas.height !== ph) {
+          partCanvas.width = pw;
+          partCanvas.height = ph;
+        }
         particlesWasDrawn = true;
         const w = partCanvas.width;
         const h = partCanvas.height;
@@ -271,6 +294,8 @@
         }
       } else if (particlesWasDrawn && pCtx) {
         pCtx.clearRect(0, 0, partCanvas.width, partCanvas.height);
+        partCanvas.width = 1;
+        partCanvas.height = 1;
         particlesWasDrawn = false;
       }
 
@@ -287,10 +312,17 @@
         edgeFlashEl.style.opacity = showEf ? String(Math.min(0.85, imp * 1.1).toFixed(2)) : '0';
       }
     };
+    const onVisibility = () => {
+      if (!document.hidden && !raf) {
+        raf = requestAnimationFrame(frame);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     raf = requestAnimationFrame(frame);
 
     return () => {
       cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('resize', resize);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseleave', untilt);
@@ -438,10 +470,12 @@
   :global(html[data-mode='light']) .ink-star { fill: #ff244c; stroke: #f1ece1; stroke-width: 4; }
 
   .p5-slash { position: absolute; transform: rotate(-13deg); }
+  :global(html[data-mode='dark']) .p5-slash { opacity: 0.45; }
+  :global(html[data-mode='light']) .p5-slash { opacity: 0.18; }
   :global(html[data-mode='dark']) .p5-slash.s1 { width: 145vw; height: 22vh; top: -10vh; left: -20vw; background: linear-gradient(90deg, #171c36, #0d0f1a); border-bottom: 4px solid #00d4ff; }
   :global(html[data-mode='dark']) .p5-slash.s2 { width: 145vw; height: 18vh; bottom: -9vh; left: -12vw; background: #140c18; border-top: 4px solid #ff1e56; }
   :global(html[data-mode='dark']) .p5-slash.s3 { width: 140vw; height: 10px; top: 44vh; left: -15vw; background: rgba(59, 75, 255, 0.22); transform: rotate(-5deg); }
-  :global(html[data-mode='light']) .p5-slash.s1 { width: 145vw; height: 20vh; top: -9vh; left: -20vw; background: #243bff; border-bottom: 5px solid #12131a; }
-  :global(html[data-mode='light']) .p5-slash.s2 { width: 145vw; height: 17vh; bottom: -9vh; left: -12vw; background: #12131a; border-top: 4px solid #ff244c; }
+  :global(html[data-mode='light']) .p5-slash.s1 { width: 145vw; height: 18vh; top: -10vh; left: -20vw; background: #243bff; border-bottom: 5px solid #12131a; }
+  :global(html[data-mode='light']) .p5-slash.s2 { width: 145vw; height: 15vh; bottom: -9vh; left: -12vw; background: #12131a; border-top: 4px solid #ff244c; }
   :global(html[data-mode='light']) .p5-slash.s3 { width: 140vw; height: 10px; top: 46vh; left: -15vw; background: rgba(36, 59, 255, 0.12); transform: rotate(-5deg); }
 </style>

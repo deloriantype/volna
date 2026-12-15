@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::process::Command;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
-use tauri::Manager;
 
 const VOLNA_EXE: &[u8] = include_bytes!("../../../src-tauri/target/release/volna.exe");
 const GITHUB_RELEASE_API: &str = "https://api.github.com/repos/deloriantype/volna/releases/latest";
@@ -76,7 +75,7 @@ fn get_install_status() -> InstallStatus {
     InstallStatus {
         installed,
         install_dir: def.to_string_lossy().to_string(),
-        installed_version: if installed { Some("0.2.3".to_string()) } else { None },
+        installed_version: if installed { Some("0.2.4".to_string()) } else { None },
     }
 }
 
@@ -169,7 +168,7 @@ async fn run_install(
             }
         }
 
-        write_registry(&dir_str, &exe_str, &setup_str, "0.2.3");
+        write_registry(&dir_str, &exe_str, &setup_str, "0.2.4");
     }
 
     if launch_after {
@@ -191,13 +190,13 @@ async fn update_from_github(
     let setup_copy = dir.join("Volna-Setup.exe");
 
     let client = reqwest::Client::builder()
-        .user_agent("Volna-Setup/0.2.3")
+        .user_agent("Volna-Setup/0.2.4")
         .build()
         .map_err(|e| e.to_string())?;
 
     let mut remote_bytes: Option<Vec<u8>> = None;
     let mut remote_is_setup = false;
-    let mut remote_tag = String::from("0.2.3");
+    let mut remote_tag = String::from("0.2.4");
 
     if let Ok(resp) = client.get(GITHUB_RELEASE_API).send().await {
         if resp.status().is_success() {
@@ -355,19 +354,15 @@ fn close_installer(app: tauri::AppHandle) {
 }
 
 fn main() {
+    #[cfg(target_os = "windows")]
+    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,SpareRendererForSitePerProcess,BackForwardCache --renderer-process-limit=2 --js-flags=--max-old-space-size=256",
+        );
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
-            if let Some(window) = app.get_webview_window("main") {
-                #[cfg(target_os = "windows")]
-                {
-                    if window_vibrancy::apply_mica(&window, Some(true)).is_err() {
-                        let _ = window_vibrancy::apply_acrylic(&window, Some((14, 14, 22, 195)));
-                    }
-                }
-            }
-            Ok(())
-        })
         .invoke_handler(tauri::generate_handler![
             get_default_install_dir,
             get_install_status,

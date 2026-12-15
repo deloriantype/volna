@@ -208,23 +208,88 @@ impl StereoReverb {
     }
 }
 
-pub fn probe_playable(bytes: &[u8], codec_hint: Option<&str>) -> bool {
-    let owned = bytes.to_vec();
-    let mss = MediaSourceStream::new(Box::new(Cursor::new(owned)), Default::default());
-    let mut hint = Hint::new();
-    if let Some(ext) = codec_hint {
-        let mapped = match ext {
+fn sniff_audio_ext(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() >= 4 && bytes.starts_with(b"fLaC") {
+        return Some("flac");
+    }
+    if bytes.len() >= 4 && bytes.starts_with(b"OggS") {
+        return Some("ogg");
+    }
+    if bytes.len() >= 4 && bytes.starts_with(b"RIFF") {
+        return Some("wav");
+    }
+    if bytes.len() >= 12 && (&bytes[4..8] == b"ftyp" || &bytes[4..8] == b"styp") {
+        return Some("m4a");
+    }
+    if bytes.len() >= 3 && bytes.starts_with(b"ID3") {
+        return Some("mp3");
+    }
+    if bytes.len() >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xF6) == 0xF0 {
+        return Some("aac");
+    }
+    if bytes.len() >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0 {
+        return Some("mp3");
+    }
+    None
+}
+
+fn is_non_audio_payload(bytes: &[u8]) -> bool {
+    if bytes.len() < 512 {
+        return true;
+    }
+    let head = &bytes[..bytes.len().min(64)];
+    let trimmed = String::from_utf8_lossy(head);
+    let t = trimmed.trim_start().to_ascii_lowercase();
+    t.starts_with("<!doctype")
+        || t.starts_with("<html")
+        || t.starts_with("<?xml")
+        || t.starts_with("{\"error")
+        || t.starts_with("#extm3u")
+}
+
+fn open_probed_format(
+    bytes: &[u8],
+    codec_hint: Option<&str>,
+) -> Result<symphonia::core::probe::ProbeResult> {
+    if is_non_audio_payload(bytes) {
+        return Err(anyhow!("Payload is not an audio stream"));
+    }
+
+    let sniffed = sniff_audio_ext(bytes);
+    let mapped_hint = sniffed.or_else(|| {
+        codec_hint.map(|ext| match ext {
             "aac" | "he-aac" => "m4a",
             other => other,
-        };
-        hint.with_extension(mapped);
+        })
+    });
+
+    if let Some(ext) = mapped_hint {
+        let mut hint = Hint::new();
+        hint.with_extension(ext);
+        let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes.to_vec())), Default::default());
+        if let Ok(probed) = symphonia::default::get_probe().format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        ) {
+            return Ok(probed);
+        }
     }
-    let Ok(mut probed) = symphonia::default::get_probe().format(
-        &hint,
-        mss,
-        &FormatOptions::default(),
-        &MetadataOptions::default(),
-    ) else {
+
+    let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes.to_vec())), Default::default());
+    symphonia::default::get_probe()
+        .format(
+            &Hint::new(),
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| anyhow!("Unsupported audio stream: {e}"))
+}
+
+pub fn probe_playable(bytes: &[u8], codec_hint: Option<&str>) -> bool {
+    let Ok(mut probed) = open_probed_format(bytes, codec_hint) else {
         return false;
     };
     let Some(track) = probed.format.default_track() else {
@@ -236,18 +301,33 @@ pub fn probe_playable(bytes: &[u8], codec_hint: Option<&str>) -> bool {
     else {
         return false;
     };
-    for _ in 0..8 {
+    for _ in 0..24 {
         match probed.format.next_packet() {
             Ok(pkt) => {
                 if pkt.track_id() != track_id {
                     continue;
                 }
-                return decoder.decode(&pkt).is_ok();
+                if let Ok(decoded) = decoder.decode(&pkt) {
+                    if decoded.frames() > 0 {
+                        return true;
+                    }
+                }
             }
             Err(_) => return false,
         }
     }
     false
+}
+
+pub fn estimate_audio_duration_ms(bytes: &[u8], codec_hint: Option<&str>) -> Option<u64> {
+    let probed = open_probed_format(bytes, codec_hint).ok()?;
+    let track = probed.format.default_track()?;
+    if let (Some(n_frames), Some(sr)) = (track.codec_params.n_frames, track.codec_params.sample_rate) {
+        if sr > 0 && n_frames > 0 {
+            return Some((n_frames as f64 / sr as f64 * 1000.0).round() as u64);
+        }
+    }
+    None
 }
 
 pub struct AudioEngine {
@@ -419,21 +499,7 @@ fn run_playback_thread(
     duration_ms: Arc<AtomicU64>,
     generation: Arc<AtomicU64>,
 ) -> Result<()> {
-    let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
-    let mut hint = Hint::new();
-    if let Some(ext) = codec_hint.as_deref() {
-        let mapped = match ext {
-            "aac" | "he-aac" => "m4a",
-            other => other,
-        };
-        hint.with_extension(mapped);
-    }
-    let probed = symphonia::default::get_probe().format(
-        &hint,
-        mss,
-        &FormatOptions::default(),
-        &MetadataOptions::default(),
-    )?;
+    let probed = open_probed_format(&bytes, codec_hint.as_deref())?;
 
     let mut format = probed.format;
     let track = format
@@ -462,7 +528,7 @@ fn run_playback_thread(
     let out_ch = (default_cfg.channels() as usize).max(1);
     let config: cpal::StreamConfig = default_cfg.into();
 
-    let rb = HeapRb::<f32>::new(RING_CAPACITY);
+    let rb = HeapRb::<[f32; 2]>::new(RING_CAPACITY / 2);
     let (mut prod, mut cons) = rb.split();
 
     let fft_ring = Arc::new(Mutex::new(vec![0.0f32; FFT_SIZE]));
@@ -471,6 +537,8 @@ fn run_playback_thread(
     let volume_cb = volume_bits.clone();
     let played_frames = Arc::new(AtomicU64::new(0));
     let played_frames_cb = played_frames.clone();
+    let last_cb_frames = Arc::new(AtomicU64::new(0));
+    let last_cb_frames_cb = last_cb_frames.clone();
     let flush_ring = Arc::new(AtomicBool::new(false));
     let flush_ring_cb = flush_ring.clone();
     let speed_bits_cb = speed_bits.clone();
@@ -506,15 +574,16 @@ fn run_playback_thread(
             let rev_mix = (f64::from_bits(reverb_bits_cb.load(Ordering::Relaxed)) as f32).clamp(0.0, 1.0);
             let sp_cb = f64::from_bits(speed_bits_cb.load(Ordering::Relaxed)).clamp(0.70, 1.35);
             let frame_count = data.len() / out_ch;
+            last_cb_frames_cb.store(frame_count as u64, Ordering::Relaxed);
             let mut mono_samples = Vec::with_capacity(frame_count);
             let mut actual_popped: u64 = 0;
             for chunk in data.chunks_mut(out_ch) {
-                let (mut l, mut r) = match (cons.try_pop(), cons.try_pop()) {
-                    (Some(lv), Some(rv)) => {
+                let (mut l, mut r) = match cons.try_pop() {
+                    Some([lv, rv]) => {
                         actual_popped += 1;
                         (lv * vol, rv * vol)
                     }
-                    _ => (0.0, 0.0),
+                    None => (0.0, 0.0),
                 };
                 if eq_on {
                     for b in biquads.iter_mut() {
@@ -577,7 +646,7 @@ fn run_playback_thread(
     let mut prev_l = 0.0f32;
     let mut prev_r = 0.0f32;
     let mut stream_started = false;
-    let prefill_target = (out_sr as usize / 6).min(16384);
+    let prefill_target = (out_sr as usize / 6).min(16384) / 2;
 
     while generation.load(Ordering::SeqCst) == my_gen {
         // Handle seek
@@ -628,13 +697,14 @@ fn run_playback_thread(
                         if src_sr == out_sr && (speed_now - 1.0).abs() <= 0.002 {
                             if channels == 1 {
                                 for &s in samples {
-                                    let _ = prod.try_push(s);
-                                    let _ = prod.try_push(s);
+                                    let _ = prod.try_push([s, s]);
                                 }
                             } else {
                                 for frame in samples.chunks(channels) {
-                                    let _ = prod.try_push(frame[0]);
-                                    let _ = prod.try_push(frame.get(1).copied().unwrap_or(frame[0]));
+                                    let _ = prod.try_push([
+                                        frame[0],
+                                        frame.get(1).copied().unwrap_or(frame[0]),
+                                    ]);
                                 }
                             }
                         } else {
@@ -657,8 +727,10 @@ fn run_playback_thread(
                                     let next_base = next_idx * channels;
                                     let l1 = samples[next_base];
                                     let r1 = if channels > 1 { samples[next_base + 1] } else { l1 };
-                                    let _ = prod.try_push(l0 + (l1 - l0) * frac);
-                                    let _ = prod.try_push(r0 + (r1 - r0) * frac);
+                                    let _ = prod.try_push([
+                                        l0 + (l1 - l0) * frac,
+                                        r0 + (r1 - r0) * frac,
+                                    ]);
                                     resample_pos += eff_ratio;
                                 }
                                 resample_pos -= num_frames as f64;
@@ -685,7 +757,14 @@ fn run_playback_thread(
         let playing_now = is_playing.load(Ordering::Relaxed);
         if playing_now && last_emit.elapsed() >= Duration::from_millis(16) {
             last_emit = Instant::now();
-            let pos_sec = played_frames.load(Ordering::Relaxed) as f64 / out_sr as f64;
+            let raw_pos_sec = played_frames.load(Ordering::Relaxed) as f64 / out_sr as f64;
+            let cb_frames = last_cb_frames.load(Ordering::Relaxed);
+            let latency_sec = if cb_frames > 0 {
+                cb_frames as f64 / out_sr as f64 + 0.014
+            } else {
+                0.0
+            };
+            let pos_sec = (raw_pos_sec - latency_sec).max(0.0);
             let dur_sec = duration_ms.load(Ordering::Relaxed) as f64 / 1000.0;
             position_ms.store((pos_sec * 1000.0) as u64, Ordering::Relaxed);
 
@@ -713,7 +792,7 @@ fn run_playback_thread(
             let _ = db.add_listening_seconds(10);
         }
 
-        if decode_eof && prod.occupied_len() < 2 {
+        if decode_eof && prod.is_empty() {
             if generation.load(Ordering::SeqCst) == my_gen {
                 let _ = app.emit("track-ended", ());
             }
@@ -793,4 +872,32 @@ fn compute_fft(
     }
 
     (bass, mid, high, beat_impulse, spectrum)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sniff_magic_bytes_detects_containers() {
+        assert_eq!(sniff_audio_ext(b"fLaC\x00\x00\x00\x22"), Some("flac"));
+        assert_eq!(sniff_audio_ext(b"OggS\x00\x02"), Some("ogg"));
+        assert_eq!(sniff_audio_ext(b"RIFF\x24\x00\x00\x00WAVE"), Some("wav"));
+        assert_eq!(sniff_audio_ext(b"ID3\x04\x00"), Some("mp3"));
+        assert_eq!(sniff_audio_ext(b"\x00\x00\x00\x18ftypmp42\x00\x00"), Some("m4a"));
+        assert_eq!(sniff_audio_ext(b"\xFF\xF1\x50\x80"), Some("aac"));
+        assert_eq!(sniff_audio_ext(b"\xFF\xFB\x90\x00"), Some("mp3"));
+    }
+
+    #[test]
+    fn rejects_non_audio_payloads() {
+        assert!(is_non_audio_payload(b"short"));
+        let mut html = b"<!DOCTYPE html><html>Error</html>".to_vec();
+        html.resize(1024, b' ');
+        assert!(is_non_audio_payload(&html));
+        let mut m3u = b"#EXTM3U\n#EXT-X-VERSION:3".to_vec();
+        m3u.resize(1024, b' ');
+        assert!(is_non_audio_payload(&m3u));
+        assert!(!probe_playable(&html, Some("mp3")));
+    }
 }

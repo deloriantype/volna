@@ -327,8 +327,9 @@ pub async fn get_liked_artists(
     token: &str,
     uid: i64,
 ) -> Result<Vec<Artist>> {
-    // Сначала пробуем реальный десктопный эндпоинт закреплённых (/pins)
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
     if let Ok(resp) = client
         .get(format!("{YM_API}/pins"))
         .header("Authorization", auth_header(token))
@@ -343,7 +344,7 @@ pub async fn get_liked_artists(
                     .or_else(|| json.get("pins"))
                     .and_then(|p| p.as_array())
                 {
-                    for item in arr.iter().take(30) {
+                    for item in arr.iter().take(40) {
                         let ptype = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
                         let data = item.get("data").unwrap_or(item);
                         if !ptype.is_empty() && ptype != "artist" {
@@ -357,7 +358,7 @@ pub async fn get_liked_artists(
                                     .or_else(|| i.as_str().map(|s| s.to_string()))
                             })
                             .unwrap_or_default();
-                        if id.is_empty() {
+                        if id.is_empty() || !seen.insert(id.clone()) {
                             continue;
                         }
                         let name = data
@@ -380,49 +381,76 @@ pub async fn get_liked_artists(
             }
         }
     }
-    if !out.is_empty() {
-        return Ok(out);
-    }
 
-    // Фоллбэк: лайкнутые артисты
-    let resp = client
+    if let Ok(resp) = client
         .get(format!("{YM_API}/users/{uid}/likes/artists"))
         .header("Authorization", auth_header(token))
         .send()
-        .await?;
-    let json: Value = resp.json().await?;
-    if let Some(arr) = json.get("result").and_then(|r| r.as_array()) {
-        for item in arr.iter().take(30) {
-            let obj = item.get("artist").unwrap_or(item);
-            let id = obj
-                .get("id")
-                .and_then(|i| {
-                    i.as_i64()
-                        .map(|n| n.to_string())
-                        .or_else(|| i.as_str().map(|s| s.to_string()))
-                })
-                .unwrap_or_default();
-            if id.is_empty() {
-                continue;
+        .await
+    {
+        if let Ok(json) = resp.json::<Value>().await {
+            if let Some(arr) = json.get("result").and_then(|r| r.as_array()) {
+                for item in arr.iter().take(40) {
+                    let obj = item.get("artist").unwrap_or(item);
+                    let id = obj
+                        .get("id")
+                        .and_then(|i| {
+                            i.as_i64()
+                                .map(|n| n.to_string())
+                                .or_else(|| i.as_str().map(|s| s.to_string()))
+                        })
+                        .unwrap_or_default();
+                    if id.is_empty() || !seen.insert(id.clone()) {
+                        continue;
+                    }
+                    let name = obj
+                        .get("name")
+                        .and_then(|n| n.as_str())
+                        .unwrap_or("Артист")
+                        .to_string();
+                    let cover_url = format_cover(
+                        obj.get("cover")
+                            .and_then(|c| c.get("uri"))
+                            .and_then(|u| u.as_str()),
+                    );
+                    out.push(Artist {
+                        id,
+                        name,
+                        cover_url,
+                    });
+                }
             }
-            let name = obj
-                .get("name")
-                .and_then(|n| n.as_str())
-                .unwrap_or("Артист")
-                .to_string();
-            let cover_url = format_cover(
-                obj.get("cover")
-                    .and_then(|c| c.get("uri"))
-                    .and_then(|u| u.as_str()),
-            );
-            out.push(Artist {
-                id,
-                name,
-                cover_url,
-            });
         }
     }
     Ok(out)
+}
+
+pub async fn set_artist_like(
+    client: &reqwest::Client,
+    token: &str,
+    uid: i64,
+    artist_id: &str,
+    liked: bool,
+) -> Result<()> {
+    let clean_id = artist_id.trim();
+    if clean_id.is_empty() {
+        return Err(anyhow!("Empty Yandex artist id"));
+    }
+    let endpoint = if liked {
+        format!("{YM_API}/users/{uid}/likes/artists/add-multiple")
+    } else {
+        format!("{YM_API}/users/{uid}/likes/artists/remove")
+    };
+    let resp = client
+        .post(&endpoint)
+        .header("Authorization", auth_header(token))
+        .form(&[("artist-ids", clean_id)])
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Yandex artist like HTTP {}", resp.status()));
+    }
+    Ok(())
 }
 
 pub async fn get_playlist_tracks(
@@ -1044,17 +1072,28 @@ pub async fn get_stream_url(
     track_id: &str,
     quality: &str,
 ) -> Result<(String, u32, String)> {
+    let (url, br, codec, _) = get_stream_url_ex(client, token, track_id, quality).await?;
+    Ok((url, br, codec))
+}
+
+pub async fn get_stream_url_ex(
+    client: &reqwest::Client,
+    token: &str,
+    track_id: &str,
+    quality: &str,
+) -> Result<(String, u32, String, bool)> {
     if quality == "lossless" {
         if let Ok((url, br, codec)) = get_lossless_file_info(client, token, track_id).await {
-            return Ok((url, br, codec));
+            let is_prev = url.contains("preview");
+            return Ok((url, br, codec, is_prev));
         }
     }
 
-    let resp = client
-        .get(format!("{YM_API}/tracks/{track_id}/download-info"))
-        .header("Authorization", auth_header(token))
-        .send()
-        .await?;
+    let mut req = client.get(format!("{YM_API}/tracks/{track_id}/download-info"));
+    if !token.trim().is_empty() {
+        req = req.header("Authorization", auth_header(token));
+    }
+    let resp = req.send().await?;
     if !resp.status().is_success() {
         return Err(anyhow!("download-info status {}", resp.status()));
     }
@@ -1102,6 +1141,11 @@ pub async fn get_stream_url(
         .and_then(|c| c.as_str())
         .unwrap_or("mp3")
         .to_string();
+    let flagged_preview = best
+        .get("preview")
+        .and_then(|p| p.as_bool())
+        .unwrap_or(false)
+        || info_url.contains("preview");
 
     let sep = if info_url.contains('?') { "&" } else { "?" };
     let xml_resp = client
@@ -1132,13 +1176,14 @@ pub async fn get_stream_url(
     }
 
     let trimmed_path = path.trim_start_matches('/');
+    let is_preview = flagged_preview || trimmed_path.contains("preview");
     let sign_input = format!("{STREAM_SALT}{trimmed_path}{s}");
     let mut hasher = Md5::new();
     hasher.update(sign_input.as_bytes());
     let sign = hex::encode(hasher.finalize());
 
     let direct_url = format!("https://{host}/get-mp3/{sign}/{ts}/{trimmed_path}");
-    Ok((direct_url, bitrate, codec))
+    Ok((direct_url, bitrate, codec, is_preview))
 }
 
 fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
@@ -1149,13 +1194,14 @@ fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
     Some(xml[start..end].to_string())
 }
 
-pub async fn get_lyrics(
+pub async fn get_lyrics_with_duration(
     client: &reqwest::Client,
     fallback_client: &reqwest::Client,
     token: &str,
     track_id: &str,
     title: &str,
     artist: &str,
+    duration_ms: Option<u64>,
 ) -> Option<LyricsData> {
     if !token.is_empty() && !track_id.starts_with("sc:") && !track_id.starts_with("sp:") {
         let ts = chrono::Utc::now().timestamp();
@@ -1204,43 +1250,80 @@ pub async fn get_lyrics(
 
     let clean_title = clean_lyrics_query(title);
     let clean_artist = clean_lyrics_query(artist);
+    let primary_artist = clean_artist
+        .split([',', '&', ';'])
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(clean_artist.as_str())
+        .to_string();
+    let target_dur_sec = duration_ms.filter(|&d| d > 0).map(|d| (d as f64) / 1000.0);
 
-    // Step 2: LRCLIB exact match
-    if let Ok(lrclib) = client
-        .get("https://lrclib.net/api/get")
-        .query(&[("track_name", clean_title.as_str()), ("artist_name", clean_artist.as_str())])
-        .send()
-        .await
-    {
-        if lrclib.status().is_success() {
-            if let Ok(json) = lrclib.json::<Value>().await {
-                if let Some(synced) = json.get("syncedLyrics").and_then(|s| s.as_str()) {
-                    let lines = parse_lrc(synced);
-                    if !lines.is_empty() {
-                        return Some(LyricsData {
-                            synced: true,
-                            lines,
-                            plain: Some(synced.to_string()),
-                            source: "lrclib".to_string(),
-                        });
-                    }
-                }
-                if let Some(plain) = json.get("plainLyrics").and_then(|s| s.as_str()) {
-                    if !plain.trim().is_empty() {
-                        return Some(LyricsData {
-                            synced: false,
-                            lines: vec![],
-                            plain: Some(plain.to_string()),
-                            source: "lrclib".to_string(),
-                        });
+    // Step 2: LRCLIB exact match (try with duration first, then without)
+    for artist_cand in [&primary_artist, &clean_artist] {
+        if artist_cand.is_empty() || clean_title.is_empty() {
+            continue;
+        }
+        let dur_param = target_dur_sec.map(|s| format!("{}", s.round() as u64));
+        let mut req = client.get("https://lrclib.net/api/get").query(&[
+            ("track_name", clean_title.as_str()),
+            ("artist_name", artist_cand.as_str()),
+        ]);
+        if let Some(ref dp) = dur_param {
+            req = req.query(&[("duration", dp.as_str())]);
+        }
+        let mut lrclib_res = req.send().await.ok();
+        if lrclib_res.as_ref().is_none_or(|r| !r.status().is_success()) && dur_param.is_some() {
+            lrclib_res = client
+                .get("https://lrclib.net/api/get")
+                .query(&[
+                    ("track_name", clean_title.as_str()),
+                    ("artist_name", artist_cand.as_str()),
+                ])
+                .send()
+                .await
+                .ok();
+        }
+        if let Some(lrclib) = lrclib_res {
+            if lrclib.status().is_success() {
+                if let Ok(json) = lrclib.json::<Value>().await {
+                    let dur_ok = match (target_dur_sec, json.get("duration").and_then(|d| d.as_f64())) {
+                        (Some(t), Some(c)) if c > 0.0 => (t - c).abs() <= 10.0,
+                        _ => true,
+                    };
+                    if dur_ok {
+                        if let Some(synced) = json.get("syncedLyrics").and_then(|s| s.as_str()) {
+                            let lines = parse_lrc(synced);
+                            if !lines.is_empty() {
+                                return Some(LyricsData {
+                                    synced: true,
+                                    lines,
+                                    plain: Some(synced.to_string()),
+                                    source: "lrclib".to_string(),
+                                });
+                            }
+                        }
+                        if let Some(plain) = json.get("plainLyrics").and_then(|s| s.as_str()) {
+                            if !plain.trim().is_empty() {
+                                return Some(LyricsData {
+                                    synced: false,
+                                    lines: vec![],
+                                    plain: Some(plain.to_string()),
+                                    source: "lrclib".to_string(),
+                                });
+                            }
+                        }
                     }
                 }
             }
         }
+        if primary_artist == clean_artist {
+            break;
+        }
     }
 
-    // Step 3: LRCLIB fuzzy search
-    let q = format!("{clean_artist} {clean_title}").trim().to_string();
+    // Step 3: LRCLIB fuzzy search ranked by duration proximity
+    let q = format!("{primary_artist} {clean_title}").trim().to_string();
     if !q.is_empty() {
         if let Ok(resp) = client
             .get("https://lrclib.net/api/search")
@@ -1250,18 +1333,36 @@ pub async fn get_lyrics(
         {
             if resp.status().is_success() {
                 if let Ok(arr) = resp.json::<Vec<Value>>().await {
+                    let mut best_synced: Option<(f64, String, Vec<LyricsLine>)> = None;
                     for item in &arr {
-                        if let Some(synced) = item.get("syncedLyrics").and_then(|s| s.as_str()) {
-                            let lines = parse_lrc(synced);
-                            if !lines.is_empty() {
-                                return Some(LyricsData {
-                                    synced: true,
-                                    lines,
-                                    plain: Some(synced.to_string()),
-                                    source: "lrclib-search".to_string(),
-                                });
-                            }
+                        let Some(synced) = item.get("syncedLyrics").and_then(|s| s.as_str()) else {
+                            continue;
+                        };
+                        let lines = parse_lrc(synced);
+                        if lines.is_empty() {
+                            continue;
                         }
+                        let delta = match (target_dur_sec, item.get("duration").and_then(|d| d.as_f64())) {
+                            (Some(t), Some(c)) if c > 0.0 => {
+                                let diff = (t - c).abs();
+                                if diff > 10.0 {
+                                    continue;
+                                }
+                                diff
+                            }
+                            _ => 5.0,
+                        };
+                        if best_synced.as_ref().is_none_or(|(bd, _, _)| delta < *bd) {
+                            best_synced = Some((delta, synced.to_string(), lines));
+                        }
+                    }
+                    if let Some((_, raw_lrc, lines)) = best_synced {
+                        return Some(LyricsData {
+                            synced: true,
+                            lines,
+                            plain: Some(raw_lrc),
+                            source: "lrclib-search".to_string(),
+                        });
                     }
                     for item in &arr {
                         if let Some(plain) = item.get("plainLyrics").and_then(|s| s.as_str()) {
@@ -1281,7 +1382,7 @@ pub async fn get_lyrics(
     }
 
     // Step 4: Genius search & lyrics page scrape
-    if let Some(genius_lyrics) = fetch_genius_lyrics(client, fallback_client, &clean_artist, &clean_title).await {
+    if let Some(genius_lyrics) = fetch_genius_lyrics(client, fallback_client, &primary_artist, &clean_title).await {
         return Some(genius_lyrics);
     }
 
@@ -1460,35 +1561,33 @@ fn parse_lrc_timestamp_ms(ts: &str) -> Option<u64> {
     Some(mins * 60_000 + (secs * 1000.0).round() as u64)
 }
 
-fn parse_enhanced_lrc_words(raw_text: &str) -> (String, Vec<LyricsWord>) {
+fn parse_enhanced_lrc_words(raw_text: &str, line_start_ms: u64) -> (String, Vec<LyricsWord>) {
     if !raw_text.contains('<') {
         return (raw_text.trim().to_string(), Vec::new());
     }
     let mut clean = String::with_capacity(raw_text.len());
-    let mut words = Vec::new();
+    let mut segments: Vec<(u64, Vec<String>)> = Vec::new();
     let mut rest = raw_text;
-    let mut current_ts: Option<u64> = None;
+    let mut current_ts: u64 = line_start_ms;
 
     while let Some(lt) = rest.find('<') {
         let before = &rest[..lt];
         if !before.is_empty() {
             clean.push_str(before);
-            if let Some(ts) = current_ts {
-                for tok in before.split_whitespace() {
-                    if !tok.is_empty() {
-                        words.push(LyricsWord {
-                            time_ms: ts,
-                            text: tok.to_string(),
-                        });
-                    }
-                }
+            let toks: Vec<String> = before
+                .split_whitespace()
+                .filter(|t| !t.is_empty())
+                .map(|t| t.to_string())
+                .collect();
+            if !toks.is_empty() {
+                segments.push((current_ts, toks));
             }
         }
         let after_lt = &rest[lt + 1..];
         if let Some(gt) = after_lt.find('>') {
             let tag = &after_lt[..gt];
             if let Some(ts) = parse_lrc_timestamp_ms(tag) {
-                current_ts = Some(ts);
+                current_ts = ts;
             } else {
                 // Keep non-timestamp angle brackets intact
                 clean.push('<');
@@ -1504,15 +1603,38 @@ fn parse_enhanced_lrc_words(raw_text: &str) -> (String, Vec<LyricsWord>) {
     }
     if !rest.is_empty() {
         clean.push_str(rest);
-        if let Some(ts) = current_ts {
-            for tok in rest.split_whitespace() {
-                if !tok.is_empty() {
-                    words.push(LyricsWord {
-                        time_ms: ts,
-                        text: tok.to_string(),
-                    });
+        let toks: Vec<String> = rest
+            .split_whitespace()
+            .filter(|t| !t.is_empty())
+            .map(|t| t.to_string())
+            .collect();
+        if !toks.is_empty() {
+            segments.push((current_ts, toks));
+        }
+    }
+
+    let mut words = Vec::new();
+    for (idx, (ts, toks)) in segments.iter().enumerate() {
+        let next_ts = segments.get(idx + 1).map(|(nt, _)| *nt);
+        let count = toks.len() as u64;
+        for (k, tok) in toks.iter().enumerate() {
+            let word_ts = if count > 1 {
+                if let Some(nt) = next_ts {
+                    if nt > *ts {
+                        ts + ((nt - ts) * k as u64) / count
+                    } else {
+                        *ts
+                    }
+                } else {
+                    *ts + (k as u64) * 180
                 }
-            }
+            } else {
+                *ts
+            };
+            words.push(LyricsWord {
+                time_ms: word_ts,
+                text: tok.clone(),
+            });
         }
     }
 
@@ -1520,13 +1642,32 @@ fn parse_enhanced_lrc_words(raw_text: &str) -> (String, Vec<LyricsWord>) {
     (clean_text, words)
 }
 
+fn shift_ms(ms: u64, offset_ms: i64) -> u64 {
+    (ms as i64 - offset_ms).max(0) as u64
+}
+
 fn parse_lrc(raw: &str) -> Vec<LyricsLine> {
     let mut out = Vec::new();
+    let mut offset_ms: i64 = 0;
+
     for line in raw.lines() {
         let mut rest = line.trim();
         if !rest.starts_with('[') {
             continue;
         }
+        if let Some(end) = rest.find(']') {
+            let tag = rest[1..end].trim();
+            if let Some(val) = tag
+                .strip_prefix("offset:")
+                .or_else(|| tag.strip_prefix("OFFSET:"))
+            {
+                if let Ok(parsed) = val.trim().parse::<i64>() {
+                    offset_ms = parsed;
+                }
+                continue;
+            }
+        }
+
         let mut timestamps = Vec::new();
         while rest.starts_with('[') {
             let Some(end) = rest.find(']') else {
@@ -1543,17 +1684,51 @@ fn parse_lrc(raw: &str) -> Vec<LyricsLine> {
         if timestamps.is_empty() {
             continue;
         }
-        let (clean_text, words) = parse_enhanced_lrc_words(rest);
         for time_ms in timestamps {
+            let (clean_text, mut words) = parse_enhanced_lrc_words(rest, time_ms);
+            let shifted_line_ms = shift_ms(time_ms, offset_ms);
+            for w in &mut words {
+                w.time_ms = shift_ms(w.time_ms, offset_ms);
+            }
             out.push(LyricsLine {
-                time_ms,
-                text: clean_text.clone(),
-                words: words.clone(),
+                time_ms: shifted_line_ms,
+                text: clean_text,
+                words,
             });
         }
     }
     out.sort_by_key(|l| l.time_ms);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_lrc_applies_offset_and_keeps_pause_markers() {
+        let raw = "[offset:150]\n[00:01.50]Первая строка\n[00:04.00]\n[00:08.00]Вторая строка";
+        let lines = parse_lrc(raw);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].time_ms, 1350);
+        assert_eq!(lines[0].text, "Первая строка");
+        assert_eq!(lines[1].time_ms, 3850);
+        assert_eq!(lines[1].text, "");
+        assert_eq!(lines[2].time_ms, 7850);
+    }
+
+    #[test]
+    fn parse_enhanced_lrc_preserves_first_word_without_inline_tag() {
+        let (clean, words) = parse_enhanced_lrc_words("Привет <00:02.50>мир <00:03.00>мой", 2000);
+        assert_eq!(clean, "Привет мир мой");
+        assert_eq!(words.len(), 3);
+        assert_eq!(words[0].text, "Привет");
+        assert_eq!(words[0].time_ms, 2000);
+        assert_eq!(words[1].text, "мир");
+        assert_eq!(words[1].time_ms, 2500);
+        assert_eq!(words[2].text, "мой");
+        assert_eq!(words[2].time_ms, 3000);
+    }
 }
 
 pub async fn like_track(client: &reqwest::Client, token: &str, uid: i64, track_id: &str) -> Result<()> {

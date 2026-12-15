@@ -283,7 +283,9 @@ pub fn parse_sc_track(v: &Value) -> Option<Track> {
                         .unwrap_or("");
                     let u = tr.get("url").and_then(|u| u.as_str()).unwrap_or("");
                     let is_enc = u.contains("encrypted") || m.contains("encrypted");
-                    (allow_encrypted || !is_enc)
+                    let is_opus = m.contains("opus");
+                    !is_opus
+                        && (allow_encrypted || !is_enc)
                         && proto.map(|pr| p == Some(pr)).unwrap_or(true)
                         && mime_substr.map(|sub| m.contains(sub)).unwrap_or(true)
                 })
@@ -352,11 +354,49 @@ pub async fn resolve_stream_url(
         .ok_or_else(|| anyhow!("Missing SoundCloud resolved stream url ({body})"))
 }
 
+fn resolve_hls_url(base: Option<&reqwest::Url>, raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return trimmed.to_string();
+    }
+    if let Some(b) = base {
+        if let Ok(joined) = b.join(trimmed) {
+            return joined.to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
 async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Result<Vec<u8>> {
-    let bytes = client.get(media_url).send().await?.bytes().await?.to_vec();
+    let resp = client.get(media_url).send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("SoundCloud media HTTP {}", resp.status()));
+    }
+    let bytes = resp.bytes().await?.to_vec();
 
     if media_url.contains(".m3u8") || bytes.starts_with(b"#EXTM3U") {
-        let playlist = String::from_utf8_lossy(&bytes);
+        let mut active_url = media_url.to_string();
+        let mut playlist = String::from_utf8_lossy(&bytes).to_string();
+
+        // Follow master playlist (#EXT-X-STREAM-INF) if present
+        if playlist.contains("#EXT-X-STREAM-INF") {
+            let base = reqwest::Url::parse(&active_url).ok();
+            if let Some(variant_raw) = playlist
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with('#'))
+            {
+                active_url = resolve_hls_url(base.as_ref(), variant_raw);
+                let vresp = client.get(&active_url).send().await?;
+                if !vresp.status().is_success() {
+                    return Err(anyhow!("SoundCloud HLS variant HTTP {}", vresp.status()));
+                }
+                let vbytes = vresp.bytes().await?.to_vec();
+                playlist = String::from_utf8_lossy(&vbytes).to_string();
+            }
+        }
+
+        let base = reqwest::Url::parse(&active_url).ok();
         let mut init_url: Option<String> = None;
         let mut seg_urls: Vec<String> = Vec::new();
         for line in playlist.lines().map(str::trim) {
@@ -367,11 +407,11 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
                 if let Some(start) = rest.find("URI=\"") {
                     let after = &rest[start + 5..];
                     if let Some(end) = after.find('"') {
-                        init_url = Some(after[..end].to_string());
+                        init_url = Some(resolve_hls_url(base.as_ref(), &after[..end]));
                     }
                 }
             } else if !line.starts_with('#') {
-                seg_urls.push(line.to_string());
+                seg_urls.push(resolve_hls_url(base.as_ref(), line));
             }
         }
 
@@ -381,11 +421,12 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
 
         let mut out = Vec::new();
         if let Some(init) = init_url {
-            if let Ok(resp) = client.get(&init).send().await {
-                if let Ok(b) = resp.bytes().await {
-                    out.extend_from_slice(&b);
-                }
+            let init_resp = client.get(&init).send().await?;
+            if !init_resp.status().is_success() {
+                return Err(anyhow!("SoundCloud HLS init HTTP {}", init_resp.status()));
             }
+            let b = init_resp.bytes().await?;
+            out.extend_from_slice(&b);
         }
         for chunk in seg_urls.chunks(8) {
             let mut handles = Vec::with_capacity(chunk.len());
@@ -394,8 +435,11 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
                 let u = seg.clone();
                 handles.push(tokio::spawn(async move {
                     let resp = c.get(&u).send().await?;
+                    if !resp.status().is_success() {
+                        return Err(anyhow!("SoundCloud HLS seg HTTP {}", resp.status()));
+                    }
                     let b = resp.bytes().await?;
-                    Ok::<Vec<u8>, reqwest::Error>(b.to_vec())
+                    Ok::<Vec<u8>, anyhow::Error>(b.to_vec())
                 }));
             }
             for h in handles {
@@ -409,8 +453,9 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
     Ok(bytes)
 }
 
-pub async fn fetch_track_audio_bytes(
+pub async fn fetch_track_audio_bytes_with_fallback(
     client: &reqwest::Client,
+    alt_client: Option<&reqwest::Client>,
     client_id: &str,
     oauth_token: &str,
     track_id: &str,
@@ -419,8 +464,8 @@ pub async fn fetch_track_audio_bytes(
     let raw_id = track_id.strip_prefix("sc:").unwrap_or(track_id);
 
     let mut active_cid = client_id.to_string();
-    let fetch_track = |cid_val: &str| {
-        let mut r = client
+    let fetch_track = |c: &reqwest::Client, cid_val: &str| {
+        let mut r = c
             .get(format!("{SC_API_V2}/tracks/{raw_id}"))
             .query(&[("client_id", cid_val)]);
         if !oauth_token.trim().is_empty() {
@@ -432,12 +477,21 @@ pub async fn fetch_track_audio_bytes(
     let mut candidates: Vec<(String, String)> = Vec::new();
     let mut track_auth: Option<String> = None;
 
-    let mut resp_opt = fetch_track(&active_cid).send().await.ok();
+    let mut api_client = client;
+    let mut resp_opt = fetch_track(api_client, &active_cid).send().await.ok();
+    if resp_opt.is_none() {
+        if let Some(alt) = alt_client {
+            if let Ok(r) = fetch_track(alt, &active_cid).send().await {
+                api_client = alt;
+                resp_opt = Some(r);
+            }
+        }
+    }
     if let Some(ref r) = resp_opt {
         if r.status().as_u16() == 401 || r.status().as_u16() == 403 {
-            if let Ok(fresh_cid) = discover_client_id(client).await {
+            if let Ok(fresh_cid) = discover_client_id(api_client).await {
                 active_cid = fresh_cid;
-                resp_opt = fetch_track(&active_cid).send().await.ok();
+                resp_opt = fetch_track(api_client, &active_cid).send().await.ok();
             }
         }
     }
@@ -470,19 +524,25 @@ pub async fn fetch_track_audio_bytes(
                             .and_then(|f| f.get("mime_type"))
                             .and_then(|m| m.as_str())
                             .unwrap_or("");
-                        if u.contains("encrypted") || mime.contains("encrypted") {
+                        if u.contains("encrypted") || mime.contains("encrypted") || mime.contains("opus") {
                             continue;
                         }
-                        let (prio, codec) = if proto == "progressive" && mime.contains("mpeg") {
+                        let (prio, codec) = if proto == "progressive" && (mime.contains("mpeg") || mime.contains("mp3")) {
                             (0, "mp3")
-                        } else if proto == "hls" && mime.contains("mpeg") {
+                        } else if proto == "hls" && (mime.contains("mpeg") || mime.contains("mp3")) {
                             (1, "mp3")
-                        } else if proto == "hls" && (mime.contains("mp4") || mime.contains("aac")) {
+                        } else if proto == "progressive" && (mime.contains("mp4") || mime.contains("aac") || mime.contains("m4a")) {
                             (2, "m4a")
+                        } else if proto == "hls" && (mime.contains("mp4") || mime.contains("aac") || mime.contains("m4a")) {
+                            (3, "m4a")
+                        } else if mime.contains("flac") {
+                            (4, "flac")
+                        } else if mime.contains("vorbis") {
+                            (5, "ogg")
                         } else if proto == "progressive" {
-                            (3, "mp3")
+                            (6, "mp3")
                         } else {
-                            (4, "mp3")
+                            (7, "m4a")
                         };
                         scored.push((prio, u.to_string(), codec.to_string()));
                     }
@@ -507,8 +567,9 @@ pub async fn fetch_track_audio_bytes(
 
     let mut last_err = anyhow!("SoundCloud stream unavailable");
     for (url, codec) in candidates {
+        let mut used_client = api_client;
         let res = resolve_stream_url(
-            client,
+            used_client,
             &active_cid,
             oauth_token,
             &url,
@@ -518,11 +579,30 @@ pub async fn fetch_track_audio_bytes(
         let media_url = match res {
             Ok(m) => m,
             Err(e) => {
-                // Retry once without OAuth header if 404/401
                 if !oauth_token.trim().is_empty() {
-                    match resolve_stream_url(client, &active_cid, "", &url, track_auth.as_deref())
+                    match resolve_stream_url(used_client, &active_cid, "", &url, track_auth.as_deref())
                         .await
                     {
+                        Ok(m) => m,
+                        Err(e2) => {
+                            if let Some(alt) = alt_client {
+                                used_client = alt;
+                                match resolve_stream_url(alt, &active_cid, oauth_token, &url, track_auth.as_deref()).await {
+                                    Ok(m) => m,
+                                    Err(e3) => {
+                                        last_err = e3;
+                                        continue;
+                                    }
+                                }
+                            } else {
+                                last_err = e2;
+                                continue;
+                            }
+                        }
+                    }
+                } else if let Some(alt) = alt_client {
+                    used_client = alt;
+                    match resolve_stream_url(alt, &active_cid, "", &url, track_auth.as_deref()).await {
                         Ok(m) => m,
                         Err(e2) => {
                             last_err = e2;
@@ -536,7 +616,23 @@ pub async fn fetch_track_audio_bytes(
             }
         };
 
-        match download_media_or_hls(client, &media_url).await {
+        let dl_res = match download_media_or_hls(used_client, &media_url).await {
+            Ok(b) => Ok(b),
+            Err(e1) => {
+                let fb = if std::ptr::eq(used_client, client) {
+                    alt_client
+                } else {
+                    Some(client)
+                };
+                if let Some(c2) = fb {
+                    download_media_or_hls(c2, &media_url).await.map_err(|_| e1)
+                } else {
+                    Err(e1)
+                }
+            }
+        };
+
+        match dl_res {
             Ok(bytes) => {
                 if crate::audio::probe_playable(&bytes, Some(&codec)) {
                     return Ok((bytes, codec));
@@ -709,4 +805,94 @@ pub async fn get_track_description(
         return None;
     }
     Some(desc.to_string())
+}
+
+pub async fn get_followed_artists(
+    client: &reqwest::Client,
+    client_id: &str,
+    oauth_token: &str,
+    user_id: u64,
+) -> Result<Vec<Artist>> {
+    if oauth_token.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut req = client
+        .get(format!("{SC_API_V2}/users/{user_id}/followings"))
+        .header("Authorization", format!("OAuth {oauth_token}"))
+        .query(&[("limit", "100"), ("linked_partitioning", "1")]);
+    if !client_id.trim().is_empty() {
+        req = req.query(&[("client_id", client_id)]);
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("SoundCloud followings status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if let Some(arr) = json.get("collection").and_then(|c| c.as_array()) {
+        for item in arr {
+            let Some(id_num) = item.get("id").and_then(|i| i.as_u64()) else {
+                continue;
+            };
+            let id = id_num.to_string();
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let name = item
+                .get("username")
+                .and_then(|v| v.as_str())
+                .unwrap_or("SoundCloud Artist")
+                .to_string();
+            let cover_url = item
+                .get("avatar_url")
+                .and_then(|v| v.as_str())
+                .map(|s| s.replace("-large.", "-t500x500."));
+            out.push(Artist { id, name, cover_url });
+        }
+    }
+    Ok(out)
+}
+
+pub async fn set_artist_follow(
+    client: &reqwest::Client,
+    client_id: &str,
+    oauth_token: &str,
+    user_id: u64,
+    artist_id: &str,
+    follow: bool,
+) -> Result<()> {
+    if oauth_token.trim().is_empty() {
+        return Err(anyhow!("Войдите в SoundCloud, чтобы подписываться на артистов"));
+    }
+    let raw_id = artist_id.strip_prefix("sc:").unwrap_or(artist_id).trim();
+    if raw_id.is_empty() || !raw_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err(anyhow!("SoundCloud: некорректный id артиста: {artist_id}"));
+    }
+    let method = if follow { reqwest::Method::PUT } else { reqwest::Method::DELETE };
+    let urls = [
+        format!("{SC_API_V2}/me/followings/{raw_id}"),
+        format!("{SC_API_V2}/users/{user_id}/followings/{raw_id}"),
+    ];
+    let mut last_err = anyhow!("SoundCloud follow error");
+    for url in urls {
+        let mut req = client
+            .request(method.clone(), &url)
+            .header("Authorization", format!("OAuth {oauth_token}"));
+        if !client_id.trim().is_empty() {
+            req = req.query(&[("client_id", client_id)]);
+        }
+        let resp = req.send().await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let code = status.as_u16();
+        let body = resp.text().await.unwrap_or_default();
+        last_err = anyhow!("SoundCloud follow HTTP {}: {}", code, body.chars().take(140).collect::<String>().trim());
+        if code != 404 && code != 405 {
+            break;
+        }
+    }
+    Err(last_err)
 }

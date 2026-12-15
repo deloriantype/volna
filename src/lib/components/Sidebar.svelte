@@ -8,32 +8,19 @@
   // Collapsible pinned-artist groups (one per connected platform)
   let spPinsOpen = $state(false);
   let ymPinsOpen = $state(false);
+  let scPinsOpen = $state(false);
   const showSpPins = $derived(player.spPinnedArtists.length > 0 || !!player.spAccount);
   const ymPinnedArtists = $derived(
     player.pinnedArtists.filter((a) => !a.source || a.source === 'yandex')
   );
   const showYmPins = $derived(ymPinnedArtists.length > 0 || !!player.settings?.yandex_token);
+  const showScPins = $derived(player.scPinnedArtists.length > 0 || !!player.scAccount);
 </script>
 
 <aside class="sidebar NavbarDesktop_root">
   <div class="brand" data-tauri-drag-region role="presentation">
     <div class="logo-box NavbarDesktop_logo__" class:tinted={dw.enabled && dw.logoAccent}>
-      <svg class="logo" viewBox="0 0 40 40" aria-label="Volna">
-        <defs>
-          <linearGradient id="volnaLg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" style="stop-color: rgb(var(--dw-b))" />
-            <stop offset="1" style="stop-color: rgb(var(--dw-c))" />
-          </linearGradient>
-          <clipPath id="volnaClip"><rect x="2" y="2" width="36" height="36" rx="11" /></clipPath>
-        </defs>
-        <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#volnaLg)" />
-        <g clip-path="url(#volnaClip)">
-          <path class="lw lw1" d="M-12 24 C-6 12 0 12 6 24 S18 36 24 24 S36 12 42 24 S54 36 60 24" />
-          <path class="lw lw2" d="M-12 19 C-6 8 0 8 6 19 S18 30 24 19 S36 8 42 19 S54 30 60 19" />
-          <path class="lw lw3" d="M-12 29 C-6 18 0 18 6 29 S18 40 24 29 S36 18 42 29 S54 40 60 29" />
-        </g>
-        <rect x="2" y="2" width="36" height="36" rx="11" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1" />
-      </svg>
+      <img src="/volna-icon.png" alt="Volna" class="logo" />
     </div>
     <div class="brand-copy">
       <span class="brand-name" class:tinted={dw.enabled && dw.logoAccent}>Volna</span>
@@ -103,7 +90,7 @@
     </button>
 
     <div class="sec-label" style="margin-top:8px">Закреплённые артисты</div>
-    {#if showSpPins || showYmPins}
+    {#if showSpPins || showYmPins || showScPins}
       {#if showSpPins}
         <button
           class="pin-group"
@@ -179,8 +166,46 @@
           </div>
         </div>
       {/if}
+
+      {#if showScPins}
+        <button
+          class="pin-group"
+          class:open={scPinsOpen}
+          onclick={() => (scPinsOpen = !scPinsOpen)}
+          aria-expanded={scPinsOpen}
+        >
+          <span class="pg-dot sc"></span>
+          <span class="pg-name">SoundCloud</span>
+          <span class="pg-count">{player.scPinnedArtists.length}</span>
+          <span class="pg-chev"><ChevronDown size={13} /></span>
+        </button>
+        <div class="pin-slide" class:open={scPinsOpen}>
+          <div class="pin-slide-inner">
+            {#if player.scPinnedArtists.length > 0}
+              {#each player.scPinnedArtists as artist (artist.id)}
+                <button
+                  class="pl-row"
+                  class:active={player.activeTab === 'artist' && player.selectedArtist?.source === 'soundcloud' && player.selectedArtist?.id === artist.id}
+                  onclick={() => player.openArtist('soundcloud', artist.id)}
+                >
+                  <span class="art-mini">
+                    {#if artist.cover_url}
+                      <img src={artist.cover_url} alt={artist.name} loading="lazy" />
+                    {:else}
+                      <User size={14} />
+                    {/if}
+                  </span>
+                  <span class="pl-name">{artist.name}</span>
+                </button>
+              {/each}
+            {:else}
+              <div class="empty-artists">Подпишись на артистов в SoundCloud</div>
+            {/if}
+          </div>
+        </div>
+      {/if}
     {:else}
-      <div class="empty-artists">Войди в ЯМ или Spotify для отображения закрепов</div>
+      <div class="empty-artists">Войди в ЯМ, Spotify или SC для отображения подписок</div>
     {/if}
   </div>
 
@@ -284,19 +309,9 @@
     width: 100%;
     height: 100%;
     display: block;
+    border-radius: 10px;
+    object-fit: cover;
   }
-
-  .lw {
-    fill: none;
-    stroke: #fff;
-    stroke-width: 2.2;
-    stroke-linecap: round;
-    opacity: 0.95;
-    animation: lwDrift 3.4s linear infinite;
-  }
-  .lw2 { opacity: 0.55; animation-duration: 4.6s; animation-direction: reverse; }
-  .lw3 { opacity: 0.35; animation-duration: 5.8s; }
-  @keyframes lwDrift { to { transform: translateX(-24px); } }
 
   .brand-copy {
     display: flex;
@@ -412,6 +427,10 @@
   .pg-dot.ym {
     background: #ffcc00;
     box-shadow: 0 0 6px #ffcc00;
+  }
+  .pg-dot.sc {
+    background: #fb923c;
+    box-shadow: 0 0 6px #fb923c;
   }
   .pg-name {
     flex: 1;

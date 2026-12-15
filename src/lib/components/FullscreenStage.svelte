@@ -19,6 +19,7 @@
     ArrowDownToLine,
     Info,
     Volume2,
+    VolumeX,
   } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
   import { startWindowDrag } from '../utils/windowDrag';
@@ -26,10 +27,13 @@
 
   const dw = $derived(player.addons.drainwave);
   const track = $derived(player.currentTrack);
-  const offsetMs = $derived(dw.lyricsOffset ?? 100);
-  const posMs = $derived(player.telemetry.position_sec * 1000 + offsetMs);
+  const offsetMs = $derived(dw.lyricsOffset ?? 0);
+  let smoothPosMs = $state(0);
+  let lastVolBeforeMute = $state(0.8);
+  const posMs = $derived(smoothPosMs + offsetMs);
   const bass = $derived(player.isPlaying ? player.telemetry.bass : 0);
   const dur = $derived(player.telemetry.duration_sec || (track ? track.duration_ms / 1000 : 1));
+  const curVol = $derived(player.settings?.volume ?? 0.8);
   const progressRatio = $derived(Math.min(1, Math.max(0, player.telemetry.position_sec / Math.max(1, dur))));
 
   let userPanelOverride = $state<'lyrics' | 'queue' | 'none' | null>(null);
@@ -97,6 +101,28 @@
     return idx;
   });
 
+  const visibleLyricsLines = $derived.by(() => {
+    const lines = player.lyrics?.lines ?? [];
+    return lines
+      .map((line, origIdx) => ({ line, origIdx }))
+      .filter((item) => item.line.text.trim().length > 0);
+  });
+
+  const activeVisibleIdx = $derived.by(() => {
+    if (activeLineIdx < 0) return -1;
+    return visibleLyricsLines.findIndex((item) => item.origIdx === activeLineIdx);
+  });
+
+  const blurAnchorIdx = $derived.by(() => {
+    if (activeVisibleIdx >= 0) return activeVisibleIdx;
+    if (activeLineIdx < 0) return -1;
+    // Во время паузы (пустой маркер в LRC) центрируем фокус около последней спетой строки
+    for (let i = visibleLyricsLines.length - 1; i >= 0; i--) {
+      if (visibleLyricsLines[i].origIdx < activeLineIdx) return i;
+    }
+    return -1;
+  });
+
   const introCountdown = $derived.by(() => {
     const lines = player.lyrics?.lines;
     if (!player.lyrics?.synced || !lines?.length || activeLineIdx !== -1) return null;
@@ -106,6 +132,44 @@
   });
 
   const displayRatio = $derived(seekPreviewRatio ?? progressRatio);
+
+  // 120/144Hz интерполяция позиции трека для точного переключения строк в полноэкранном режиме
+  $effect(() => {
+    const open = player.fullscreenOpen;
+    if (!open) return;
+
+    let raf = 0;
+    let prevTs = performance.now();
+    let curPos = player.telemetry.position_sec * 1000;
+    let lastTel = curPos;
+    smoothPosMs = curPos;
+
+    const tick = (ts: number) => {
+      raf = requestAnimationFrame(tick);
+      const dt = Math.min(0.1, Math.max(0, (ts - prevTs) / 1000));
+      prevTs = ts;
+      const tel = player.telemetry.position_sec * 1000;
+      const speed = player.settings?.playback_speed ?? 1.0;
+
+      if (player.isPlaying) {
+        curPos += dt * 1000 * speed;
+      }
+      if (Math.abs(tel - lastTel) > 1) {
+        if (Math.abs(tel - curPos) > 120 || !player.isPlaying) {
+          curPos = tel;
+        } else {
+          curPos += (tel - curPos) * 0.4;
+        }
+        lastTel = tel;
+      } else if (!player.isPlaying) {
+        curPos = tel;
+      }
+      smoothPosMs = curPos;
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  });
 
   // Reset per-track UI state on track change
   $effect(() => {
@@ -161,7 +225,7 @@
   $effect(() => {
     const open = player.fullscreenOpen;
     const panel = sidePanel;
-    const idx = activeLineIdx;
+    const idx = blurAnchorIdx;
     const tid = track?.id ?? '';
     if (!open || panel !== 'lyrics' || !lyricsBox) {
       lastScrolledOpen = open;
@@ -600,16 +664,42 @@
       </div>
 
       <div class="fs-am-vol" role="presentation" onclick={(e) => e.stopPropagation()}>
-        <Volume2 size={14} />
+        <button
+          type="button"
+          class="vol-icon-btn"
+          onclick={() => {
+            if (curVol > 0.01) {
+              lastVolBeforeMute = curVol;
+              player.setVolume(0);
+            } else {
+              player.setVolume(lastVolBeforeMute > 0.05 ? lastVolBeforeMute : 0.8);
+            }
+          }}
+          title={curVol <= 0.01 ? 'Включить звук' : 'Выключить звук'}
+        >
+          {#if curVol <= 0.01}
+            <VolumeX size={14} />
+          {:else}
+            <Volume2 size={13} />
+          {/if}
+        </button>
         <input
           type="range"
           min="0"
           max="1"
           step="0.01"
-          value={player.settings?.volume ?? 0.8}
+          value={curVol}
           oninput={(e) => player.setVolume(Number((e.target as HTMLInputElement).value))}
           aria-label="Громкость"
         />
+        <button
+          type="button"
+          class="vol-icon-btn"
+          onclick={() => player.setVolume(1)}
+          title="Максимальная громкость"
+        >
+          <Volume2 size={15} />
+        </button>
       </div>
       </div>
     </div>
@@ -635,18 +725,22 @@
                     {/if}
                   </div>
                 {/if}
-                {#each player.lyrics.lines as line, i}
+                {#each visibleLyricsLines as item, i (item.origIdx)}
+                  {@const isActive = item.origIdx === activeLineIdx}
+                  {@const dist = blurAnchorIdx < 0 ? Math.min(3, i + 1) : Math.min(3, Math.abs(i - blurAnchorIdx))}
                   <button
                     data-line={i}
+                    data-dist={dist}
                     class="fs-line"
-                    class:active={i === activeLineIdx}
-                    class:inactive={i !== activeLineIdx}
+                    class:near={dist <= 3}
+                    class:active={isActive}
+                    class:inactive={!isActive}
                     onclick={() => {
                       userScrolling = false;
-                      player.seek(line.time_ms / 1000);
+                      player.seek(item.line.time_ms / 1000);
                     }}
                   >
-                    {line.text || '•••'}
+                    {item.line.text || '•••'}
                   </button>
                 {/each}
               </div>
@@ -1197,12 +1291,19 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
     cursor: pointer;
     transition: transform 0.16s ease, color 0.16s ease, background-color 0.16s ease;
   }
   .am-ctl.sm {
     width: 32px;
     height: 32px;
+  }
+  .am-right :global(.like-btn) {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    flex-shrink: 0;
   }
   .am-more-wrap {
     position: relative;
@@ -1239,20 +1340,39 @@
   }
 
   .fs-am-vol {
-    display: flex;
+    display: grid;
+    grid-template-columns: 20px 1fr 20px;
     align-items: center;
     gap: 10px;
-    width: min(220px, var(--poster-size));
+    width: min(264px, var(--poster-size));
     margin-top: 12px;
     color: rgba(255, 255, 255, 0.6);
-    opacity: 0.72;
+    opacity: 0.78;
     transition: opacity 0.2s ease;
   }
   .fs-am-vol:hover {
     opacity: 1;
   }
+  .vol-icon-btn {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: color 0.16s ease, transform 0.16s ease;
+  }
+  .vol-icon-btn:hover {
+    color: #fff;
+    transform: scale(1.1);
+  }
   .fs-am-vol input[type='range'] {
-    flex: 1;
+    width: 100%;
     height: 4px;
     accent-color: #fff;
     cursor: pointer;
@@ -1283,11 +1403,18 @@
     height: 100%;
     overflow-x: hidden;
     overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     padding: 0 24px;
     contain: layout style;
     transform: translateZ(0);
     mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 86%, transparent 100%);
+  }
+  .fs-lyrics-scroller::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
   }
 
   .lyrics-list {
@@ -1344,21 +1471,42 @@
     overflow-wrap: break-word;
     color: #fff;
     cursor: pointer;
-    opacity: 0.24;
+    opacity: 0.16;
+    filter: blur(4px);
     transform: translate3d(0, 0, 0) scale(0.94);
     transform-origin: center center;
     will-change: transform, opacity;
     contain: layout style;
     transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .fs-line.near {
+    transition:
+      transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .fs-line.inactive[data-dist='1'] {
+    opacity: 0.38;
+    filter: blur(1.4px);
+  }
+  .fs-line.inactive[data-dist='2'] {
+    opacity: 0.25;
+    filter: blur(2.6px);
+  }
+  .fs-line.inactive[data-dist='3'] {
+    opacity: 0.16;
+    filter: blur(4px);
+  }
 
   .fs-lyrics-scroller:hover .fs-line,
   .fs-lyrics-scroller.user-scrolling .fs-line {
     opacity: 0.78;
+    filter: blur(0px);
   }
 
   .fs-line.active {
     opacity: 1 !important;
+    filter: blur(0px) !important;
     color: #fff !important;
     transform: translate3d(0, 0, 0) scale(1.12);
     text-shadow: 0 0 34px var(--dw-glowc), 0 2px 22px rgba(0, 0, 0, 0.65);

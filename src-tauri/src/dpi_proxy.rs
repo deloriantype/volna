@@ -109,7 +109,7 @@ impl DpiProxy {
 
         let doh_client = reqwest::Client::builder()
             .no_proxy()
-            .timeout(Duration::from_secs(3))
+            .timeout(Duration::from_millis(1800))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -211,7 +211,9 @@ impl DpiProxy {
     async fn query_doh(&self, host: &str) -> Result<Vec<IpAddr>> {
         let endpoints = [
             format!("https://1.1.1.1/dns-query?name={host}&type=A"),
+            format!("https://cloudflare-dns.com/dns-query?name={host}&type=A"),
             format!("https://8.8.8.8/resolve?name={host}&type=A"),
+            format!("https://dns.google/resolve?name={host}&type=A"),
         ];
         for url in endpoints {
             let Ok(resp) = self
@@ -616,7 +618,7 @@ async fn relay_with_dpi(mut client: TcpStream, mut upstream: TcpStream, cfg: Dpi
     };
     let pkt = &first_buf[..n];
 
-    if cfg.enabled && n >= 10 && pkt[0] == 0x16 && pkt[1] == 0x03 {
+    if n >= 10 && pkt[0] == 0x16 && pkt[1] == 0x03 {
         let version = [pkt[1], pkt[2]];
         let rec_len = ((pkt[3] as usize) << 8) | (pkt[4] as usize);
         let full_record_in_buf = 5 + rec_len <= n && rec_len >= 4;
@@ -706,14 +708,15 @@ pub async fn probe_targets_with_timeout(proxy_url: &str, timeout_secs: u64) -> V
         }
     };
 
-    let (p1, p2, p3, p4) = tokio::join!(
+    let (p1, p2, p3, p4, p5) = tokio::join!(
         probe_one(&client, "SoundCloud", "https://soundcloud.com"),
         probe_one(&client, "SoundCloud API", "https://api-v2.soundcloud.com"),
+        probe_one(&client, "SoundCloud CDN", "https://cf-media.sndcdn.com"),
         probe_one(&client, "Spotify API", "https://api.spotify.com"),
         probe_one(&client, "Deezer API", "https://api.deezer.com/chart/0/tracks?limit=1"),
     );
 
-    vec![p1, p2, p3, p4]
+    vec![p1, p2, p3, p4, p5]
 }
 
 async fn probe_one(client: &reqwest::Client, name: &str, url: &str) -> DpiTargetProbe {
