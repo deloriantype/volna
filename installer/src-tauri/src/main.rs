@@ -76,7 +76,7 @@ fn get_install_status() -> InstallStatus {
     InstallStatus {
         installed,
         install_dir: def.to_string_lossy().to_string(),
-        installed_version: if installed { Some("0.2.0".to_string()) } else { None },
+        installed_version: if installed { Some("0.2.1".to_string()) } else { None },
     }
 }
 
@@ -169,7 +169,7 @@ async fn run_install(
             }
         }
 
-        write_registry(&dir_str, &exe_str, &setup_str, "0.2.0");
+        write_registry(&dir_str, &exe_str, &setup_str, "0.2.1");
     }
 
     if launch_after {
@@ -180,19 +180,24 @@ async fn run_install(
 }
 
 #[tauri::command]
-async fn update_from_github(install_dir: String, launch_after: bool) -> Result<String, String> {
+async fn update_from_github(
+    app: tauri::AppHandle,
+    install_dir: String,
+    launch_after: bool,
+) -> Result<String, String> {
     let dir = PathBuf::from(install_dir.trim());
     std::fs::create_dir_all(&dir).map_err(|e| format!("Не удалось открыть папку: {e}"))?;
     let exe_path = dir.join("volna.exe");
     let setup_copy = dir.join("Volna-Setup.exe");
 
     let client = reqwest::Client::builder()
-        .user_agent("Volna-Setup/0.1.0")
+        .user_agent("Volna-Setup/0.2.1")
         .build()
         .map_err(|e| e.to_string())?;
 
     let mut remote_bytes: Option<Vec<u8>> = None;
-    let mut remote_tag = String::from("0.2.0");
+    let mut remote_is_setup = false;
+    let mut remote_tag = String::from("0.2.1");
 
     if let Ok(resp) = client.get(GITHUB_RELEASE_API).send().await {
         if resp.status().is_success() {
@@ -201,20 +206,30 @@ async fn update_from_github(install_dir: String, launch_after: bool) -> Result<S
                     remote_tag = tag.trim_start_matches('v').to_string();
                 }
                 if let Some(assets) = json.get("assets").and_then(|a| a.as_array()) {
-                    let asset_url = assets.iter().find_map(|a| {
-                        let name = a.get("name")?.as_str()?.to_lowercase();
-                        if name == "volna.exe" || (name.contains("volna") && name.ends_with(".exe") && !name.contains("setup")) {
-                            a.get("browser_download_url")?.as_str().map(|s| s.to_string())
-                        } else {
-                            None
-                        }
-                    });
+                    let pick_asset = |pred: &dyn Fn(&str) -> bool| -> Option<String> {
+                        assets.iter().find_map(|a| {
+                            let name = a.get("name")?.as_str()?.to_lowercase();
+                            if pred(&name) {
+                                a.get("browser_download_url")?.as_str().map(|s| s.to_string())
+                            } else {
+                                None
+                            }
+                        })
+                    };
+                    let (asset_url, is_setup) = if let Some(u) = pick_asset(&|n| {
+                        n == "volna.exe" || (n.contains("volna") && n.ends_with(".exe") && !n.contains("setup"))
+                    }) {
+                        (Some(u), false)
+                    } else {
+                        (pick_asset(&|n| n.ends_with(".exe")), true)
+                    };
                     if let Some(dl_url) = asset_url {
                         if let Ok(bin_resp) = client.get(&dl_url).send().await {
                             if bin_resp.status().is_success() {
                                 if let Ok(bytes) = bin_resp.bytes().await {
                                     if bytes.len() > 100_000 {
                                         remote_bytes = Some(bytes.to_vec());
+                                        remote_is_setup = is_setup;
                                     }
                                 }
                             }
@@ -225,28 +240,42 @@ async fn update_from_github(install_dir: String, launch_after: bool) -> Result<S
         }
     }
 
-    kill_volna();
+    if let Some(bytes) = remote_bytes {
+        if remote_is_setup {
+            let setup_tmp = std::env::temp_dir().join("Volna-Setup-Update.exe");
+            std::fs::write(&setup_tmp, &bytes).map_err(|e| format!("Ошибка записи: {e}"))?;
+            let _ = Command::new(&setup_tmp).spawn();
+            app.exit(0);
+            return Ok(format!("Запущен новый установщик v{remote_tag}"));
+        }
 
-    let status_msg = if let Some(bytes) = remote_bytes {
+        kill_volna();
         std::fs::write(&exe_path, bytes).map_err(|e| format!("Ошибка записи: {e}"))?;
-        format!("Обновлено с GitHub (v{remote_tag}): {}", exe_path.display())
-    } else {
-        std::fs::write(&exe_path, VOLNA_EXE).map_err(|e| format!("Ошибка записи: {e}"))?;
-        format!("Релиз GitHub ещё не найден — обновлено из локального пакета: {}", exe_path.display())
-    };
+        write_registry(
+            &dir.to_string_lossy(),
+            &exe_path.to_string_lossy(),
+            &setup_copy.to_string_lossy(),
+            &remote_tag,
+        );
+        if launch_after {
+            let _ = Command::new(&exe_path).spawn();
+        }
+        return Ok(format!("Обновлено с GitHub (v{remote_tag}): {}", exe_path.display()));
+    }
 
+    kill_volna();
+    std::fs::write(&exe_path, VOLNA_EXE).map_err(|e| format!("Ошибка записи: {e}"))?;
     write_registry(
         &dir.to_string_lossy(),
         &exe_path.to_string_lossy(),
         &setup_copy.to_string_lossy(),
         &remote_tag,
     );
-
     if launch_after {
         let _ = Command::new(&exe_path).spawn();
     }
 
-    Ok(status_msg)
+    Ok(format!("Обновлено из локального пакета (v{remote_tag}): {}", exe_path.display()))
 }
 
 #[tauri::command]

@@ -102,7 +102,10 @@
     mixSc = sc;
     mixSp = sp;
     loadHomeData();
-    if (player.waveTracks.length === 0) {
+    if (
+      player.waveTracks.length === 0 ||
+      (!player.isWaveMode && Date.now() - player.waveLastFetchedAt > 45_000)
+    ) {
       loadWave(false, player.waveMood, ym, sc, sp);
     }
   });

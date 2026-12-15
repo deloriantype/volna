@@ -38,6 +38,7 @@ pub struct AppState {
     pub play_seq: Arc<AtomicU64>,
     pub audio_cache: Mutex<Vec<(String, Vec<u8>, Option<String>, Option<u32>)>>,
     pub last_ym_wave_id: Mutex<Option<String>>,
+    pub last_ym_wave_batch_id: Mutex<Option<String>>,
     pub last_ym_wave_mood: Mutex<Option<String>>,
     pub wave_seen_ids: Mutex<std::collections::VecDeque<String>>,
 }
@@ -168,6 +169,7 @@ async fn get_wave_tracks(
         if last_mood.as_deref() != Some(mood_key.as_str()) {
             *last_mood = Some(mood_key.clone());
             *state.last_ym_wave_id.lock().unwrap() = None;
+            *state.last_ym_wave_batch_id.lock().unwrap() = None;
         }
     }
 
@@ -228,7 +230,7 @@ async fn get_wave_tracks(
             return Vec::new();
         }
         let mut collected: Vec<Track> = Vec::new();
-        if let Ok(ym_tracks) = yandex::get_wave_tracks(
+        if let Ok((ym_tracks, batch_id)) = yandex::get_wave_tracks(
             &state.ym_client,
             &settings.yandex_token,
             mood.as_deref(),
@@ -236,6 +238,27 @@ async fn get_wave_tracks(
         )
         .await
         {
+            if let Some(ref bid) = batch_id {
+                *state.last_ym_wave_batch_id.lock().unwrap() = Some(bid.clone());
+                if last_ym_id.is_none() {
+                    let ym_c = state.ym_client.clone();
+                    let tok = settings.yandex_token.clone();
+                    let m = mood.clone();
+                    let b = bid.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = yandex::send_wave_feedback(
+                            &ym_c,
+                            &tok,
+                            m.as_deref(),
+                            Some(&b),
+                            "radioStarted",
+                            None,
+                            None,
+                        )
+                        .await;
+                    });
+                }
+            }
             let next_cursor = ym_tracks.last().map(|t| t.id.clone());
             let unseen_count = ym_tracks
                 .iter()
@@ -246,7 +269,7 @@ async fn get_wave_tracks(
             // Chain 1 more YM rotor batch if too few unseen tracks came back
             if unseen_count < 5 {
                 if let Some(cursor) = next_cursor.as_deref() {
-                    if let Ok(more_ym) = yandex::get_wave_tracks(
+                    if let Ok((more_ym, more_bid)) = yandex::get_wave_tracks(
                         &state.ym_client,
                         &settings.yandex_token,
                         mood.as_deref(),
@@ -254,6 +277,9 @@ async fn get_wave_tracks(
                     )
                     .await
                     {
+                        if let Some(bid) = more_bid {
+                            *state.last_ym_wave_batch_id.lock().unwrap() = Some(bid);
+                        }
                         for t in more_ym {
                             if !collected.iter().any(|x| x.id == t.id) {
                                 collected.push(t);
@@ -483,13 +509,13 @@ async fn get_wave_tracks(
         queues.push(VecDeque::from(sp_pool));
     }
 
-    let mut mixed: Vec<Track> = Vec::with_capacity(30);
-    while mixed.len() < 30 && !queues.is_empty() {
+    let mut mixed: Vec<Track> = Vec::with_capacity(12);
+    while mixed.len() < 12 && !queues.is_empty() {
         let mut next_queues = Vec::with_capacity(queues.len());
         for mut q in queues {
             if let Some(t) = q.pop_front() {
                 mixed.push(t);
-                if mixed.len() >= 30 {
+                if mixed.len() >= 12 {
                     break;
                 }
             }
@@ -515,6 +541,37 @@ async fn get_wave_tracks(
     }
 
     Ok(mixed)
+}
+
+#[tauri::command]
+async fn wave_feedback(
+    state: State<'_, AppState>,
+    mood: Option<String>,
+    feedback_type: String,
+    track_id: Option<String>,
+    total_played_sec: Option<f64>,
+) -> Result<(), String> {
+    let token = state.settings.lock().unwrap().yandex_token.clone();
+    if token.is_empty() {
+        return Ok(());
+    }
+    if let Some(ref tid) = track_id {
+        if tid.starts_with("sc:") || tid.starts_with("sp:") {
+            return Ok(());
+        }
+    }
+    let batch_id = state.last_ym_wave_batch_id.lock().unwrap().clone();
+    let _ = yandex::send_wave_feedback(
+        &state.ym_client,
+        &token,
+        mood.as_deref(),
+        batch_id.as_deref(),
+        &feedback_type,
+        track_id.as_deref(),
+        total_played_sec,
+    )
+    .await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -3163,6 +3220,7 @@ pub fn run() {
                 play_seq: Arc::new(AtomicU64::new(0)),
                 audio_cache: Mutex::new(Vec::new()),
                 last_ym_wave_id: Mutex::new(None),
+                last_ym_wave_batch_id: Mutex::new(None),
                 last_ym_wave_mood: Mutex::new(None),
                 wave_seen_ids: Mutex::new(std::collections::VecDeque::new()),
             });
@@ -3286,6 +3344,7 @@ pub fn run() {
             save_settings,
             verify_yandex_token,
             get_wave_tracks,
+            wave_feedback,
             get_landing,
             get_album_detail,
             get_recent_tracks,

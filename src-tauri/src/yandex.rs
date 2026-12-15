@@ -458,7 +458,7 @@ pub async fn get_wave_tracks(
     token: &str,
     mood: Option<&str>,
     queue_track_id: Option<&str>,
-) -> Result<Vec<Track>> {
+) -> Result<(Vec<Track>, Option<String>)> {
     let station = match mood.unwrap_or("default") {
         "energetic" => "mood:energetic",
         "calm" => "mood:calm",
@@ -468,12 +468,18 @@ pub async fn get_wave_tracks(
     };
     let mut req = client
         .get(format!("{YM_API}/rotor/station/{station}/tracks"))
-        .header("Authorization", auth_header(token));
+        .header("Authorization", auth_header(token))
+        .query(&[("settings2", "true")]);
     if let Some(qid) = queue_track_id.filter(|s| !s.trim().is_empty()) {
         req = req.query(&[("queue", qid)]);
     }
     let resp = req.send().await?;
     let json: Value = resp.json().await?;
+    let batch_id = json
+        .get("result")
+        .and_then(|r| r.get("batchId"))
+        .and_then(|b| b.as_str())
+        .map(|s| s.to_string());
     let mut tracks = Vec::new();
     if let Some(seq) = json
         .get("result")
@@ -488,7 +494,45 @@ pub async fn get_wave_tracks(
             }
         }
     }
-    Ok(tracks)
+    Ok((tracks, batch_id))
+}
+
+pub async fn send_wave_feedback(
+    client: &reqwest::Client,
+    token: &str,
+    mood: Option<&str>,
+    batch_id: Option<&str>,
+    feedback_type: &str,
+    track_id: Option<&str>,
+    total_played_sec: Option<f64>,
+) -> Result<()> {
+    let station = match mood.unwrap_or("default") {
+        "energetic" => "mood:energetic",
+        "calm" => "mood:calm",
+        "sad" => "mood:sad",
+        "happy" => "mood:happy",
+        _ => "user:onyourwave",
+    };
+    let mut body = serde_json::Map::new();
+    body.insert("type".to_string(), Value::String(feedback_type.to_string()));
+    body.insert("timestamp".to_string(), Value::String(chrono::Utc::now().to_rfc3339()));
+    if let Some(tid) = track_id.filter(|s| !s.is_empty()) {
+        body.insert("trackId".to_string(), Value::String(tid.to_string()));
+    }
+    if let Some(sec) = total_played_sec {
+        if let Some(num) = serde_json::Number::from_f64(sec.max(0.0)) {
+            body.insert("totalPlayedSeconds".to_string(), Value::Number(num));
+        }
+    }
+    let mut req = client
+        .post(format!("{YM_API}/rotor/station/{station}/feedback"))
+        .header("Authorization", auth_header(token))
+        .json(&Value::Object(body));
+    if let Some(bid) = batch_id.filter(|s| !s.is_empty()) {
+        req = req.query(&[("batch-id", bid)]);
+    }
+    let _ = req.send().await?;
+    Ok(())
 }
 
 pub async fn get_landing(client: &reqwest::Client, token: &str) -> Result<LandingData> {

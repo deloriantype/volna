@@ -347,6 +347,7 @@ class PlayerStore {
   waveTracks = $state<Track[]>([]);
   waveLoading = $state(false);
   waveError = $state('');
+  waveLastFetchedAt = $state(0);
   private waveExtendPromise: Promise<boolean> | null = null;
   private waveLoadSeq = 0;
   private consecutiveErrors = 0;
@@ -459,6 +460,14 @@ class PlayerStore {
     });
 
     await listen('track-ended', () => {
+      if (this.isWaveMode && this.currentTrack) {
+        invoke('wave_feedback', {
+          mood: this.waveMood,
+          feedbackType: 'trackFinished',
+          trackId: this.currentTrack.id,
+          totalPlayedSec: this.telemetry.duration_sec || this.currentTrack.duration_ms / 1000,
+        }).catch(() => {});
+      }
       if (this.repeat === 'one' && this.currentTrack) {
         this.playTrack(this.currentTrack, this.queue, this.queueIndex, this.isWaveMode);
       } else {
@@ -1077,6 +1086,7 @@ class PlayerStore {
       });
       if (seq !== this.waveLoadSeq) return;
       this.waveTracks = tracks;
+      this.waveLastFetchedAt = Date.now();
       if (opts?.autoPlay && tracks.length > 0) {
         await this.playTrack(tracks[0], [...tracks], 0, true);
       } else if (this.isWaveMode && this.currentTrack && tracks.length > 0) {
@@ -1153,8 +1163,16 @@ class PlayerStore {
       this.consecutiveErrors = 0;
       this.currentTrack = updated;
       this.isPlaying = true;
-      if (this.isWaveMode && this.queue.length - this.queueIndex <= 5) {
-        this.extendWaveQueue();
+      if (this.isWaveMode) {
+        this.waveTracks = this.queue.slice(this.queueIndex, this.queueIndex + 24);
+        if (this.queue.length - this.queueIndex <= 6) {
+          this.extendWaveQueue();
+        }
+        invoke('wave_feedback', {
+          mood: this.waveMood,
+          feedbackType: 'trackStarted',
+          trackId: updated.id,
+        }).catch(() => {});
       }
       const artistName = updated.artists.map((a) => a.name).join(', ');
       invoke<LyricsData | null>('get_lyrics', {
@@ -1257,6 +1275,17 @@ class PlayerStore {
 
   async next() {
     if (this.queue.length === 0) return;
+    if (this.isWaveMode && this.currentTrack) {
+      const dur = this.telemetry.duration_sec || this.currentTrack.duration_ms / 1000 || 60;
+      const played = this.telemetry.position_sec || 0;
+      const isSkip = played < Math.max(15, dur * 0.75);
+      invoke('wave_feedback', {
+        mood: this.waveMood,
+        feedbackType: isSkip ? 'skip' : 'trackFinished',
+        trackId: this.currentTrack.id,
+        totalPlayedSec: played,
+      }).catch(() => {});
+    }
     let nextIdx: number;
     if (this.shuffle) {
       nextIdx = Math.floor(Math.random() * this.queue.length);
