@@ -76,7 +76,7 @@ fn get_install_status() -> InstallStatus {
     InstallStatus {
         installed,
         install_dir: def.to_string_lossy().to_string(),
-        installed_version: if installed { Some("0.1.0".to_string()) } else { None },
+        installed_version: if installed { Some("0.2.0".to_string()) } else { None },
     }
 }
 
@@ -169,7 +169,7 @@ async fn run_install(
             }
         }
 
-        write_registry(&dir_str, &exe_str, &setup_str, "0.1.0");
+        write_registry(&dir_str, &exe_str, &setup_str, "0.2.0");
     }
 
     if launch_after {
@@ -192,7 +192,7 @@ async fn update_from_github(install_dir: String, launch_after: bool) -> Result<S
         .map_err(|e| e.to_string())?;
 
     let mut remote_bytes: Option<Vec<u8>> = None;
-    let mut remote_tag = String::from("0.1.0");
+    let mut remote_tag = String::from("0.2.0");
 
     if let Ok(resp) = client.get(GITHUB_RELEASE_API).send().await {
         if resp.status().is_success() {

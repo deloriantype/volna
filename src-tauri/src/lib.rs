@@ -2920,6 +2920,159 @@ async fn toggle_dpi_bypass(
     })
 }
 
+#[derive(serde::Serialize)]
+struct UpdateCheckResult {
+    current_version: String,
+    latest_version: String,
+    has_update: bool,
+    download_url: Option<String>,
+    release_url: String,
+    notes: String,
+}
+
+fn version_is_newer(latest: &str, current: &str) -> bool {
+    let parse = |s: &str| -> (u64, u64, u64) {
+        let clean = s.trim().trim_start_matches('v').split('-').next().unwrap_or("");
+        let mut parts = clean.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+        (
+            parts.next().unwrap_or(0),
+            parts.next().unwrap_or(0),
+            parts.next().unwrap_or(0),
+        )
+    };
+    parse(latest) > parse(current)
+}
+
+#[tauri::command]
+async fn check_github_update() -> Result<UpdateCheckResult, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let client = reqwest::Client::builder()
+        .user_agent(format!("Volna/{current}"))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let resp = client
+        .get("https://api.github.com/repos/deloriantype/volna/releases/latest")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Ошибка запроса к GitHub: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("GitHub API вернул HTTP {}", resp.status()));
+    }
+
+    let json: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Ошибка разбора ответа GitHub: {e}"))?;
+
+    let latest = json
+        .get("tag_name")
+        .and_then(|t| t.as_str())
+        .unwrap_or(&current)
+        .trim_start_matches('v')
+        .to_string();
+    let release_url = json
+        .get("html_url")
+        .and_then(|u| u.as_str())
+        .unwrap_or("https://github.com/deloriantype/volna/releases")
+        .to_string();
+    let notes = json
+        .get("body")
+        .and_then(|b| b.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let assets = json.get("assets").and_then(|a| a.as_array());
+    let pick_asset = |pred: &dyn Fn(&str) -> bool| -> Option<String> {
+        assets?.iter().find_map(|a| {
+            let name = a.get("name")?.as_str()?.to_lowercase();
+            if pred(&name) {
+                a.get("browser_download_url")?.as_str().map(|s| s.to_string())
+            } else {
+                None
+            }
+        })
+    };
+
+    let download_url = pick_asset(&|n| {
+        n == "volna.exe" || (n.contains("volna") && n.ends_with(".exe") && !n.contains("setup"))
+    })
+    .or_else(|| pick_asset(&|n| n.ends_with(".exe")));
+
+    let has_update = version_is_newer(&latest, &current) && download_url.is_some();
+
+    Ok(UpdateCheckResult {
+        current_version: current,
+        latest_version: latest,
+        has_update,
+        download_url,
+        release_url,
+        notes,
+    })
+}
+
+#[tauri::command]
+async fn install_github_update(app: tauri::AppHandle, download_url: String) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .user_agent(format!("Volna/{}", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let resp = client
+        .get(&download_url)
+        .send()
+        .await
+        .map_err(|e| format!("Ошибка скачивания: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {} при скачивании обновления", resp.status()));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Ошибка чтения файла: {e}"))?;
+    if bytes.len() < 100_000 {
+        return Err("Скачанный файл повреждён или слишком мал".into());
+    }
+
+    if download_url.to_lowercase().ends_with("setup.exe") {
+        let setup_path = std::env::temp_dir().join("Volna-Setup-Update.exe");
+        std::fs::write(&setup_path, &bytes)
+            .map_err(|e| format!("Не удалось сохранить установщик: {e}"))?;
+        std::process::Command::new(&setup_path)
+            .spawn()
+            .map_err(|e| format!("Не удалось запустить установщик: {e}"))?;
+        app.exit(0);
+        return Ok("Запуск установщика...".into());
+    }
+
+    let cur_exe = std::env::current_exe()
+        .map_err(|e| format!("Не найден путь к текущему volna.exe: {e}"))?;
+    let new_exe = cur_exe.with_extension("exe.new");
+    std::fs::write(&new_exe, &bytes)
+        .map_err(|e| format!("Не удалось сохранить обновление: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let cur_s = cur_exe.to_string_lossy();
+        let new_s = new_exe.to_string_lossy();
+        let script = format!(
+            "timeout /t 1 /nobreak >nul & move /Y \"{new_s}\" \"{cur_s}\" & start \"\" \"{cur_s}\""
+        );
+        std::process::Command::new("cmd")
+            .args(["/C", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Не удалось запустить замену файла: {e}"))?;
+    }
+
+    app.exit(0);
+    Ok("Перезапуск с новой версией...".into())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -3185,6 +3338,8 @@ pub fn run() {
             test_dpi_connection,
             auto_select_dpi_strategy,
             toggle_dpi_bypass,
+            check_github_update,
+            install_github_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Volna");

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { X, RefreshCw, DownloadCloud, LogIn, LogOut, ShieldCheck, Copy, Zap, Plus, Trash2 } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { check } from '@tauri-apps/plugin-updater';
   import {
     player,
     type AppSettings,
@@ -77,7 +76,16 @@
   let draft = $state<AppSettings | null>(null);
   let recordingTarget = $state<RecordingTarget>(null);
   let checkingUpdate = $state(false);
+  let installingUpdate = $state(false);
   let updateStatus = $state('');
+  let updateInfo = $state<{
+    current_version: string;
+    latest_version: string;
+    has_update: boolean;
+    download_url: string | null;
+    release_url: string;
+    notes: string;
+  } | null>(null);
   let dpiStatus = $state<DpiStatus | null>(null);
   let dpiProbes = $state<DpiTargetProbe[]>([]);
   let dpiTesting = $state(false);
@@ -263,17 +271,38 @@
     checkingUpdate = true;
     updateStatus = 'Проверка релизов на GitHub...';
     try {
-      const upd = await check();
-      if (upd) {
-        updateStatus = `Доступна версия ${upd.version}! Нажмите для установки.`;
-        await upd.downloadAndInstall();
+      const res = await invoke<{
+        current_version: string;
+        latest_version: string;
+        has_update: boolean;
+        download_url: string | null;
+        release_url: string;
+        notes: string;
+      }>('check_github_update');
+      updateInfo = res;
+      if (res.has_update && res.download_url) {
+        updateStatus = `Доступна версия v${res.latest_version}!`;
       } else {
-        updateStatus = 'Установлена последняя версия Volna.';
+        updateStatus = `Установлена последняя версия Volna (v${res.current_version}).`;
       }
     } catch (e) {
       updateStatus = `Не удалось проверить обновления: ${e}`;
     } finally {
       checkingUpdate = false;
+    }
+  }
+
+  async function installUpdate() {
+    if (!updateInfo?.download_url || installingUpdate) return;
+    installingUpdate = true;
+    updateStatus = `Скачивание и установка v${updateInfo.latest_version}...`;
+    try {
+      await invoke<string>('install_github_update', {
+        downloadUrl: updateInfo.download_url,
+      });
+    } catch (e) {
+      updateStatus = `Ошибка установки обновления: ${e}`;
+      installingUpdate = false;
     }
   }
 </script>
@@ -676,12 +705,24 @@
           {/if}
         {:else if tab === 'updates'}
           <div class="mod-box">
-            <p class="hint">Текущая версия: <b>0.1.0</b>. Автообновления подтягиваются из GitHub Releases.</p>
-            <button class="sec-btn" onclick={checkUpdates} disabled={checkingUpdate}>
-              <DownloadCloud size={15} /> Проверить обновления
-            </button>
+            <p class="hint">
+              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.0'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
+            </p>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button class="sec-btn" onclick={checkUpdates} disabled={checkingUpdate || installingUpdate}>
+                <DownloadCloud size={15} /> {checkingUpdate ? 'Проверка...' : 'Проверить обновления'}
+              </button>
+              {#if updateInfo?.has_update && updateInfo.download_url}
+                <button class="save-btn" onclick={installUpdate} disabled={installingUpdate}>
+                  {installingUpdate ? 'Установка...' : `Скачать и установить v${updateInfo.latest_version}`}
+                </button>
+              {/if}
+            </div>
             {#if updateStatus}
               <p class="hint">{updateStatus}</p>
+            {/if}
+            {#if updateInfo?.has_update && updateInfo.notes}
+              <pre class="hint" style="white-space:pre-wrap; font-family:inherit; opacity:0.85;">{updateInfo.notes}</pre>
             {/if}
           </div>
         {/if}
