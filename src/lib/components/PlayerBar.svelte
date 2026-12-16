@@ -358,14 +358,14 @@
         <span>{qualityBadge}</span>
       </button>
       <button
-        class="btn-ghost icon-sm"
+        class="btn-ghost icon-sm opt-mini"
         title="Мини-плеер"
         onclick={() => player.toggleMiniMode(true)}
       >
         <PictureInPicture2 size={15} />
       </button>
       <button
-        class="btn-ghost icon-sm"
+        class="btn-ghost icon-sm opt-lyrics"
         title="Текст песни"
         onclick={() => (player.fullscreenOpen = true)}
         disabled={!track}
@@ -373,7 +373,7 @@
         <AlignLeft size={15} />
       </button>
       <button
-        class="btn-ghost icon-sm"
+        class="btn-ghost icon-sm opt-stage"
         title="Сцена DrainWave (Ctrl+Shift+B)"
         onclick={() => (player.stageOpen = true)}
         disabled={!track}
@@ -475,6 +475,7 @@
     display: flex;
     flex-direction: column;
     z-index: 20;
+    container-type: inline-size;
   }
 
   .bg-prog-clip {
@@ -910,5 +911,56 @@
   .art-btn:hover {
     color: #fff;
     text-decoration: underline;
+  }
+
+  /* Адаптив к сужению окна: правая группа элементов не должна наезжать на транспорт */
+  @container (max-width: 990px) {
+    .vol-slider {
+      display: none;
+    }
+  }
+
+  @container (max-width: 810px) {
+    .bar-body {
+      padding: 4px 14px 10px;
+      gap: 10px;
+    }
+    .right-controls {
+      gap: 4px;
+    }
+  }
+
+  @container (max-width: 780px) {
+    .bar-body {
+      padding: 4px 12px 10px;
+      gap: 8px;
+    }
+    .qual-chip {
+      padding: 5px;
+    }
+    .qual-chip span {
+      display: none;
+    }
+  }
+
+  @container (max-width: 620px) {
+    .opt-mini,
+    .opt-lyrics,
+    .opt-stage {
+      display: none;
+    }
+  }
+
+  @container (max-width: 540px) {
+    .cover-wrap {
+      width: 40px;
+      height: 40px;
+    }
+    .left-info {
+      gap: 6px;
+    }
+    .quick-actions {
+      display: none;
+    }
   }
 </style>
