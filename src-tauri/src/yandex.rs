@@ -1573,22 +1573,28 @@ mod tests {
 }
 
 pub async fn like_track(client: &reqwest::Client, token: &str, uid: i64, track_id: &str) -> Result<()> {
-    client
+    let resp = client
         .post(format!("{YM_API}/users/{uid}/likes/tracks/add-multiple"))
         .header("Authorization", auth_header(token))
         .form(&[("track-ids", track_id)])
         .send()
         .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Yandex like HTTP {}", resp.status()));
+    }
     Ok(())
 }
 
 pub async fn unlike_track(client: &reqwest::Client, token: &str, uid: i64, track_id: &str) -> Result<()> {
-    client
+    let resp = client
         .post(format!("{YM_API}/users/{uid}/likes/tracks/remove"))
         .header("Authorization", auth_header(token))
         .form(&[("track-ids", track_id)])
         .send()
         .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Yandex unlike HTTP {}", resp.status()));
+    }
     Ok(())
 }
 
@@ -1619,11 +1625,14 @@ pub async fn get_liked_track_ids(client: &reqwest::Client, token: &str, uid: i64
 }
 
 pub async fn dislike_track(client: &reqwest::Client, token: &str, uid: i64, track_id: &str) -> Result<()> {
-    client
+    let resp = client
         .post(format!("{YM_API}/users/{uid}/dislikes/tracks/add-multiple"))
         .header("Authorization", auth_header(token))
         .form(&[("track-ids", track_id)])
         .send()
         .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("Yandex dislike HTTP {}", resp.status()));
+    }
     Ok(())
 }

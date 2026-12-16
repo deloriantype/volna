@@ -3,7 +3,7 @@ use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -104,6 +104,29 @@ pub struct DpiProxy {
     doh_client: reqwest::Client,
     active_connections: Arc<AtomicU64>,
     total_requests: Arc<AtomicU64>,
+    shutdown: Arc<AtomicBool>,
+    /// Случайный per-process пароль: прокси не должен принимать запросы от
+    /// посторонних локальных процессов/страниц (только от клиентов Volna).
+    token: String,
+}
+
+fn random_token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut out = String::new();
+    for i in 0..4u64 {
+        let state = std::collections::hash_map::RandomState::new();
+        let mut h = state.build_hasher();
+        h.write_u64(i);
+        h.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+        );
+        h.write_u32(std::process::id());
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
 }
 
 impl DpiProxy {
@@ -130,6 +153,8 @@ impl DpiProxy {
             doh_client,
             active_connections: Arc::new(AtomicU64::new(0)),
             total_requests: Arc::new(AtomicU64::new(0)),
+            shutdown: Arc::new(AtomicBool::new(false)),
+            token: random_token(),
         });
 
         let proxy_loop = proxy.clone();
@@ -139,7 +164,15 @@ impl DpiProxy {
                 Err(_) => return,
             };
             loop {
-                let Ok((stream, _)) = listener.accept().await else {
+                if proxy_loop.shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
+                let Ok(ready) =
+                    tokio::time::timeout(Duration::from_millis(250), listener.accept()).await
+                else {
+                    continue;
+                };
+                let Ok((stream, _)) = ready else {
                     continue;
                 };
                 let _ = stream.set_nodelay(true);
@@ -156,8 +189,37 @@ impl DpiProxy {
         Ok(proxy)
     }
 
+    /// Останавливает приём новых соединений (для временных прокси-инстансов).
+    pub fn shutdown(&self) {
+        self.shutdown.store(true, Ordering::Relaxed);
+    }
+
+    /// URL прокси для внутренних HTTP-клиентов (с Basic-аутентификацией).
     pub fn proxy_url(&self) -> String {
+        format!("http://volna:{}@127.0.0.1:{}", self.token, self.port)
+    }
+
+    /// Адрес прокси без секрета — для показа в UI/статусе.
+    pub fn display_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn expected_auth_header(&self) -> String {
+        use base64::Engine;
+        format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(format!("volna:{}", self.token))
+        )
+    }
+
+    fn check_proxy_auth(&self, headers: &str) -> bool {
+        let expected = self.expected_auth_header();
+        headers.split("\r\n").skip(1).any(|line| match line.split_once(':') {
+            Some((name, val)) => {
+                name.trim().eq_ignore_ascii_case("proxy-authorization") && val.trim() == expected
+            }
+            None => false,
+        })
     }
 
     pub fn update_config(&self, enabled: bool, strategy: &str, use_doh: bool) {
@@ -175,7 +237,7 @@ impl DpiProxy {
         let cfg = self.config.lock().unwrap();
         DpiStatus {
             running: true,
-            address: self.proxy_url(),
+            address: self.display_url(),
             port: self.port,
             strategy: cfg.strategy.as_str().to_string(),
             use_doh: cfg.use_doh,
@@ -286,77 +348,14 @@ impl DpiProxy {
         }
 
         if first[0] == 0x05 {
-            self.handle_socks5(client).await
+            // SOCKS5 приложению не нужен (клиенты ходят через HTTP-прокси),
+            // поэтому вежливо отказываем: без аутентификации его мог бы
+            // использовать любой локальный процесс.
+            let _ = client.write_all(&[0x05, 0xFF]).await;
+            Ok(())
         } else {
             self.handle_http(client, first[0]).await
         }
-    }
-
-    async fn handle_socks5(&self, mut client: TcpStream) -> Result<()> {
-        let mut nmethods_buf = [0u8; 1];
-        client.read_exact(&mut nmethods_buf).await?;
-        let nmethods = nmethods_buf[0] as usize;
-        if nmethods > 0 {
-            let mut methods = vec![0u8; nmethods];
-            client.read_exact(&mut methods).await?;
-        }
-        // No authentication
-        client.write_all(&[0x05, 0x00]).await?;
-
-        let mut req_head = [0u8; 4];
-        client.read_exact(&mut req_head).await?;
-        if req_head[0] != 0x05 || req_head[1] != 0x01 {
-            let _ = client
-                .write_all(&[0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-                .await;
-            return Ok(());
-        }
-
-        let host = match req_head[3] {
-            0x01 => {
-                let mut ip = [0u8; 4];
-                client.read_exact(&mut ip).await?;
-                std::net::Ipv4Addr::from(ip).to_string()
-            }
-            0x03 => {
-                let mut len_b = [0u8; 1];
-                client.read_exact(&mut len_b).await?;
-                let mut dom = vec![0u8; len_b[0] as usize];
-                client.read_exact(&mut dom).await?;
-                String::from_utf8_lossy(&dom).to_string()
-            }
-            0x04 => {
-                let mut ip = [0u8; 16];
-                client.read_exact(&mut ip).await?;
-                std::net::Ipv6Addr::from(ip).to_string()
-            }
-            _ => {
-                let _ = client
-                    .write_all(&[0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-                    .await;
-                return Ok(());
-            }
-        };
-
-        let mut port_buf = [0u8; 2];
-        client.read_exact(&mut port_buf).await?;
-        let port = u16::from_be_bytes(port_buf);
-
-        let cfg = self.config_snapshot();
-        let upstream = match self.connect_upstream(&host, port, cfg.use_doh).await {
-            Ok(s) => s,
-            Err(e) => {
-                let _ = client
-                    .write_all(&[0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-                    .await;
-                return Err(e);
-            }
-        };
-
-        client
-            .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
-            .await?;
-        relay_with_dpi(client, upstream, cfg).await
     }
 
     async fn handle_http(&self, mut client: TcpStream, first_byte: u8) -> Result<()> {
@@ -383,6 +382,14 @@ impl DpiProxy {
         let header_bytes = &buf[..header_end];
         let leftover = &buf[header_end..];
         let header_str = String::from_utf8_lossy(header_bytes);
+        if !self.check_proxy_auth(&header_str) {
+            let _ = client
+                .write_all(
+                    b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"Volna\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+                )
+                .await;
+            return Ok(());
+        }
         let mut lines = header_str.split("\r\n");
         let request_line = lines.next().unwrap_or("");
         let mut parts = request_line.split_whitespace();
@@ -411,7 +418,16 @@ impl DpiProxy {
 
         // Plain HTTP proxy request (e.g. GET http://example.com/path HTTP/1.1)
         let (host, port, path) = parse_http_url_target(target, &header_str)?;
-        let mut upstream = self.connect_upstream(&host, port, cfg.use_doh).await?;
+        let mut upstream = match self.connect_upstream(&host, port, cfg.use_doh).await {
+            Ok(s) => s,
+            Err(e) => {
+                // Как и для CONNECT: отвечаем клиенту 502, а не просто рвём сокет.
+                let _ = client
+                    .write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+                return Err(e);
+            }
+        };
 
         let mut rebuilt = format!("{method} {path} {version}\r\n");
         for line in lines {
@@ -475,6 +491,7 @@ fn parse_host_port(target: &str, default_port: u16) -> Result<(String, u16)> {
 }
 
 fn parse_http_url_target(target: &str, headers: &str) -> Result<(String, u16, String)> {
+    let scheme_port = if target.starts_with("https://") { 443 } else { 80 };
     if let Some(rest) = target
         .strip_prefix("http://")
         .or_else(|| target.strip_prefix("https://"))
@@ -483,7 +500,7 @@ fn parse_http_url_target(target: &str, headers: &str) -> Result<(String, u16, St
             Some(idx) => (&rest[..idx], &rest[idx..]),
             None => (rest, "/"),
         };
-        let (host, port) = parse_host_port(authority, 80)?;
+        let (host, port) = parse_host_port(authority, scheme_port)?;
         return Ok((host, port, path.to_string()));
     }
 
@@ -740,25 +757,39 @@ pub async fn probe_targets(proxy_url: &str) -> Vec<DpiTargetProbe> {
 }
 
 pub async fn probe_targets_with_timeout(proxy_url: &str, timeout_secs: u64) -> Vec<DpiTargetProbe> {
-    let client = match reqwest::Proxy::all(proxy_url)
-        .ok()
-        .and_then(|p| {
-            reqwest::Client::builder()
-                .proxy(p)
-                .timeout(Duration::from_secs(timeout_secs))
-                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                .build()
-                .ok()
-        }) {
-        Some(c) => c,
-        None => {
+    let trimmed = proxy_url.trim();
+    let builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36");
+    // Пустой proxy_url — это проверка прямого подключения (без прокси);
+    // раньше Proxy::all("") падал и команда всегда возвращала Invalid proxy URL.
+    let builder = if trimmed.is_empty() {
+        builder.no_proxy()
+    } else {
+        match reqwest::Proxy::all(trimmed) {
+            Ok(p) => builder.proxy(p),
+            Err(_) => {
+                return vec![DpiTargetProbe {
+                    name: "Proxy".to_string(),
+                    host: proxy_url.to_string(),
+                    ok: false,
+                    status_code: None,
+                    latency_ms: 0,
+                    error: Some("Invalid proxy URL".to_string()),
+                }]
+            }
+        }
+    };
+    let client = match builder.build() {
+        Ok(c) => c,
+        Err(e) => {
             return vec![DpiTargetProbe {
                 name: "Proxy".to_string(),
                 host: proxy_url.to_string(),
                 ok: false,
                 status_code: None,
                 latency_ms: 0,
-                error: Some("Invalid proxy URL".to_string()),
+                error: Some(format!("Failed to build probe client: {e}")),
             }]
         }
     };
@@ -774,17 +805,33 @@ pub async fn probe_targets_with_timeout(proxy_url: &str, timeout_secs: u64) -> V
     vec![p1, p2, p3, p4, p5]
 }
 
+/// «Соединение работает» = сервер ответил штатно. 401/403/404 нормальны для
+/// корневых URL (api-v2.soundcloud.com отдаёт 401, CDN — 403), а вот 429
+/// (антибот/лимиты) и 5xx — признак блокировки, их успехом не считаем.
+fn probe_status_ok(status: reqwest::StatusCode) -> bool {
+    let code = status.as_u16();
+    code < 500 && code != 429
+}
+
 async fn probe_one(client: &reqwest::Client, name: &str, url: &str) -> DpiTargetProbe {
     let start = Instant::now();
     match client.get(url).send().await {
-        Ok(resp) => DpiTargetProbe {
-            name: name.to_string(),
-            host: url.to_string(),
-            ok: true,
-            status_code: Some(resp.status().as_u16()),
-            latency_ms: start.elapsed().as_millis() as u64,
-            error: None,
-        },
+        Ok(resp) => {
+            let status = resp.status();
+            let ok = probe_status_ok(status);
+            DpiTargetProbe {
+                name: name.to_string(),
+                host: url.to_string(),
+                ok,
+                status_code: Some(status.as_u16()),
+                latency_ms: start.elapsed().as_millis() as u64,
+                error: if ok {
+                    None
+                } else {
+                    Some(format!("HTTP {}", status.as_u16()))
+                },
+            }
+        }
         Err(e) => DpiTargetProbe {
             name: name.to_string(),
             host: url.to_string(),
@@ -995,5 +1042,16 @@ mod tests {
             reassembled.extend_from_slice(&rec[5..]);
         }
         assert_eq!(reassembled, hello);
+    }
+
+    #[test]
+    fn probe_status_ok_treats_client_errors_as_alive() {
+        use reqwest::StatusCode;
+        assert!(probe_status_ok(StatusCode::OK));
+        assert!(probe_status_ok(StatusCode::MOVED_PERMANENTLY));
+        assert!(probe_status_ok(StatusCode::UNAUTHORIZED));
+        assert!(probe_status_ok(StatusCode::FORBIDDEN));
+        assert!(!probe_status_ok(StatusCode::TOO_MANY_REQUESTS));
+        assert!(!probe_status_ok(StatusCode::SERVICE_UNAVAILABLE));
     }
 }

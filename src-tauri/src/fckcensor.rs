@@ -43,9 +43,17 @@ impl FckCensorEngine {
 
     pub async fn refresh_remote(&self, client: &reqwest::Client) -> Result<usize> {
         let resp = client.get(FCKCENSOR_LIST_URL).send().await?;
+        if !resp.status().is_success() {
+            return Err(anyhow::anyhow!("FckCensor list HTTP {}", resp.status()));
+        }
         let text = resp.text().await?;
         let json: Value = serde_json::from_str(&text)?;
         let count = self.load_from_json(&json);
+        if count == 0 {
+            return Err(anyhow::anyhow!(
+                "FckCensor list response has no sources — keeping current data"
+            ));
+        }
         if let Some(cache_path) = cache_file_path() {
             if let Some(parent) = cache_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
@@ -56,6 +64,11 @@ impl FckCensorEngine {
     }
 
     pub fn load_from_json(&self, json: &Value) -> usize {
+        // A response without a "sources" array is not a valid list (e.g. an API
+        // error payload): keep the current maps instead of wiping them.
+        if json.get("sources").and_then(|s| s.as_array()).is_none() {
+            return 0;
+        }
 
         let mut tracks_map = HashMap::new();
         let mut audio_map = HashMap::new();

@@ -60,7 +60,9 @@ pub async fn check_track(
 
     // 2. Fallback check artist ratio
     for artist_id in artist_ids {
-        let a_key = format!("artist:{artist_id}");
+        // Порог входит в ключ кэша: иначе после смены порога до часа
+        // возвращается результат, посчитанный по старому значению.
+        let a_key = format!("artist:{artist_id}:{artist_threshold_percent}");
         if let Some(cached) = db.get_slopless_cache(&a_key, CACHE_TTL_SECS) {
             if let Ok(parsed) = serde_json::from_str::<SloplessResult>(&cached) {
                 if parsed.is_ai {

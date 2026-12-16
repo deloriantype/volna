@@ -79,7 +79,7 @@ impl Database {
     }
 
     pub fn load_settings(&self) -> AppSettings {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let res: rusqlite::Result<String> = conn.query_row(
             "SELECT value FROM settings WHERE key = 'app_settings'",
             [],
@@ -93,7 +93,7 @@ impl Database {
 
     pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
         let json = serde_json::to_string(settings)?;
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO settings (key, value) VALUES ('app_settings', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -107,7 +107,7 @@ impl Database {
             return Ok(());
         }
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO listening_time (date, seconds) VALUES (?1, ?2)
              ON CONFLICT(date) DO UPDATE SET seconds = seconds + excluded.seconds",
@@ -118,7 +118,7 @@ impl Database {
 
     pub fn get_listening_stats(&self) -> ListeningStats {
         let today = Local::now().format("%Y-%m-%d").to_string();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let today_seconds: i64 = conn
             .query_row(
                 "SELECT seconds FROM listening_time WHERE date = ?1",
@@ -142,7 +142,7 @@ impl Database {
 
     pub fn get_slopless_cache(&self, key: &str, max_age_secs: i64) -> Option<String> {
         let now = chrono::Utc::now().timestamp();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let res: rusqlite::Result<(String, i64)> = conn.query_row(
             "SELECT json, updated_at FROM slopless_cache WHERE cache_key = ?1",
             params![key],
@@ -158,7 +158,7 @@ impl Database {
 
     pub fn set_slopless_cache(&self, key: &str, json: &str) {
         let now = chrono::Utc::now().timestamp();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute(
             "INSERT INTO slopless_cache (cache_key, json, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(cache_key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
@@ -168,7 +168,7 @@ impl Database {
 
     pub fn save_fckcensor_override(&self, ov: &FckCensorOverride) -> Result<()> {
         let json = serde_json::to_string(ov)?;
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO fckcensor_overrides (entity_type, entity_id, json) VALUES (?1, ?2, ?3)
              ON CONFLICT(entity_type, entity_id) DO UPDATE SET json = excluded.json",
@@ -178,7 +178,7 @@ impl Database {
     }
 
     pub fn delete_fckcensor_override(&self, entity_type: &str, entity_id: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "DELETE FROM fckcensor_overrides WHERE entity_type = ?1 AND entity_id = ?2",
             params![entity_type, entity_id],
@@ -187,7 +187,7 @@ impl Database {
     }
 
     pub fn load_fckcensor_overrides(&self) -> Vec<FckCensorOverride> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = match conn.prepare("SELECT json FROM fckcensor_overrides") {
             Ok(s) => s,
             Err(_) => return vec![],
@@ -206,7 +206,7 @@ impl Database {
         let Ok(json) = serde_json::to_string(track) else {
             return;
         };
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute(
             "INSERT INTO recent_tracks (track_id, json, played_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(track_id) DO UPDATE SET json = excluded.json, played_at = excluded.played_at",
@@ -215,7 +215,7 @@ impl Database {
     }
 
     pub fn get_recent_tracks(&self, limit: usize) -> Vec<Track> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = match conn.prepare(
             "SELECT json FROM recent_tracks ORDER BY played_at DESC LIMIT ?1",
         ) {
@@ -232,7 +232,7 @@ impl Database {
     }
 
     pub fn list_custom_playlists(&self) -> Vec<CustomPlaylist> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = match conn.prepare(
             "SELECT id, title, tracks_json FROM custom_playlists ORDER BY created_at DESC",
         ) {
@@ -261,7 +261,7 @@ impl Database {
     pub fn create_custom_playlist(&self, title: &str) -> Result<CustomPlaylist> {
         let now = chrono::Utc::now().timestamp_millis();
         let id = format!("cp_{now}");
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO custom_playlists (id, title, tracks_json, created_at) VALUES (?1, ?2, '[]', ?3)",
             params![id, title, now],
@@ -274,7 +274,7 @@ impl Database {
     }
 
     pub fn add_track_to_custom_playlist(&self, playlist_id: &str, track: &Track) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let raw: String = conn.query_row(
             "SELECT tracks_json FROM custom_playlists WHERE id = ?1",
             params![playlist_id],
@@ -293,7 +293,7 @@ impl Database {
     }
 
     pub fn remove_track_from_custom_playlist(&self, playlist_id: &str, track_id: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let raw: String = conn.query_row(
             "SELECT tracks_json FROM custom_playlists WHERE id = ?1",
             params![playlist_id],
@@ -310,7 +310,7 @@ impl Database {
     }
 
     pub fn delete_custom_playlist(&self, playlist_id: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute("DELETE FROM custom_playlists WHERE id = ?1", params![playlist_id])?;
         Ok(())
     }
@@ -325,7 +325,7 @@ impl Database {
         let key = format!("{src}:{}", track.id);
         let json = serde_json::to_string(track)?;
         let now = chrono::Utc::now().timestamp_millis();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO local_liked_tracks (track_key, source, track_json, liked_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(track_key) DO UPDATE SET track_json = excluded.track_json, liked_at = excluded.liked_at",
@@ -337,7 +337,7 @@ impl Database {
 
     pub fn remove_local_liked_track(&self, source: &str, track_id: &str) -> Result<()> {
         let key = format!("{source}:{track_id}");
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "DELETE FROM local_liked_tracks WHERE track_key = ?1",
             params![key],
@@ -351,13 +351,13 @@ impl Database {
 
     pub fn clear_local_unliked(&self, source: &str, track_id: &str) -> Result<()> {
         let key = format!("{source}:{track_id}");
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute("DELETE FROM local_unliked_keys WHERE track_key = ?1", params![key])?;
         Ok(())
     }
 
     pub fn get_local_unliked_keys(&self, source: Option<&str>) -> std::collections::HashSet<String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = std::collections::HashSet::new();
         if let Some(src) = source {
             let prefix = format!("{src}:%");
@@ -379,7 +379,7 @@ impl Database {
     }
 
     pub fn get_local_liked_tracks(&self, source: Option<&str>) -> Vec<Track> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let query = match source {
             Some(_) => "SELECT track_json FROM local_liked_tracks WHERE source = ?1 ORDER BY liked_at DESC",
             None => "SELECT track_json FROM local_liked_tracks ORDER BY liked_at DESC",
@@ -411,7 +411,7 @@ impl Database {
     /// Remembers which Spotify track a liked non-Spotify track (SoundCloud /
     /// Яндекс Музыка) was mirrored to, so an unlike removes the same track.
     pub fn set_like_link(&self, track_key: &str, spotify_id: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO spotify_like_links (track_key, spotify_id) VALUES (?1, ?2)
              ON CONFLICT(track_key) DO UPDATE SET spotify_id = excluded.spotify_id",
@@ -421,7 +421,7 @@ impl Database {
     }
 
     pub fn get_like_link(&self, track_key: &str) -> Option<String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT spotify_id FROM spotify_like_links WHERE track_key = ?1",
             params![track_key],
@@ -431,7 +431,7 @@ impl Database {
     }
 
     pub fn remove_like_link(&self, track_key: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "DELETE FROM spotify_like_links WHERE track_key = ?1",
             params![track_key],
@@ -442,7 +442,7 @@ impl Database {
     /// Remembers which Яндекс Музыка track a liked non-Yandex track was
     /// mirrored to, so an unlike removes the same track.
     pub fn set_yandex_like_link(&self, track_key: &str, yandex_id: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO yandex_like_links (track_key, yandex_id) VALUES (?1, ?2)
              ON CONFLICT(track_key) DO UPDATE SET yandex_id = excluded.yandex_id",
@@ -452,7 +452,7 @@ impl Database {
     }
 
     pub fn get_yandex_like_link(&self, track_key: &str) -> Option<String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT yandex_id FROM yandex_like_links WHERE track_key = ?1",
             params![track_key],
@@ -462,7 +462,7 @@ impl Database {
     }
 
     pub fn remove_yandex_like_link(&self, track_key: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "DELETE FROM yandex_like_links WHERE track_key = ?1",
             params![track_key],
@@ -473,7 +473,7 @@ impl Database {
     /// Remembers which SoundCloud track a liked track from another source was
     /// mirrored to, so an unlike removes the same track.
     pub fn set_soundcloud_like_link(&self, track_key: &str, soundcloud_id: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT INTO soundcloud_like_links (track_key, soundcloud_id) VALUES (?1, ?2)
              ON CONFLICT(track_key) DO UPDATE SET soundcloud_id = excluded.soundcloud_id",
@@ -483,7 +483,7 @@ impl Database {
     }
 
     pub fn get_soundcloud_like_link(&self, track_key: &str) -> Option<String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT soundcloud_id FROM soundcloud_like_links WHERE track_key = ?1",
             params![track_key],
@@ -493,7 +493,7 @@ impl Database {
     }
 
     pub fn remove_soundcloud_like_link(&self, track_key: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "DELETE FROM soundcloud_like_links WHERE track_key = ?1",
             params![track_key],
@@ -502,7 +502,7 @@ impl Database {
     }
 
     pub fn get_local_liked_keys(&self) -> Vec<String> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = match conn.prepare("SELECT track_key FROM local_liked_tracks") {
             Ok(s) => s,
             Err(_) => return vec![],

@@ -166,7 +166,17 @@ fn is_truncated_preview(bytes: &[u8], codec: &str, expected_duration_ms: u64, fl
             return true;
         }
     }
-    codec != "flac" && bytes.len() < 780_000 && expected_duration_ms > 60_000
+    if codec == "flac" || expected_duration_ms <= 60_000 {
+        return false;
+    }
+    // Оценка по битрейту вместо порога «780 КБ»: корректный трек 60–90 с на
+    // 96 kbps весит меньше 780 КБ и ошибочно считался 30-сек превью.
+    let expected_sec = expected_duration_ms as f64 / 1000.0;
+    if expected_sec <= 0.0 {
+        return false;
+    }
+    let estimated_kbps = (bytes.len() as f64 * 8.0) / expected_sec / 1000.0;
+    estimated_kbps < 40.0
 }
 
 fn effective_proxy(
@@ -243,6 +253,11 @@ async fn save_settings(
     }
     if settings.soundcloud_oauth_token != prev.soundcloud_oauth_token {
         *state.sc_user_id.lock().unwrap() = None;
+    }
+    // cookies SoundCloud сохраняет только бэкенд при OAuth-входе; UI их не
+    // знает и присылает пустыми — не затираем сохранённые.
+    if settings.soundcloud_cookies.trim().is_empty() && !prev.soundcloud_cookies.trim().is_empty() {
+        settings.soundcloud_cookies = prev.soundcloud_cookies.clone();
     }
 
     state.db.save_settings(&settings).map_err(|e| e.to_string())?;
@@ -1824,16 +1839,19 @@ async fn download_track(
             )
             .await
             {
-                let b = state
+                let resp = state
                     .ym_client
                     .get(&url)
                     .send()
                     .await
-                    .map_err(|e| e.to_string())?
-                    .bytes()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .to_vec();
+                    .map_err(|e| e.to_string())?;
+                if !resp.status().is_success() {
+                    return Err(format!(
+                        "Яндекс Музыка вернула HTTP {} при скачивании трека",
+                        resp.status()
+                    ));
+                }
+                let b = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
                 if is_truncated_preview(&b, &codec, track.duration_ms, flagged_preview) {
                     if let Ok(sc_pair) = resolve_via_soundcloud_fallback(&state, &settings, &track).await {
                         sc_pair
@@ -1869,16 +1887,51 @@ async fn download_track(
     } else {
         format!("{artist_str} - {}", track.title)
     };
-    let safe_name: String = raw_name
-        .chars()
-        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '_' } else { c })
-        .collect();
+    let safe_name = sanitize_download_name(&raw_name);
     let mut dir = dirs::download_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
     dir.push("Volna");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("{safe_name}.{clean_ext}"));
+    // Не перезаписываем уже скачанный файл с тем же именем.
+    let mut path = dir.join(format!("{safe_name}.{clean_ext}"));
+    let mut n = 2;
+    while path.exists() && n < 1000 {
+        path = dir.join(format!("{safe_name} ({n}).{clean_ext}"));
+        n += 1;
+    }
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().to_string())
+}
+
+/// Безопасное имя файла для Windows: запрещённые символы, зарезервированные
+/// имена устройств (CON, PRN, NUL…), хвостовые точки/пробелы и длина.
+fn sanitize_download_name(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches(['.', ' ']);
+    let limited: String = trimmed.chars().take(120).collect();
+    let limited = limited.trim_end_matches(['.', ' ']).to_string();
+    if limited.is_empty() {
+        return "track".to_string();
+    }
+    let upper = limited.to_ascii_uppercase();
+    let stem = upper.split('.').next().unwrap_or("");
+    let reserved = matches!(stem, "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem[3..4].chars().all(|c| c.is_ascii_digit()));
+    if reserved {
+        format!("_{limited}")
+    } else {
+        limited
+    }
 }
 
 #[tauri::command]
@@ -3164,6 +3217,8 @@ async fn save_fckcensor_override(
         .save_fckcensor_override(&override_item)
         .map_err(|e| e.to_string())?;
     state.fckcensor.reload_local(&state.db);
+    // Оверрайд мог подменить аудио трека — сбрасываем кэш воспроизведения.
+    state.audio_cache.lock().unwrap().clear();
     Ok(())
 }
 
@@ -3178,6 +3233,7 @@ async fn delete_fckcensor_override(
         .delete_fckcensor_override(&entity_type, &entity_id)
         .map_err(|e| e.to_string())?;
     state.fckcensor.reload_local(&state.db);
+    state.audio_cache.lock().unwrap().clear();
     Ok(())
 }
 
@@ -5066,11 +5122,13 @@ fn save_external_drainwave_settings(settings: serde_json::Value) -> Result<(), S
     std::fs::write(dw_dir.join("pulsesync.settings.json"), text).map_err(|e| e.to_string())
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[tauri::command]
 async fn get_windivert_status(state: State<'_, AppState>) -> Result<WinDivertStatus, String> {
     let preset = state.settings.lock().unwrap().windivert_preset.clone();
-    Ok(windivert_dpi::status(&preset))
+    // status() дергает tasklist/powershell синхронно — не блокируем tokio-воркер.
+    tokio::task::spawn_blocking(move || windivert_dpi::status(&preset))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -5080,7 +5138,9 @@ async fn install_windivert_dpi(state: State<'_, AppState>) -> Result<WinDivertSt
     windivert_dpi::download_binaries(&client)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(windivert_dpi::status(&preset))
+    tokio::task::spawn_blocking(move || windivert_dpi::status(&preset))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -5105,7 +5165,12 @@ async fn start_windivert_dpi(
             .await
             .map_err(|e| e.to_string())?;
     }
-    windivert_dpi::start(&chosen).map_err(|e| e.to_string())?;
+    let chosen_for_start = chosen.clone();
+    // start() показывает UAC и ждёт PowerShell — блокирующий вызов, уводим с runtime.
+    tokio::task::spawn_blocking(move || windivert_dpi::start(&chosen_for_start))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     let updated = state.settings.lock().unwrap().clone();
     if let Ok(new_sc) = soundcloud::build_soundcloud_client("") {
         *state.sc_client.lock().unwrap() = new_sc;
@@ -5119,9 +5184,14 @@ async fn start_windivert_dpi(
 
 #[tauri::command]
 async fn stop_windivert_dpi(state: State<'_, AppState>) -> Result<WinDivertStatus, String> {
-    windivert_dpi::stop().map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(windivert_dpi::stop)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     let preset = state.settings.lock().unwrap().windivert_preset.clone();
-    Ok(windivert_dpi::status(&preset))
+    tokio::task::spawn_blocking(move || windivert_dpi::status(&preset))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -5140,23 +5210,40 @@ async fn test_dpi_connection(
     strategy: Option<String>,
 ) -> Result<DpiTestReport, String> {
     let prev = state.dpi_proxy.config_snapshot();
-    let active_strategy = match strategy.as_deref() {
-        Some(s) if !s.trim().is_empty() => {
-            let st = dpi_proxy::DpiStrategy::from_str_lossy(s);
-            state.dpi_proxy.update_config(true, st.as_str(), prev.use_doh);
-            st.as_str().to_string()
-        }
-        _ => prev.strategy.as_str().to_string(),
+    let requested = strategy.as_deref().filter(|s| !s.trim().is_empty());
+    let active_strategy = match requested {
+        Some(s) => dpi_proxy::DpiStrategy::from_str_lossy(s).as_str().to_string(),
+        None => prev.strategy.as_str().to_string(),
     };
 
-    let results = dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await;
-
-    // Restore previous config if a temporary strategy was tested
-    if strategy.as_deref().is_some_and(|s| !s.trim().is_empty()) {
-        state
-            .dpi_proxy
-            .update_config(prev.enabled, prev.strategy.as_str(), prev.use_doh);
-    }
+    let results = if let Some(s) = requested {
+        // Тестируем стратегию на отдельном временном прокси, не меняя живой
+        // конфиг state.dpi_proxy (иначе реальные запросы приложения на время
+        // теста идут через непроверенную стратегию).
+        let st = dpi_proxy::DpiStrategy::from_str_lossy(s);
+        let cfg = dpi_proxy::DpiConfig {
+            enabled: true,
+            strategy: st,
+            use_doh: prev.use_doh,
+        };
+        match dpi_proxy::DpiProxy::start(0, cfg) {
+            Ok(tmp) => {
+                let r = dpi_proxy::probe_targets(&tmp.proxy_url()).await;
+                tmp.shutdown();
+                r
+            }
+            Err(_) => {
+                state.dpi_proxy.update_config(true, st.as_str(), prev.use_doh);
+                let r = dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await;
+                state
+                    .dpi_proxy
+                    .update_config(prev.enabled, prev.strategy.as_str(), prev.use_doh);
+                r
+            }
+        }
+    } else {
+        dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await
+    };
 
     Ok(DpiTestReport {
         strategy: active_strategy,
@@ -5224,7 +5311,7 @@ async fn toggle_dpi_bypass(
             enabled: false,
             strategy: strat.as_str().to_string(),
             strategy_label: strat.label().to_string(),
-            address: state.dpi_proxy.proxy_url(),
+            address: state.dpi_proxy.display_url(),
             results: Vec::new(),
         });
     }
@@ -5279,7 +5366,7 @@ async fn toggle_dpi_bypass(
         enabled: true,
         strategy: res.selected_strategy,
         strategy_label: res.selected_label,
-        address: state.dpi_proxy.proxy_url(),
+        address: state.dpi_proxy.display_url(),
         results: res.results,
     })
 }
@@ -5449,6 +5536,7 @@ async fn install_github_update(app: tauri::AppHandle, download_url: String) -> R
     Ok("Перезапуск с новой версией...".into())
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -5474,6 +5562,11 @@ pub fn run() {
             let ym_client = reqwest::Client::builder()
                 .user_agent("Yandex-Music-API")
                 .default_headers(ym_headers)
+                // Без таймаутов зависшее соединение (обрыв/ТСПУ) держит play_track,
+                // поиск и лайки бесконечно. Аудио-файлы (flac/mp3) качаются тем же
+                // клиентом, поэтому общий таймаут — с запасом.
+                .connect_timeout(std::time::Duration::from_secs(8))
+                .timeout(std::time::Duration::from_secs(60))
                 .build()
                 .expect("Failed to build YM HTTP client");
             let dpi_cfg = dpi_proxy::DpiConfig {
