@@ -382,6 +382,39 @@
     seekPreviewRatio = null;
     player.seek(ratio * dur);
   }
+
+  function onSeekKey(e: KeyboardEvent) {
+    const cur = displayRatio * dur;
+    const step = e.shiftKey ? 15 : 5;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      player.seek(Math.min(dur, cur + step));
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      player.seek(Math.max(0, cur - step));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      player.seek(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      player.seek(Math.max(0, dur - 1));
+    }
+  }
+
+  // Отменяем «хвосты» анимации скролла при закрытии полноэкранного плеера.
+  $effect(() => {
+    if (!player.fullscreenOpen) return;
+    return () => {
+      if (scrollRaf) {
+        cancelAnimationFrame(scrollRaf);
+        scrollRaf = 0;
+      }
+      if (scrollTimer) {
+        clearTimeout(scrollTimer);
+        scrollTimer = null;
+      }
+    };
+  });
 </script>
 
 {#if player.fullscreenOpen && track}
@@ -518,10 +551,14 @@
           role="slider"
           tabindex="0"
           aria-label="Перемотка"
-          aria-valuenow={displayRatio}
+          aria-valuenow={Math.round(displayRatio * dur)}
+          aria-valuemin={0}
+          aria-valuemax={Math.round(dur)}
+          aria-valuetext={`${formatTime(displayRatio * dur)} из ${formatTime(dur)}`}
           onpointerdown={onSeekDown}
           onpointermove={onSeekMove}
           onpointerup={onSeekUp}
+          onkeydown={onSeekKey}
         >
           <div class="prog-trk">
             <div class="prog-fill" style="transform: scaleX({displayRatio});"></div>
@@ -609,7 +646,7 @@
                   class="pc-menu-item"
                   onclick={() => {
                     menuOpen = false;
-                    player.betterInfoOpen = true;
+                    player.openBetterInfo(track);
                   }}
                 >
                   <Info size={14} /> BetterInfo

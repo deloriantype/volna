@@ -117,7 +117,14 @@
     window.addEventListener('mouseleave', untilt, { passive: true });
 
     const gl = glCanvas.getContext('webgl2', { alpha: false, antialias: false });
-    if (!gl) return;
+    if (!gl) {
+      // Слушатели уже навешены выше — снимаем их, иначе возврат без cleanup
+      // оставит их навсегда при недоступном WebGL2.
+      return () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseleave', untilt);
+      };
+    }
 
     const vsSrc = `#version 300 es
       in vec2 a_pos;

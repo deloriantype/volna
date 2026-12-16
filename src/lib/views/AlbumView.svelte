@@ -6,6 +6,7 @@
 
   let detail = $state<AlbumDetail | null>(null);
   let loading = $state(false);
+  let albumSeq = 0;
   const bi = $derived(player.addons.betterinfo);
   const totalDurSec = $derived(
     detail ? Math.round(detail.tracks.reduce((acc, t) => acc + t.duration_ms, 0) / 1000) : 0
@@ -14,20 +15,23 @@
   $effect(() => {
     const id = player.selectedAlbumId;
     if (!id) return;
+    const my = ++albumSeq;
     loading = true;
     invoke<AlbumDetail>('get_album_detail', { albumId: id })
       .then((res) => {
-        detail = res;
+        if (my === albumSeq) detail = res;
       })
-      .catch((e) => player.showToast(`Ошибка загрузки альбома: ${e}`))
+      .catch((e) => {
+        if (my === albumSeq) player.showToast(`Ошибка загрузки альбома: ${e}`);
+      })
       .finally(() => {
-        loading = false;
+        if (my === albumSeq) loading = false;
       });
   });
 </script>
 
 <div class="album-view">
-  <button class="btn-ghost back" onclick={() => (player.activeTab = 'wave')}>
+  <button class="btn-ghost back" onclick={() => { if (player.canGoBack) player.goBack(); else player.navigate('wave'); }}>
     <ArrowLeft size={16} /> Назад
   </button>
 

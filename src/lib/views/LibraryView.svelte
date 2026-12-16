@@ -40,30 +40,41 @@
     }
   }
 
+  let playlistSeq = 0;
+
   async function loadPlaylistTracks(pl: Playlist) {
+    const my = ++playlistSeq;
     loading = true;
     tracks = [];
     try {
-      if (pl.source === 'spotify') {
-        tracks = await invoke<Track[]>('get_spotify_playlist_tracks', { playlistId: pl.id });
-      } else {
-        tracks = await invoke<Track[]>('get_playlist_tracks', {
-          uid: pl.uid ?? 0,
-          kind: pl.kind ?? 0,
-        });
-      }
+      const res =
+        pl.source === 'spotify'
+          ? await invoke<Track[]>('get_spotify_playlist_tracks', { playlistId: pl.id })
+          : await invoke<Track[]>('get_playlist_tracks', {
+              uid: pl.uid ?? 0,
+              kind: pl.kind ?? 0,
+            });
+      if (my !== playlistSeq) return;
+      tracks = res;
     } catch (e) {
-      player.showToast(`Не удалось загрузить плейлист: ${e}`);
+      if (my === playlistSeq) player.showToast(`Не удалось загрузить плейлист: ${e}`);
     } finally {
-      loading = false;
+      if (my === playlistSeq) loading = false;
     }
   }
+
+  // Примитивные зависимости вместо объекта player.settings: иначе эффект
+  // перезапускается на любое сохранение настроек (EQ, аддоны, громкость).
+  const ymToken = $derived(player.settings?.yandex_token ?? '');
+  const scToken = $derived(player.settings?.soundcloud_oauth_token ?? '');
+  const hasSpAccount = $derived(!!player.spAccount);
 
   $effect(() => {
     const _sub = player.collectionSubTab;
     const _pl = player.selectedPlaylist;
-    const _ym = player.settings?.yandex_token;
-    const _sc = player.settings?.soundcloud_oauth_token;
+    const _ym = ymToken;
+    const _sc = scToken;
+    const _sp = hasSpAccount;
     visibleCount = 100;
 
     if (_pl) {
@@ -82,7 +93,7 @@
       selectedCustomPl = null;
       player.loadCustomPlaylists();
       if (_ym) loadPlaylists();
-      if (player.spAccount) player.loadSpPlaylists();
+      if (_sp) player.loadSpPlaylists();
     }
   });
 

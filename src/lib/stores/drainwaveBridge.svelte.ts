@@ -20,6 +20,7 @@ export const externalDw = new ExternalDrainWaveState();
 
 const changeListeners = new Set<(s: Record<string, any>) => void>();
 let scriptInjected = false;
+let attachTapTimer: ReturnType<typeof setTimeout> | null = null;
 
 function buildTrackSnapshot() {
   const t = player.currentTrack;
@@ -183,7 +184,11 @@ export async function initExternalDrainWave(forceReload = false): Promise<boolea
       const fn = new Function(bundle.script);
       fn();
       attachVirtualRustTap();
-      setTimeout(attachVirtualRustTap, 350);
+      if (attachTapTimer) clearTimeout(attachTapTimer);
+      attachTapTimer = setTimeout(() => {
+        attachTapTimer = null;
+        attachVirtualRustTap();
+      }, 350);
     } else if (forceReload) {
       const w = window as any;
       if (w.__drainWave?.apply) {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { Play, Pause, SkipBack, SkipForward, Maximize2, Sparkles, X } from 'lucide-svelte';
-  import { player } from '../stores/player.svelte';
+  import { player, formatTime } from '../stores/player.svelte';
   import LikeButton from './LikeButton.svelte';
 
   const appWindow = getCurrentWindow();
@@ -102,7 +102,27 @@
     role="slider"
     tabindex="0"
     aria-label="Перемотка"
-    aria-valuenow={dispRatio}
+    aria-valuenow={Math.round(dispRatio * dur)}
+    aria-valuemin={0}
+    aria-valuemax={Math.round(dur)}
+    aria-valuetext={`${formatTime(dispRatio * dur)} из ${formatTime(dur)}`}
+    onkeydown={(e) => {
+      const cur = dispRatio * dur;
+      const step = e.shiftKey ? 15 : 5;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        player.seek(Math.min(dur, cur + step));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        player.seek(Math.max(0, cur - step));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        player.seek(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        player.seek(Math.max(0, dur - 1));
+      }
+    }}
     onpointerdown={(e) => {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       seeking = true;

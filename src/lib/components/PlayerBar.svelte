@@ -448,7 +448,7 @@
               <button class="pb-mi" onclick={() => { moreOpen = false; player.zenMode = !player.zenMode; }}>
                 <Eye size={14} /> Zen режим
               </button>
-              <button class="pb-mi" onclick={() => { moreOpen = false; player.betterInfoOpen = !player.betterInfoOpen; }}>
+              <button class="pb-mi" onclick={() => { moreOpen = false; if (player.betterInfoOpen) { player.betterInfoOpen = false; } else { player.openBetterInfo(player.currentTrack); } }}>
                 <Info size={14} /> BetterInfo
               </button>
               {#if track.source === 'yandex'}

@@ -16,8 +16,29 @@
   const isActive = $derived(player.currentTrack?.id === track.id);
   const slopless = $derived(track.slopless ?? player.sloplessMap[track.id]);
   let plMenuOpen = $state(false);
+  let plWrap = $state<HTMLDivElement | null>(null);
   let copied = $state(false);
   let dlDrop = $state(false);
+
+  $effect(() => {
+    if (!plMenuOpen || !plWrap) return;
+    const onDown = (e: PointerEvent) => {
+      if (plWrap && e.target instanceof Node && plWrap.contains(e.target)) return;
+      plMenuOpen = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        plMenuOpen = false;
+      }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  });
 
   $effect(() => {
     if (track.source === 'yandex' && player.addons.slopless.enabled && player.addons.slopless.showLabels) {
@@ -52,8 +73,8 @@
 
   function openInfo(e: MouseEvent) {
     e.stopPropagation();
-    player.currentTrack = track;
-    player.betterInfoOpen = true;
+    // BetterInfo смотрит на конкретный трек, не подменяя то, что играет.
+    player.openBetterInfo(track);
   }
 </script>
 
@@ -64,7 +85,12 @@
   role="button"
   tabindex="0"
   onclick={() => player.playTrack(track, list, index, fromWave)}
-  onkeydown={(e) => e.key === 'Enter' && player.playTrack(track, list, index, fromWave)}
+  onkeydown={(e) => {
+    // Enter на вложенных кнопках (лайк, +, копировать…) не должен
+    // запускать воспроизведение строки.
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter') player.playTrack(track, list, index, fromWave);
+  }}
 >
   <div class="idx">
     {#if isActive && player.isPlaying}
@@ -125,7 +151,7 @@
 
   <div class="row-actions" class:liked-show={player.isLiked(track)}>
     <LikeButton {track} size={15} testId={false} />
-    <div class="pl-pop-wrap">
+    <div class="pl-pop-wrap" bind:this={plWrap}>
       <button
         class="btn-ghost act"
         title="Добавить в смешанный плейлист"

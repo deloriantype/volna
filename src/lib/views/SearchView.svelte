@@ -13,6 +13,8 @@
   let scTracks = $state<Track[]>([]);
   let spTracks = $state<Track[]>([]);
   let spError = $state<string | null>(null);
+  let error = $state<string | null>(null);
+  let searchSeq = 0;
   let recentTracks = $state<Track[]>([]);
   let searchHistory = $state<string[]>([]);
   let loading = $state(false);
@@ -58,6 +60,7 @@
     scTracks = [];
     spTracks = [];
     hasSearched = false;
+    error = null;
   }
 
   async function runQuery(q: string) {
@@ -76,6 +79,8 @@
     hasSearched = true;
     pushHistory(q);
     spError = null;
+    error = null;
+    const my = ++searchSeq;
     try {
       const res = await invoke<{
         yandex_tracks: Track[];
@@ -85,12 +90,20 @@
       }>('search_all', {
         query: q,
       });
+      if (my !== searchSeq) return;
       ymTracks = res.yandex_tracks;
       scTracks = res.soundcloud_tracks;
       spTracks = res.spotify_tracks ?? [];
       spError = res.spotify_error ?? null;
+    } catch (e) {
+      if (my === searchSeq) {
+        ymTracks = [];
+        scTracks = [];
+        spTracks = [];
+        error = String(e);
+      }
     } finally {
-      loading = false;
+      if (my === searchSeq) loading = false;
     }
   }
 
@@ -194,7 +207,7 @@
         <TrackRow {track} index={i} list={combined} />
       {/each}
       {#if !loading && combined.length === 0 && hasSearched}
-        <div class="empty">Ничего не найдено</div>
+        <div class="empty">{error ? `Ошибка поиска: ${error}` : 'Ничего не найдено'}</div>
       {/if}
     </div>
   {/if}

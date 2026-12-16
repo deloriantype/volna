@@ -171,7 +171,12 @@
       prioOpen = false;
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') prioOpen = false;
+      if (e.key === 'Escape') {
+        prioOpen = false;
+        // Не даём тому же Escape закрыть всё окно настроек.
+        e.stopPropagation();
+        e.preventDefault();
+      }
     };
     const onResize = () => {
       prioOpen = false;
@@ -276,12 +281,14 @@
   }
 
   let wasSettingsOpen = false;
+  let baseline: AppSettings | null = null;
   $effect(() => {
     const isOpen = player.settingsOpen;
     if (isOpen && !wasSettingsOpen && player.settings) {
       wasSettingsOpen = true;
       tab = player.settingsInitialTab;
       draft = structuredClone($state.snapshot(player.settings));
+      baseline = structuredClone($state.snapshot(player.settings));
       if (!draft.hotkeys) {
         draft.hotkeys = {
           enabled: true,
@@ -378,18 +385,30 @@
 
   async function save() {
     if (!draft) return;
-    await player.saveSettings({
-      ...draft,
-      addons_config: player.addons,
-    });
+    // Пока окно открыто, player.settings мог обновиться (вход в аккаунты,
+    // аддоны). Сохраняем только поля, которые реально изменили в draft,
+    // поверх актуального состояния — иначе старый снапшот затрёт свежие токены.
+    const live = player.settings;
+    const merged: AppSettings = live ? { ...live } : { ...draft };
+    const base = baseline ?? draft;
+    for (const key of Object.keys(draft) as (keyof AppSettings)[]) {
+      if (JSON.stringify(draft[key]) !== JSON.stringify(base[key])) {
+        (merged as any)[key] = draft[key];
+      }
+    }
+    merged.addons_config = player.addons;
+    await player.saveSettings(merged);
+    baseline = null;
+    let tokenError = false;
     if (draft.yandex_token) {
       try {
         player.account = await invoke('verify_yandex_token', { token: draft.yandex_token });
       } catch {
-        player.showToast('Неверный OAuth-токен Яндекс Музыки');
+        player.showToast('Неверный OAuth-токен Яндекс Музыки — настройки сохранены');
+        tokenError = true;
       }
     }
-    player.showToast('Настройки сохранены');
+    if (!tokenError) player.showToast('Настройки сохранены');
     player.settingsOpen = false;
   }
 
@@ -459,8 +478,8 @@
 </script>
 
 {#if player.settingsOpen && draft}
-  <div class="modal-backdrop" role="dialog" aria-modal="true">
-    <div class="modal liquid-glass">
+  <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) player.settingsOpen = false; }}>
+    <div class="modal liquid-glass" role="dialog" aria-modal="true" aria-label="Настройки Volna">
       <div class="modal-head">
         <h2>Настройки Volna</h2>
         <button class="btn-ghost" onclick={() => (player.settingsOpen = false)}>
@@ -1017,7 +1036,12 @@
                   if (!draft) return;
                   const val = (e.target as HTMLInputElement).checked;
                   draft = { ...draft, auto_update: val };
-                  player.saveSettings(draft);
+                  // Актуальные настройки + изменённый флаг (draft может быть устаревшим).
+                  player.saveSettings({
+                    ...(player.settings ?? draft),
+                    auto_update: val,
+                    addons_config: player.addons,
+                  });
                 }}
               />
               <span>Автоматически проверять и устанавливать обновления при запуске</span>

@@ -23,7 +23,10 @@
   import ArtistView from './lib/views/ArtistView.svelte';
 
   onMount(() => {
-    player.init();
+    player.init().catch((e) => {
+      console.error('Volna init failed', e);
+      player.showToast(`Ошибка инициализации: ${e}`);
+    });
 
     const onKeyDown = (e: KeyboardEvent) => {
       const tg = e.target as HTMLElement | null;
@@ -48,6 +51,7 @@
         if (player.stageOpen) { player.stageOpen = false; return; }
         if (player.fullscreenOpen) { player.fullscreenOpen = false; return; }
         if (player.settingsOpen) { player.settingsOpen = false; return; }
+        if (player.eqOpen) { player.eqOpen = false; return; }
         if (player.zenMode) { player.zenMode = false; return; }
         if (player.queueOpen) { player.queueOpen = false; return; }
         if (player.betterInfoOpen) { player.betterInfoOpen = false; return; }

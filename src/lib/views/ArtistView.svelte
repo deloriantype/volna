@@ -167,7 +167,7 @@
 </script>
 
 <div class="artist-view">
-  <button class="btn-ghost back" onclick={() => (player.activeTab = 'wave')}>
+  <button class="btn-ghost back" onclick={() => { if (player.canGoBack) player.goBack(); else player.navigate('wave'); }}>
     <ArrowLeft size={16} /> Назад
   </button>
 

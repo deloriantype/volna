@@ -3,7 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { player, formatTime } from '../stores/player.svelte';
 
-  const track = $derived(player.currentTrack);
+  const track = $derived(player.betterInfoTrack ?? player.currentTrack);
   const slopless = $derived(track ? (track.slopless ?? player.sloplessMap[track.id]) : undefined);
 
   let ovTitle = $state('');
@@ -57,7 +57,7 @@
     <div class="drawer-body">
       <div class="info-grid">
         <div class="kv"><span>ID</span><b>{track.id}</b></div>
-        <div class="kv"><span>Источник</span><b>{track.source === 'yandex' ? 'Яндекс Музыка' : 'SoundCloud'}</b></div>
+        <div class="kv"><span>Источник</span><b>{track.source === 'yandex' ? 'Яндекс Музыка' : track.source === 'spotify' ? 'Spotify' : 'SoundCloud'}</b></div>
         <div class="kv"><span>Длительность</span><b>{formatTime(track.duration_ms / 1000)}</b></div>
         <div class="kv"><span>Качество</span><b>{track.codec ?? 'mp3'} {track.bitrate ? `${track.bitrate} kbps` : ''}</b></div>
         {#if track.album}

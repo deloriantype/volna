@@ -1,5 +1,5 @@
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { listen, type Event as TauriEvent } from '@tauri-apps/api/event';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import {
   DEFAULT_ADDONS_CONFIG,
@@ -350,10 +350,16 @@ class PlayerStore {
   eqOpen = $state<boolean>(false);
   miniMode = $state<boolean>(false);
   betterInfoOpen = $state<boolean>(false);
+  betterInfoTrack = $state<Track | null>(null);
   toastMsg = $state<string | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private playSeq = 0;
   private skinBusy = false;
+  private inited = false;
+  private statsTimer: ReturnType<typeof setInterval> | null = null;
+  private unlisteners: Array<() => void> = [];
+  private addonSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private settingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
   sloplessMap = $state<Record<string, SloplessResult>>({});
   private sloplessPending = new Set<string>();
   private sloplessQueue: Track[] = [];
@@ -410,7 +416,42 @@ class PlayerStore {
     return this.navIndex < this.navHistory.length - 1;
   }
 
+  /** Подписка на событие Tauri с сохранением unlisten для destroy(). */
+  private async sub<T>(event: string, cb: (ev: TauriEvent<T>) => void) {
+    try {
+      const un = await listen<T>(event, cb);
+      this.unlisteners.push(un);
+    } catch (e) {
+      console.error(`[volna] listen(${event}) failed`, e);
+    }
+  }
+
+  /** Снимает все подписки/таймеры (идемпотентно; для HMR/перемонтирования). */
+  destroy() {
+    this.inited = false;
+    if (this.statsTimer) {
+      clearInterval(this.statsTimer);
+      this.statsTimer = null;
+    }
+    for (const un of this.unlisteners.splice(0)) {
+      try {
+        un();
+      } catch {}
+    }
+  }
+
+  /** Открывает BetterInfo для конкретного трека, не меняя то, что играет. */
+  openBetterInfo(track?: Track | null) {
+    const t = track ?? this.currentTrack;
+    if (!t) return;
+    this.betterInfoTrack = t;
+    this.queueOpen = false;
+    this.betterInfoOpen = true;
+  }
+
   async init() {
+    if (this.inited) return;
+    this.inited = true;
     try {
       const savedSkin = localStorage.getItem('volna-skin') as typeof this.skin | null;
       if (savedSkin && ['apple-dark', 'apple-light', 'persona-dark', 'persona-light'].includes(savedSkin)) {
@@ -464,25 +505,31 @@ class PlayerStore {
 
     this.refreshStats();
     this.loadCustomPlaylists();
-    setInterval(() => this.refreshStats(), 15000);
+    this.statsTimer = setInterval(() => this.refreshStats(), 15000);
     if (s.auto_update !== false) {
       setTimeout(() => this.checkAndAutoUpdate(), 2500);
     }
 
-    await listen<AudioTelemetry>('audio-telemetry', (ev) => {
+    await this.sub<AudioTelemetry>('audio-telemetry', (ev) => {
       this.telemetry = ev.payload;
       this.isPlaying = ev.payload.is_playing;
     });
 
-    await listen<DominantColors>('dominant-colors', (ev) => {
+    await this.sub<DominantColors>('dominant-colors', (ev) => {
       this.colors = ev.payload;
+      const dw = this.addons.drainwave;
+      const customA =
+        !!(dw.enabled && dw.colorSource === 'custom' && typeof dw.customColor === 'string');
       const root = document.documentElement.style;
-      root.setProperty('--dw-a', ev.payload.a.join(','));
+      // При выбранном «Свой цвет» цвета обложки не должны перетирать --dw-a.
+      if (!customA) {
+        root.setProperty('--dw-a', ev.payload.a.join(','));
+      }
       root.setProperty('--dw-b', ev.payload.b.join(','));
       root.setProperty('--dw-c', ev.payload.c.join(','));
     });
 
-    await listen('track-ended', () => {
+    await this.sub('track-ended', () => {
       if (this.isWaveMode && this.currentTrack) {
         invoke('wave_feedback', {
           mood: this.waveMood,
@@ -498,11 +545,11 @@ class PlayerStore {
       }
     });
 
-    await listen<Track>('slopless-skipped', (ev) => {
+    await this.sub<Track>('slopless-skipped', (ev) => {
       this.showToast(`Slopless: пропущен ИИ-трек «${ev.payload.title}»`);
     });
 
-    await listen<{ track_id: string; result: SloplessResult }>('slopless-result', (ev) => {
+    await this.sub<{ track_id: string; result: SloplessResult }>('slopless-result', (ev) => {
       const { track_id, result } = ev.payload;
       this.sloplessMap = { ...this.sloplessMap, [track_id]: result };
       if (this.currentTrack?.id === track_id) {
@@ -510,7 +557,7 @@ class PlayerStore {
       }
     });
 
-    await listen<{ token: string; account: YandexAccountInfo }>('yandex-auth-success', (ev) => {
+    await this.sub<{ token: string; account: YandexAccountInfo }>('yandex-auth-success', (ev) => {
       this.account = ev.payload.account;
       if (this.settings) {
         this.settings = { ...this.settings, yandex_token: ev.payload.token };
@@ -520,11 +567,11 @@ class PlayerStore {
       this.showToast(`Вход выполнен: ${ev.payload.account.display_name}`);
     });
 
-    await listen<string>('yandex-auth-error', (ev) => {
+    await this.sub<string>('yandex-auth-error', (ev) => {
       this.showToast(`Ошибка входа Яндекс ID: ${ev.payload}`);
     });
 
-    await listen<{ token: string; client_id: string; account: SoundCloudAccountInfo }>(
+    await this.sub<{ token: string; client_id: string; account: SoundCloudAccountInfo }>(
       'soundcloud-auth-success',
       (ev) => {
         this.scAccount = ev.payload.account;
@@ -541,11 +588,11 @@ class PlayerStore {
       }
     );
 
-    await listen<string>('soundcloud-auth-error', (ev) => {
+    await this.sub<string>('soundcloud-auth-error', (ev) => {
       this.showToast(`Ошибка входа SoundCloud: ${ev.payload}`);
     });
 
-    await listen<{ token: string; account: SpotifyAccountInfo }>(
+    await this.sub<{ token: string; account: SpotifyAccountInfo }>(
       'spotify-auth-success',
       (ev) => {
         this.spAccount = ev.payload.account;
@@ -559,32 +606,32 @@ class PlayerStore {
       }
     );
 
-    await listen<string>('spotify-auth-error', (ev) => {
+    await this.sub<string>('spotify-auth-error', (ev) => {
       this.showToast(`Ошибка входа Spotify: ${ev.payload}`);
     });
 
-    await listen<Partial<AppSettings>>('spotify-settings-updated', (ev) => {
+    await this.sub<Partial<AppSettings>>('spotify-settings-updated', (ev) => {
       if (this.settings) {
         this.settings = { ...this.settings, ...ev.payload };
       }
     });
 
-    await listen<string>('spotify-error', (ev) => {
+    await this.sub<string>('spotify-error', (ev) => {
       this.showToast(ev.payload);
     });
 
-    await listen<string>('audio-error', (ev) => {
+    await this.sub<string>('audio-error', (ev) => {
       this.isPlaying = false;
       this.showToast(`Ошибка аудио: ${ev.payload}`);
     });
 
-    await listen<{ track_id: string; url: string }>('track-video-ready', (ev) => {
+    await this.sub<{ track_id: string; url: string }>('track-video-ready', (ev) => {
       if (this.currentTrack?.id === ev.payload.track_id && !this.currentTrack.background_video_url) {
         this.currentTrack = { ...this.currentTrack, background_video_url: ev.payload.url };
       }
     });
 
-    await listen<string>('hotkey-action', (ev) => {
+    await this.sub<string>('hotkey-action', (ev) => {
       const [act, rawVal] = ev.payload.split(':');
       const numVal = rawVal !== undefined && rawVal !== '' ? Number(rawVal) : undefined;
       switch (act) {
@@ -701,7 +748,7 @@ class PlayerStore {
       }
     });
 
-    await listen<string>('tray-action', (ev) => {
+    await this.sub<string>('tray-action', (ev) => {
       if (ev.payload === 'toggle_mini') {
         this.toggleMiniMode();
       }
@@ -717,6 +764,9 @@ class PlayerStore {
         this.stageOpen = false;
         this.zenMode = false;
         this.settingsOpen = false;
+        this.eqOpen = false;
+        this.queueOpen = false;
+        this.betterInfoOpen = false;
       }
       this.miniMode = next;
     } catch {}
@@ -1135,6 +1185,8 @@ class PlayerStore {
         const b = parseInt(hex.slice(4, 6), 16);
         root.setProperty('--dw-a', `${r},${g},${b}`);
       }
+    } else if (this.colors?.a) {
+      root.setProperty('--dw-a', this.colors.a.join(','));
     }
     root.setProperty('--volna-weight', `${s.font_weight}`);
     root.setProperty('--volna-tracking', `${s.letter_spacing}px`);
@@ -1152,17 +1204,15 @@ class PlayerStore {
       el.textContent = `@font-face { font-family: 'VolnaCustomFont'; src: url('${fontUrl}'); font-display: swap; }`;
       root.setProperty('--volna-font', `'VolnaCustomFont', 'SF Pro Display', system-ui, sans-serif`);
     } else {
+      document.getElementById('volna-custom-font-style')?.remove();
       root.setProperty('--volna-font', `'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif`);
     }
   }
 
-  async updateAddon(id: AddonId, patch: Record<string, any>) {
-    const nextAddons: AddonsConfig = {
-      ...this.addons,
-      [id]: { ...this.addons[id], ...patch },
-    };
-    this.addons = nextAddons;
+  private flushAddonSave() {
+    this.addonSaveTimer = null;
     if (!this.settings) return;
+    const nextAddons = this.addons;
     const nextSettings: AppSettings = {
       ...this.settings,
       addons_config: nextAddons,
@@ -1173,7 +1223,33 @@ class PlayerStore {
       hide_titlebar_buttons: nextAddons.hide_titlebar.enabled,
       lyrics_offset_ms: nextAddons.drainwave.lyricsOffset,
     };
-    await this.saveSettings(nextSettings);
+    this.saveSettings(nextSettings).catch(() => {});
+  }
+
+  async updateAddon(id: AddonId, patch: Record<string, any>) {
+    const nextAddons: AddonsConfig = {
+      ...this.addons,
+      [id]: { ...this.addons[id], ...patch },
+    };
+    this.addons = nextAddons;
+    if (!this.settings) return;
+    // Слайдеры шлют oninput десятки раз в секунду — UI обновляем сразу,
+    // а сохранение в БД дебаунсим, иначе каждый тик пишет весь AppSettings.
+    if (this.addonSaveTimer) clearTimeout(this.addonSaveTimer);
+    this.addonSaveTimer = setTimeout(() => this.flushAddonSave(), 180);
+  }
+
+  /** Как saveSettings, но запись в БД — с дебаунсом (для слайдеров). */
+  saveSettingsDebounced(next: AppSettings, delay = 180) {
+    this.settings = next;
+    this.applyVisualSettings(next);
+    if (this.settingsSaveTimer) clearTimeout(this.settingsSaveTimer);
+    this.settingsSaveTimer = setTimeout(() => {
+      this.settingsSaveTimer = null;
+      if (this.settings) {
+        invoke('save_settings', { settings: this.settings }).catch(() => {});
+      }
+    }, delay);
   }
 
   async resetAddonKeys(id: AddonId, keys: string[]) {
@@ -1404,25 +1480,38 @@ class PlayerStore {
 
   async togglePlay() {
     if (!this.currentTrack) return;
-    if (this.isPlaying) {
-      await invoke('audio_pause');
-      this.isPlaying = false;
-      this.telemetry = { ...this.telemetry, is_playing: false, bass: 0, beat_impulse: 0 };
-    } else {
-      await invoke('audio_resume');
-      this.isPlaying = true;
+    try {
+      if (this.isPlaying) {
+        await invoke('audio_pause');
+        this.isPlaying = false;
+        this.telemetry = { ...this.telemetry, is_playing: false, bass: 0, beat_impulse: 0 };
+      } else {
+        await invoke('audio_resume');
+        this.isPlaying = true;
+      }
+    } catch (e) {
+      this.showToast(`Ошибка воспроизведения: ${e}`);
     }
   }
 
   async seek(sec: number) {
-    await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
-    this.telemetry = { ...this.telemetry, position_sec: sec };
+    try {
+      await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
+      this.telemetry = { ...this.telemetry, position_sec: sec };
+    } catch (e) {
+      this.showToast(`Ошибка перемотки: ${e}`);
+    }
   }
 
   private volSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
   async setVolume(vol: number) {
-    await invoke('audio_volume', { volume: vol });
+    try {
+      await invoke('audio_volume', { volume: vol });
+    } catch (e) {
+      this.showToast(`Ошибка громкости: ${e}`);
+      return;
+    }
     if (this.settings) {
       this.settings.volume = vol;
       if (this.volSaveTimer) clearTimeout(this.volSaveTimer);
@@ -1631,12 +1720,15 @@ class PlayerStore {
       const suffix = label ? ` (${label})` : '';
       this.showToast((was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые') + suffix);
     } catch (e) {
+      // Откат применяем только если с момента клика состояние не поменяли ещё раз:
+      // снимок «было» храним локально (was), остальные ключи не трогаем.
       const rollback = new Set(this.likedIds);
       if (was) rollback.add(key);
       else rollback.delete(key);
       this.likedIds = rollback;
       this.updateLikedListCache(track, was);
       this.showToast(`Ошибка лайка: ${e}`);
+      return was;
     }
     return !was;
   }

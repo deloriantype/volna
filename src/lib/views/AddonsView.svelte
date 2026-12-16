@@ -137,7 +137,7 @@
           <input
             type="range" min="300" max="800" step="100"
             value={player.settings.font_weight}
-            oninput={(e) => player.settings && player.saveSettings({ ...player.settings, font_weight: Number((e.target as HTMLInputElement).value) })}
+            oninput={(e) => player.settings && player.saveSettingsDebounced({ ...player.settings, font_weight: Number((e.target as HTMLInputElement).value) })}
             class="ps-slider"
           />
         </div>
@@ -146,7 +146,7 @@
           <input
             type="range" min="-1" max="3" step="0.2"
             value={player.settings.letter_spacing}
-            oninput={(e) => player.settings && player.saveSettings({ ...player.settings, letter_spacing: Number((e.target as HTMLInputElement).value) })}
+            oninput={(e) => player.settings && player.saveSettingsDebounced({ ...player.settings, letter_spacing: Number((e.target as HTMLInputElement).value) })}
             class="ps-slider"
           />
         </div>
@@ -651,79 +651,79 @@
   }
 
   /* Светлые скины */
-  :global(html[data-skin$='-light']) .ps-left,
-  :global(html[data-skin$='-light']) .ps-right {
+  :global(html[data-mode='light']) .ps-left,
+  :global(html[data-mode='light']) .ps-right {
     background: rgba(255, 255, 255, 0.76);
     border-color: rgba(15, 23, 42, 0.1);
   }
-  :global(html[data-skin$='-light']) .ps-search {
+  :global(html[data-mode='light']) .ps-search {
     background: rgba(15, 23, 42, 0.05);
     border-color: rgba(15, 23, 42, 0.1);
     color: rgba(15, 23, 42, 0.55);
   }
-  :global(html[data-skin$='-light']) .ps-search input {
+  :global(html[data-mode='light']) .ps-search input {
     color: #0f172a;
   }
-  :global(html[data-skin$='-light']) .ps-cat-label,
-  :global(html[data-skin$='-light']) .ps-desc,
-  :global(html[data-skin$='-light']) .ps-card-desc,
-  :global(html[data-skin$='-light']) .ps-sec-chev,
-  :global(html[data-skin$='-light']) .ps-reset-btn {
+  :global(html[data-mode='light']) .ps-cat-label,
+  :global(html[data-mode='light']) .ps-desc,
+  :global(html[data-mode='light']) .ps-card-desc,
+  :global(html[data-mode='light']) .ps-sec-chev,
+  :global(html[data-mode='light']) .ps-reset-btn {
     color: rgba(15, 23, 42, 0.58);
   }
-  :global(html[data-skin$='-light']) .ps-reset-btn:hover {
+  :global(html[data-mode='light']) .ps-reset-btn:hover {
     color: #0f172a;
   }
-  :global(html[data-skin$='-light']) .ps-row {
+  :global(html[data-mode='light']) .ps-row {
     color: rgba(15, 23, 42, 0.8);
   }
-  :global(html[data-skin$='-light']) .ps-row:hover {
+  :global(html[data-mode='light']) .ps-row:hover {
     background: rgba(15, 23, 42, 0.06);
   }
-  :global(html[data-skin$='-light']) .ps-row.selected {
+  :global(html[data-mode='light']) .ps-row.selected {
     background: rgba(15, 23, 42, 0.1);
     color: #0f172a;
   }
-  :global(html[data-skin$='-light']) .ps-check {
+  :global(html[data-mode='light']) .ps-check {
     border-color: rgba(15, 23, 42, 0.25);
   }
-  :global(html[data-skin$='-light']) .ps-right-head {
+  :global(html[data-mode='light']) .ps-right-head {
     border-bottom-color: rgba(15, 23, 42, 0.1);
   }
-  :global(html[data-skin$='-light']) .ps-toggle-btn {
+  :global(html[data-mode='light']) .ps-toggle-btn {
     background: #0f172a;
     color: #fff;
   }
-  :global(html[data-skin$='-light']) .ps-toggle-btn.off {
+  :global(html[data-mode='light']) .ps-toggle-btn.off {
     background: #16a34a;
     color: #fff;
   }
-  :global(html[data-skin$='-light']) .ps-sec-head {
+  :global(html[data-mode='light']) .ps-sec-head {
     background: rgba(15, 23, 42, 0.04);
     border-color: rgba(15, 23, 42, 0.09);
     color: #0f172a;
   }
-  :global(html[data-skin$='-light']) .ps-sec-num {
+  :global(html[data-mode='light']) .ps-sec-num {
     background: rgba(15, 23, 42, 0.09);
   }
-  :global(html[data-skin$='-light']) .ps-card {
+  :global(html[data-mode='light']) .ps-card {
     background: rgba(15, 23, 42, 0.03);
     border-color: rgba(15, 23, 42, 0.08);
   }
-  :global(html[data-skin$='-light']) .ps-card-name,
-  :global(html[data-skin$='-light']) .ps-font-box,
-  :global(html[data-skin$='-light']) .ps-empty-set {
+  :global(html[data-mode='light']) .ps-card-name,
+  :global(html[data-mode='light']) .ps-font-box,
+  :global(html[data-mode='light']) .ps-empty-set {
     color: rgba(15, 23, 42, 0.88);
   }
-  :global(html[data-skin$='-light']) .ps-select {
+  :global(html[data-mode='light']) .ps-select {
     background: rgba(255, 255, 255, 0.9);
     border-color: rgba(15, 23, 42, 0.15);
     color: #0f172a;
   }
-  :global(html[data-skin$='-light']) .ps-slider {
+  :global(html[data-mode='light']) .ps-slider {
     accent-color: #0f172a;
   }
-  :global(html[data-skin$='-light']) .ps-act-btn {
+  :global(html[data-mode='light']) .ps-act-btn {
     background: rgba(15, 23, 42, 0.06);
     border-color: rgba(15, 23, 42, 0.14);
     color: #0f172a;
