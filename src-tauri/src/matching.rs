@@ -64,6 +64,41 @@ fn tokens(s: &str) -> HashSet<&str> {
     s.split_whitespace().filter(|t| !t.is_empty()).collect()
 }
 
+/// Two words that differ only by a short tail ("savin" / "saving",
+/// "soul" / "souls") count as the same word: streaming catalogs often
+/// truncate words or drop apostrophes ("savin’ souls" vs "saving souls").
+fn tokens_close(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    short.len() >= 4 && long.len() - short.len() <= 1 && long.starts_with(short)
+}
+
+/// Like `similarity`, but tolerates near-identical word forms (see `tokens_close`).
+pub fn soft_similarity(a: &str, b: &str) -> f32 {
+    let ta: Vec<&str> = a.split_whitespace().filter(|t| !t.is_empty()).collect();
+    let tb: Vec<&str> = b.split_whitespace().filter(|t| !t.is_empty()).collect();
+    if ta.is_empty() || tb.is_empty() {
+        return 0.0;
+    }
+    let mut used = vec![false; tb.len()];
+    let mut inter = 0usize;
+    for x in &ta {
+        for (j, y) in tb.iter().enumerate() {
+            if !used[j] && tokens_close(x, y) {
+                used[j] = true;
+                inter += 1;
+                break;
+            }
+        }
+    }
+    let union = ta.len() + tb.len() - inter;
+    let jaccard = inter as f32 / union.max(1) as f32;
+    let containment = (inter as f32 / ta.len() as f32).max(inter as f32 / tb.len() as f32);
+    0.5 * jaccard + 0.5 * containment
+}
+
 /// Similarity of two normalized strings in [0, 1].
 /// Mixes Jaccard overlap with containment (all query words present in candidate).
 pub fn similarity(a: &str, b: &str) -> f32 {
@@ -104,7 +139,16 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
         .join(" ");
     let c_artist = normalize_text(&cand_artists);
 
-    let title_sim = similarity(&q_title, &c_title);
+    let title_sim = {
+        let direct = similarity(&q_title, &c_title);
+        if direct >= 0.5 {
+            direct
+        } else {
+            // Catalog titles are often slightly truncated ("savin’ souls" vs
+            // "saving souls"); accept near-identical word forms before giving up.
+            direct.max(soft_similarity(&q_title, &c_title))
+        }
+    };
     if title_sim < 0.5 {
         return 0.0;
     }
@@ -281,5 +325,25 @@ mod tests {
         let mut c = track("Song", "Artist", 200_000);
         c.available = false;
         assert_eq!(pick_best_match(&[c], "Song", "Artist", 200_000), None);
+    }
+
+    #[test]
+    fn matches_truncated_catalog_title() {
+        // SoundCloud lists the track as "savin’ souls" while Spotify says "saving souls".
+        let candidates = vec![track("savin’ souls", "LUMELI", 165_667)];
+        assert_eq!(
+            pick_best_match(&candidates, "saving souls", "LUMELI, Heath Stone", 165_620),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn soft_similarity_does_not_match_unrelated_titles() {
+        // "saving souls" must not soften into "Save Your Soul" (Lexxi Saal).
+        let candidates = vec![track("Save Your Soul", "Lexxi Saal", 227_063)];
+        assert_eq!(
+            pick_best_match(&candidates, "saving souls", "LUMELI, Heath Stone", 165_620),
+            None
+        );
     }
 }
