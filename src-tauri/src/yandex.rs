@@ -197,12 +197,12 @@ pub async fn get_tracks_meta(
         return Ok(vec![]);
     }
     let chunks: Vec<(usize, String)> = ids
-        .chunks(250)
+        .chunks(150)
         .enumerate()
         .map(|(i, c)| (i, c.join(",")))
         .collect();
 
-    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(6));
+    let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(4));
     let mut set = tokio::task::JoinSet::new();
     for (idx, joined) in chunks {
         let c = client.clone();
@@ -211,21 +211,27 @@ pub async fn get_tracks_meta(
         set.spawn(async move {
             let _permit = sem_c.acquire_owned().await.ok();
             let mut out = Vec::new();
-            if let Ok(resp) = c
-                .post(format!("{YM_API}/tracks"))
-                .header("Authorization", auth_header(&tok))
-                .form(&[("track-ids", joined.as_str())])
-                .send()
-                .await
-            {
-                if resp.status().is_success() {
-                    if let Ok(json) = resp.json::<Value>().await {
-                        if let Some(arr) = json.get("result").and_then(|r| r.as_array()) {
-                            for item in arr {
-                                if let Some(t) = parse_ym_track(item) {
-                                    out.push(t);
+            for attempt in 0..2 {
+                if attempt > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                }
+                if let Ok(resp) = c
+                    .post(format!("{YM_API}/tracks"))
+                    .header("Authorization", auth_header(&tok))
+                    .form(&[("track-ids", joined.as_str())])
+                    .send()
+                    .await
+                {
+                    if resp.status().is_success() {
+                        if let Ok(json) = resp.json::<Value>().await {
+                            if let Some(arr) = json.get("result").and_then(|r| r.as_array()) {
+                                for item in arr {
+                                    if let Some(t) = parse_ym_track(item) {
+                                        out.push(t);
+                                    }
                                 }
                             }
+                            break;
                         }
                     }
                 }
@@ -267,8 +273,13 @@ pub async fn get_liked_tracks(
         .and_then(|t| t.as_array())
         .map(|arr| {
             arr.iter()
-                .filter_map(|x| x.get("id").and_then(|i| i.as_str()).map(|s| s.to_string()))
-                .take(2000)
+                .filter_map(|x| {
+                    x.get("id").and_then(|i| {
+                        i.as_str()
+                            .map(|s| s.to_string())
+                            .or_else(|| i.as_i64().map(|n| n.to_string()))
+                    })
+                })
                 .collect()
         })
         .unwrap_or_default();

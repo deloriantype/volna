@@ -1065,134 +1065,25 @@ async fn get_playlists(state: State<'_, AppState>) -> Result<Vec<Playlist>, Stri
 
 #[tauri::command]
 async fn get_pinned_artists(state: State<'_, AppState>) -> Result<Vec<PinnedArtist>, String> {
-    use std::collections::{HashSet, VecDeque};
-
     let settings = state.settings.lock().unwrap().clone();
-    let sc_c = state.sc_client.lock().unwrap().clone();
-    let sp_c = state.sp_client.lock().unwrap().clone();
-
-    let ym_fut = async {
-        if settings.yandex_token.is_empty() {
-            return Vec::new();
-        }
-        let Ok(uid) = ensure_uid(&state, &settings.yandex_token).await else {
-            return Vec::new();
-        };
-        yandex::get_liked_artists(&state.ym_client, &settings.yandex_token, uid)
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .map(|a| PinnedArtist {
-                id: a.id,
-                name: a.name,
-                cover_url: a.cover_url,
-                source: TrackSource::Yandex,
-            })
-            .collect::<Vec<_>>()
+    if settings.yandex_token.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Ok(uid) = ensure_uid(&state, &settings.yandex_token).await else {
+        return Ok(Vec::new());
     };
-
-    let sc_fut = async {
-        if settings.soundcloud_oauth_token.trim().is_empty() {
-            return Vec::new();
-        }
-        let cid = if settings.soundcloud_client_id.trim().is_empty() {
-            soundcloud::discover_client_id(&sc_c).await.unwrap_or_default()
-        } else {
-            settings.soundcloud_client_id.clone()
-        };
-        if cid.is_empty() {
-            return Vec::new();
-        }
-        let cached_sc_uid = *state.sc_user_id.lock().unwrap();
-        let sc_uid = match cached_sc_uid {
-            Some(id) => Some(id),
-            None => soundcloud::verify_token(&sc_c, &cid, &settings.soundcloud_oauth_token)
-                .await
-                .ok()
-                .map(|info| {
-                    *state.sc_user_id.lock().unwrap() = Some(info.id);
-                    info.id
-                }),
-        };
-        let Some(uid) = sc_uid else {
-            return Vec::new();
-        };
-        let tracks = soundcloud::get_liked_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, uid)
-            .await
-            .unwrap_or_default();
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        for t in tracks {
-            for a in t.artists {
-                if !a.id.is_empty() && seen.insert(a.id.clone()) {
-                    out.push(PinnedArtist {
-                        id: a.id,
-                        name: a.name,
-                        cover_url: a.cover_url.or_else(|| t.cover_url.clone()),
-                        source: TrackSource::Soundcloud,
-                    });
-                }
-            }
-        }
-        out
-    };
-
-    let sp_fut = async {
-        let sp_tok = ensure_spotify_token(&state, &sp_c).await;
-        if sp_tok.is_empty() {
-            return Vec::new();
-        }
-        let tracks = spotify::get_liked_tracks(&sp_c, &sp_tok)
-            .await
-            .unwrap_or_default();
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        for t in tracks {
-            for a in t.artists {
-                if !a.id.is_empty() && seen.insert(a.id.clone()) {
-                    out.push(PinnedArtist {
-                        id: a.id,
-                        name: a.name,
-                        cover_url: a.cover_url.or_else(|| t.cover_url.clone()),
-                        source: TrackSource::Spotify,
-                    });
-                }
-            }
-        }
-        out
-    };
-
-    let (ym_list, sc_list, sp_list) = tokio::join!(ym_fut, sc_fut, sp_fut);
-
-    let mut queues: Vec<VecDeque<PinnedArtist>> = Vec::new();
-    if !ym_list.is_empty() {
-        queues.push(VecDeque::from(ym_list));
-    }
-    if !sc_list.is_empty() {
-        queues.push(VecDeque::from(sc_list));
-    }
-    if !sp_list.is_empty() {
-        queues.push(VecDeque::from(sp_list));
-    }
-
-    let mut out = Vec::with_capacity(24);
-    while out.len() < 24 && !queues.is_empty() {
-        let mut next_q = Vec::with_capacity(queues.len());
-        for mut q in queues {
-            if let Some(a) = q.pop_front() {
-                out.push(a);
-                if out.len() >= 24 {
-                    break;
-                }
-            }
-            if !q.is_empty() {
-                next_q.push(q);
-            }
-        }
-        queues = next_q;
-    }
-
-    Ok(out)
+    let ym_list = yandex::get_liked_artists(&state.ym_client, &settings.yandex_token, uid)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| PinnedArtist {
+            id: a.id,
+            name: a.name,
+            cover_url: a.cover_url,
+            source: TrackSource::Yandex,
+        })
+        .collect::<Vec<_>>();
+    Ok(ym_list)
 }
 
 #[tauri::command]

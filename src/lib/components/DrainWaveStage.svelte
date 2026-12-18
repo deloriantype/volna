@@ -1650,7 +1650,7 @@
   }
 
   .dws-lyrics.is-drop :global(.dws-line) {
-    transform: scale(calc(1 + var(--p, 0) * 0.04));
+    scale: calc(1 + var(--p, 0) * 0.04);
   }
 
   .dws-canvas {
@@ -2031,7 +2031,7 @@
   /* Композиции */
   .dws-comp-stack :global(.dws-line),
   .dws-root :global(.dws-line.c-stack) {
-    top: 50% !important;
+    top: 46% !important;
     left: 50% !important;
     right: auto !important;
     max-height: none;
@@ -2156,7 +2156,7 @@
   .dws-comp-kinetic :global(.dws-line[data-kin='3']),
   .dws-root :global(.dws-line.c-kinetic[data-kin='3']) {
     left: 50% !important;
-    top: 50% !important;
+    top: 46% !important;
     display: flex;
     flex-direction: column;
     align-items: center;
