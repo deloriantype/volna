@@ -16,8 +16,11 @@
   let newPlTitle = $state('');
   let filterText = $state('');
   let loading = $state(false);
-  let visibleCount = $state(100);
-  let sentinelEl = $state<HTMLDivElement | undefined>();
+  const ROW_HEIGHT = 56;
+  const OVERSCAN = 12;
+  let listEl = $state<HTMLDivElement | undefined>();
+  let vStart = $state(0);
+  let vEnd = $state(40);
 
   const subTab = $derived(player.collectionSubTab);
   const selectedPlaylist = $derived(player.selectedPlaylist);
@@ -69,7 +72,8 @@
     const key = `${_sub}|${_pl ? `${_pl.source}:${_pl.id}` : ''}|${_ym ? '1' : '0'}|${_sc ? '1' : '0'}|${_sp ? '1' : '0'}`;
     if (key === lastLoadKey) return;
     lastLoadKey = key;
-    visibleCount = 100;
+    vStart = 0;
+    vEnd = 40;
 
     if (_pl) {
       selectedCustomPl = null;
@@ -151,24 +155,51 @@
     Math.round(filteredTracks.reduce((acc, t) => acc + (t.duration_ms || 0), 0) / 1000)
   );
 
+  function updateVirtualWindow() {
+    const total = filteredTracks.length;
+    if (!listEl || total <= 60) {
+      vStart = 0;
+      vEnd = total;
+      return;
+    }
+    const scroller = listEl.closest('.content-scroll') as HTMLElement | null;
+    const rect = listEl.getBoundingClientRect();
+    const viewTop = scroller ? scroller.getBoundingClientRect().top : 0;
+    const viewH = scroller ? scroller.clientHeight : window.innerHeight;
+    const relTop = Math.max(0, viewTop - rect.top);
+    const start = Math.max(0, Math.floor(relTop / ROW_HEIGHT) - OVERSCAN);
+    const count = Math.ceil(viewH / ROW_HEIGHT) + OVERSCAN * 2;
+    vStart = start;
+    vEnd = Math.min(total, start + count);
+  }
+
   $effect(() => {
+    const _len = filteredTracks.length;
     const _q = filterText;
-    visibleCount = 100;
+    updateVirtualWindow();
   });
 
   $effect(() => {
-    const el = sentinelEl;
+    const el = listEl;
     if (!el) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          visibleCount = Math.min(filteredTracks.length, visibleCount + 120);
-        }
-      },
-      { rootMargin: '400px' }
-    );
-    io.observe(el);
-    return () => io.disconnect();
+    const scroller = el.closest('.content-scroll') as HTMLElement | null;
+    const target: EventTarget = scroller ?? window;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        updateVirtualWindow();
+      });
+    };
+    updateVirtualWindow();
+    target.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      target.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
   });
 
   const isDetailView = $derived(
@@ -407,12 +438,15 @@
     {:else if isLoading}
       <div class="loading">Загрузка...</div>
     {:else}
-      <div class="track-list">
-        {#each filteredTracks.slice(0, visibleCount) as track, i (`${track.source}:${track.id}`)}
-          <TrackRow {track} index={i} list={filteredTracks} />
+      <div class="track-list" bind:this={listEl}>
+        {#if vStart > 0}
+          <div style="height: {vStart * ROW_HEIGHT}px" aria-hidden="true"></div>
+        {/if}
+        {#each filteredTracks.slice(vStart, vEnd) as track, i (`${track.source}:${track.id}`)}
+          <TrackRow {track} index={vStart + i} list={filteredTracks} />
         {/each}
-        {#if visibleCount < filteredTracks.length}
-          <div bind:this={sentinelEl} class="load-more-sentinel" aria-hidden="true"></div>
+        {#if vEnd < filteredTracks.length}
+          <div style="height: {(filteredTracks.length - vEnd) * ROW_HEIGHT}px" aria-hidden="true"></div>
         {/if}
       </div>
     {/if}

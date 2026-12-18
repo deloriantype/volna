@@ -294,7 +294,7 @@ export interface FckCensorOverride {
 
 class PlayerStore {
   currentTrack = $state<Track | null>(null);
-  queue = $state<Track[]>([]);
+  queue = $state.raw<Track[]>([]);
   queueIndex = $state<number>(-1);
   isPlaying = $state<boolean>(false);
   isLoadingTrack = $state<boolean>(false);
@@ -334,12 +334,12 @@ class PlayerStore {
   selectedAlbumId = $state<string | null>(null);
   selectedArtist = $state<{ source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null>(null);
   selectedPlaylist = $state<Playlist | null>(null);
-  ymPlaylists = $state<Playlist[]>([]);
-  spPlaylists = $state<Playlist[]>([]);
-  pinnedArtists = $state<Artist[]>([]);
+  ymPlaylists = $state.raw<Playlist[]>([]);
+  spPlaylists = $state.raw<Playlist[]>([]);
+  pinnedArtists = $state.raw<Artist[]>([]);
   /** Artists from the user's Spotify library (pinned first). */
-  spPinnedArtists = $state<Artist[]>([]);
-  scPinnedArtists = $state<Artist[]>([]);
+  spPinnedArtists = $state.raw<Artist[]>([]);
+  scPinnedArtists = $state.raw<Artist[]>([]);
   customPlaylists = $state<CustomPlaylist[]>([]);
   addons = $state<AddonsConfig>(mergeAddonsConfig({}));
   queueOpen = $state<boolean>(false);
@@ -362,7 +362,7 @@ class PlayerStore {
   private sloplessActive = 0;
   isWaveMode = $state(false);
   waveMood = $state('default');
-  waveTracks = $state<Track[]>([]);
+  waveTracks = $state.raw<Track[]>([]);
   waveLoading = $state(false);
   waveError = $state('');
   waveLastFetchedAt = $state(0);
@@ -371,10 +371,10 @@ class PlayerStore {
   private consecutiveErrors = 0;
   private prevVolume = 0.8;
   private autoUpdateChecked = false;
-  likedIds = $state<Set<string>>(new Set());
-  likedYm = $state<Track[]>([]);
-  likedSc = $state<Track[]>([]);
-  likedSp = $state<Track[]>([]);
+  likedIds = $state.raw<Set<string>>(new Set());
+  likedYm = $state.raw<Track[]>([]);
+  likedSc = $state.raw<Track[]>([]);
+  likedSp = $state.raw<Track[]>([]);
   likedLoading = $state<{ yandex: boolean; soundcloud: boolean; spotify: boolean }>({
     yandex: false,
     soundcloud: false,
@@ -436,7 +436,6 @@ class PlayerStore {
           this.loadYmPlaylists();
           this.loadPinnedArtists();
           this.loadLikedIds();
-          this.loadLikedTracks('yandex', true);
         })
         .catch(() => {});
     }
@@ -445,7 +444,6 @@ class PlayerStore {
       invoke<SoundCloudAccountInfo>('verify_soundcloud_token')
         .then((acc) => {
           this.scAccount = acc;
-          this.loadLikedTracks('soundcloud', true);
           this.loadScPinnedArtists();
         })
         .catch(() => {});
@@ -455,7 +453,6 @@ class PlayerStore {
       invoke<SpotifyAccountInfo>('verify_spotify_token')
         .then((acc) => {
           this.spAccount = acc;
-          this.loadLikedTracks('spotify', true);
           this.loadSpPlaylists();
           this.loadSpPinnedArtists();
         })

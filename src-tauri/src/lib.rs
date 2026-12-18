@@ -58,6 +58,17 @@ mod win_round {
         fn GetWindowRect(hwnd: isize, lp_rect: *mut Rect) -> i32;
         fn SetWindowRgn(hwnd: isize, hrgn: isize, b_redraw: i32) -> i32;
     }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn SetProcessWorkingSetSize(h_process: isize, dw_minimum: usize, dw_maximum: usize) -> i32;
+    }
+
+    pub fn trim_working_set() {
+        unsafe {
+            let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+        }
+    }
 
     fn is_win11() -> bool {
         unsafe {
@@ -1302,11 +1313,19 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
     }
 
     let ym_fut = yandex::search(&state.ym_client, &settings.yandex_token, &query);
+    let ym_art_fut = yandex::search_artists(&state.ym_client, &settings.yandex_token, &query, 10);
     let sc_fut = soundcloud::search_tracks(
         &sc_client,
         &settings.soundcloud_client_id,
         &settings.soundcloud_oauth_token,
         &query,
+    );
+    let sc_art_fut = soundcloud::search_artists(
+        &sc_client,
+        &settings.soundcloud_client_id,
+        &settings.soundcloud_oauth_token,
+        &query,
+        10,
     );
     let sp_fut = async {
         let mut note: Option<String> = None;
@@ -1339,10 +1358,24 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         }
         (tracks, note)
     };
+    let sp_art_fut = async {
+        if !spotify_any_credentials(&settings) {
+            return Vec::new();
+        }
+        spotify_with_auth(&state, |c, tok| {
+            let q = query.clone();
+            async move { spotify::search_artists(&c, &tok, &q, 10).await }
+        })
+        .await
+        .unwrap_or_default()
+    };
 
-    let (ym_res, sc_res, sp_res) = tokio::join!(ym_fut, sc_fut, sp_fut);
+    let (ym_res, ym_art_res, sc_res, sc_art_res, sp_res, spotify_artists) =
+        tokio::join!(ym_fut, ym_art_fut, sc_fut, sc_art_fut, sp_fut, sp_art_fut);
     let mut yandex_tracks = ym_res.unwrap_or_default();
+    let yandex_artists = ym_art_res.unwrap_or_default();
     let soundcloud_tracks = sc_res.unwrap_or_default();
+    let soundcloud_artists = sc_art_res.unwrap_or_default();
     let (spotify_tracks, spotify_error) = sp_res;
 
     enrich_tracks(&state, &settings, &mut yandex_tracks).await;
@@ -1351,6 +1384,9 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         yandex_tracks,
         soundcloud_tracks,
         spotify_tracks,
+        yandex_artists,
+        soundcloud_artists,
+        spotify_artists,
         spotify_error,
     })
 }
@@ -5627,6 +5663,8 @@ pub fn run() {
                     if minimize {
                         api.prevent_close();
                         let _ = window.hide();
+                        #[cfg(target_os = "windows")]
+                        win_round::trim_working_set();
                     } else {
                         let _ = windivert_dpi::stop();
                         let h = window.app_handle();

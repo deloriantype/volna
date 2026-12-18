@@ -438,6 +438,12 @@ pub struct SearchResults {
     pub yandex_tracks: Vec<Track>,
     pub soundcloud_tracks: Vec<Track>,
     pub spotify_tracks: Vec<Track>,
+    #[serde(default)]
+    pub yandex_artists: Vec<Artist>,
+    #[serde(default)]
+    pub soundcloud_artists: Vec<Artist>,
+    #[serde(default)]
+    pub spotify_artists: Vec<Artist>,
     /// Non-empty when the Spotify part of the search failed (token missing/expired, geo-block, ...).
     #[serde(default)]
     pub spotify_error: Option<String>,

@@ -1609,6 +1609,56 @@ pub async fn search_artist_id(
     Ok(candidates.into_iter().next().map(|(id, _)| id))
 }
 
+pub async fn search_artists(
+    client: &reqwest::Client,
+    access_token: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Artist>> {
+    let q = query.trim();
+    if access_token.trim().is_empty() || q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let vars = json!({
+        "searchTerm": q,
+        "offset": 0,
+        "limit": limit.clamp(1, 20),
+        "numberOfTopResults": 5,
+        "includeAudiobooks": false
+    });
+    let v = pathfinder(client, access_token, "searchDesktop", H_SEARCH, vars).await?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if let Some(items) = v.pointer("/data/searchV2/artists/items").and_then(|a| a.as_array()) {
+        for it in items.iter().take(limit) {
+            let wrapper = it.get("item").unwrap_or(it);
+            let data = wrapper.get("data").unwrap_or(&Value::Null);
+            let uri = wrapper
+                .get("_uri")
+                .or_else(|| wrapper.get("uri"))
+                .and_then(|u| u.as_str())
+                .or_else(|| data.get("uri").and_then(|u| u.as_str()))
+                .unwrap_or("");
+            let id = uri.strip_prefix("spotify:artist:").unwrap_or("").to_string();
+            if id.is_empty() || !seen.insert(id.clone()) {
+                continue;
+            }
+            let name = data
+                .pointer("/profile/name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let cover_url = cover_from_sources(data.pointer("/visuals/avatarImage/sources"));
+            out.push(Artist { id, name, cover_url });
+        }
+    }
+    Ok(out)
+}
+
 pub async fn set_artist_follow(
     client: &reqwest::Client,
     access_token: &str,

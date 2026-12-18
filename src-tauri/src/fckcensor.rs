@@ -156,97 +156,105 @@ impl FckCensorEngine {
         let mut applied = false;
 
         if let Some(val) = remote_tracks.get(&track.id) {
-            if let Some(title) = val.get("title").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
-                if track.title.trim().is_empty() || track.title == "Untitled" || track.fckcensor_applied || !track.available || val.get("title").is_some() {
+            if track.title.trim().is_empty() || track.title == "Untitled" {
+                if let Some(title) = val.get("title").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
                     track.title = title.to_string();
                     applied = true;
                 }
             }
-            if let Some(ver) = val.get("version").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
-                track.version = Some(ver.to_string());
-                applied = true;
+            if track.version.is_none() {
+                if let Some(ver) = val.get("version").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                    track.version = Some(ver.to_string());
+                    applied = true;
+                }
             }
-            if let Some(dur) = val.get("durationMs").and_then(|v| v.as_u64()) {
-                if track.duration_ms == 0 || dur > 0 {
+            if track.duration_ms == 0 {
+                if let Some(dur) = val.get("durationMs").and_then(|v| v.as_u64()).filter(|&d| d > 0) {
                     track.duration_ms = dur;
                     applied = true;
                 }
             }
-            let cover = val
-                .get("coverUri")
-                .and_then(|v| v.as_str())
-                .or_else(|| val.get("ogImage").and_then(|v| v.as_str()))
-                .or_else(|| val.get("cover").and_then(|c| c.get("uri")).and_then(|v| v.as_str()));
-            if let Some(c) = cover.filter(|s| !s.trim().is_empty()) {
-                track.cover_url = Some(format_ym_cover(c));
-                applied = true;
-            }
-            if let Some(artists_arr) = val.get("artists").and_then(|v| v.as_array()) {
-                let parsed: Vec<Artist> = artists_arr
-                    .iter()
-                    .filter_map(|a| {
-                        let name = a.get("name").and_then(|n| n.as_str())?.trim().to_string();
-                        if name.is_empty() {
-                            return None;
-                        }
-                        let id = a
-                            .get("id")
-                            .and_then(|i| i.as_i64().map(|n| n.to_string()).or_else(|| i.as_str().map(|s| s.to_string())))
-                            .unwrap_or_default();
-                        let cov = a
-                            .get("cover")
-                            .and_then(|c| c.get("uri"))
-                            .and_then(|u| u.as_str())
-                            .map(format_ym_cover);
-                        Some(Artist { id, name, cover_url: cov })
-                    })
-                    .collect();
-                if !parsed.is_empty() {
-                    track.artists = parsed;
+            if track.cover_url.is_none() {
+                let cover = val
+                    .get("coverUri")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| val.get("ogImage").and_then(|v| v.as_str()))
+                    .or_else(|| val.get("cover").and_then(|c| c.get("uri")).and_then(|v| v.as_str()));
+                if let Some(c) = cover.filter(|s| !s.trim().is_empty()) {
+                    track.cover_url = Some(format_ym_cover(c));
                     applied = true;
                 }
             }
-            if let Some(alb_val) = val
-                .get("albums")
-                .and_then(|v| v.as_array())
-                .and_then(|a| a.first())
-            {
-                let alb_id = alb_val
-                    .get("id")
-                    .and_then(|i| i.as_i64().map(|n| n.to_string()).or_else(|| i.as_str().map(|s| s.to_string())))
-                    .unwrap_or_else(|| track.album.as_ref().map(|a| a.id.clone()).unwrap_or_default());
-                let alb_title = alb_val
-                    .get("title")
-                    .and_then(|t| t.as_str())
-                    .map(|s| s.to_string())
-                    .or_else(|| track.album.as_ref().map(|a| a.title.clone()))
-                    .unwrap_or_default();
-                let alb_year = alb_val
-                    .get("year")
-                    .and_then(|y| y.as_i64())
-                    .map(|y| y as i32)
-                    .or_else(|| track.album.as_ref().and_then(|a| a.year));
-                let alb_cov = alb_val
-                    .get("coverUri")
-                    .and_then(|u| u.as_str())
-                    .or_else(|| alb_val.get("cover").and_then(|c| c.get("uri")).and_then(|u| u.as_str()))
-                    .map(format_ym_cover)
-                    .or_else(|| track.album.as_ref().and_then(|a| a.cover_url.clone()));
-                if !alb_title.is_empty() || alb_cov.is_some() {
-                    track.album = Some(Album {
-                        id: alb_id,
-                        title: alb_title,
-                        artist_name: track.artists.first().map(|a| a.name.clone()),
-                        year: alb_year,
-                        release_date: track.album.as_ref().and_then(|a| a.release_date.clone()),
-                        genre: track.album.as_ref().and_then(|a| a.genre.clone()),
-                        cover_url: alb_cov.clone(),
-                        label: track.album.as_ref().and_then(|a| a.label.clone()),
-                    });
-                    if track.cover_url.is_none() {
-                        track.cover_url = alb_cov;
+            if track.artists.is_empty() {
+                if let Some(artists_arr) = val.get("artists").and_then(|v| v.as_array()) {
+                    let parsed: Vec<Artist> = artists_arr
+                        .iter()
+                        .filter_map(|a| {
+                            let name = a.get("name").and_then(|n| n.as_str())?.trim().to_string();
+                            if name.is_empty() {
+                                return None;
+                            }
+                            let id = a
+                                .get("id")
+                                .and_then(|i| i.as_i64().map(|n| n.to_string()).or_else(|| i.as_str().map(|s| s.to_string())))
+                                .unwrap_or_default();
+                            let cov = a
+                                .get("cover")
+                                .and_then(|c| c.get("uri"))
+                                .and_then(|u| u.as_str())
+                                .map(format_ym_cover);
+                            Some(Artist { id, name, cover_url: cov })
+                        })
+                        .collect();
+                    if !parsed.is_empty() {
+                        track.artists = parsed;
+                        applied = true;
                     }
-                    applied = true;
+                }
+            }
+            if track.album.as_ref().is_none_or(|a| a.title.trim().is_empty()) {
+                if let Some(alb_val) = val
+                    .get("albums")
+                    .and_then(|v| v.as_array())
+                    .and_then(|a| a.first())
+                {
+                    let alb_id = alb_val
+                        .get("id")
+                        .and_then(|i| i.as_i64().map(|n| n.to_string()).or_else(|| i.as_str().map(|s| s.to_string())))
+                        .unwrap_or_else(|| track.album.as_ref().map(|a| a.id.clone()).unwrap_or_default());
+                    let alb_title = alb_val
+                        .get("title")
+                        .and_then(|t| t.as_str())
+                        .map(|s| s.to_string())
+                        .or_else(|| track.album.as_ref().map(|a| a.title.clone()))
+                        .unwrap_or_default();
+                    let alb_year = alb_val
+                        .get("year")
+                        .and_then(|y| y.as_i64())
+                        .map(|y| y as i32)
+                        .or_else(|| track.album.as_ref().and_then(|a| a.year));
+                    let alb_cov = alb_val
+                        .get("coverUri")
+                        .and_then(|u| u.as_str())
+                        .or_else(|| alb_val.get("cover").and_then(|c| c.get("uri")).and_then(|u| u.as_str()))
+                        .map(format_ym_cover)
+                        .or_else(|| track.album.as_ref().and_then(|a| a.cover_url.clone()));
+                    if !alb_title.is_empty() || alb_cov.is_some() {
+                        track.album = Some(Album {
+                            id: alb_id,
+                            title: alb_title,
+                            artist_name: track.artists.first().map(|a| a.name.clone()),
+                            year: alb_year,
+                            release_date: track.album.as_ref().and_then(|a| a.release_date.clone()),
+                            genre: track.album.as_ref().and_then(|a| a.genre.clone()),
+                            cover_url: alb_cov.clone(),
+                            label: track.album.as_ref().and_then(|a| a.label.clone()),
+                        });
+                        if track.cover_url.is_none() {
+                            track.cover_url = alb_cov;
+                        }
+                        applied = true;
+                    }
                 }
             }
             if let Some(avail) = val.get("available").and_then(|v| v.as_bool()) {
@@ -472,18 +480,44 @@ impl FckCensorEngine {
             }
         }
 
-        let mut by_id: HashMap<String, Track> = HashMap::new();
-        for t in detail.tracks.drain(..) {
-            by_id.insert(t.id.clone(), t);
+        let normalize_album_track = |t: &mut Track, is_restored: bool| {
+            if is_restored {
+                let alb_title = t.album.as_ref().map(|a| a.title.trim()).unwrap_or("");
+                if !detail.album.title.trim().is_empty() && alb_title != detail.album.title.trim() {
+                    t.album = Some(detail.album.clone());
+                    if detail.album.cover_url.is_some() {
+                        t.cover_url = detail.album.cover_url.clone();
+                    }
+                    if let Some(ref album_artist) = detail.album.artist_name {
+                        let needle = album_artist.trim().to_lowercase();
+                        if !needle.is_empty()
+                            && !t.artists.iter().any(|a| a.name.trim().to_lowercase() == needle)
+                        {
+                            t.artists = vec![Artist {
+                                id: String::new(),
+                                name: album_artist.clone(),
+                                cover_url: None,
+                            }];
+                        }
+                    }
+                }
+            }
+            if t.cover_url.is_none() {
+                t.cover_url = detail.album.cover_url.clone();
+            }
+        };
+
+        let mut by_id: HashMap<String, (Track, bool)> = HashMap::new();
+        for mut t in detail.tracks.drain(..) {
+            normalize_album_track(&mut t, false);
+            by_id.insert(t.id.clone(), (t, false));
         }
         for mut t in fetched_missing {
             if t.album.is_none() {
                 t.album = Some(detail.album.clone());
             }
-            if t.cover_url.is_none() {
-                t.cover_url = detail.album.cover_url.clone();
-            }
-            by_id.entry(t.id.clone()).or_insert(t);
+            normalize_album_track(&mut t, true);
+            by_id.entry(t.id.clone()).or_insert((t, true));
         }
 
         let mut ordered_tracks = Vec::new();
@@ -510,15 +544,16 @@ impl FckCensorEngine {
             if !used.insert(tid.clone()) {
                 continue;
             }
-            if let Some(t) = by_id.remove(&tid) {
+            if let Some((t, _)) = by_id.remove(&tid) {
                 ordered_tracks.push(t);
-            } else if let Some(t) = self.parse_remote_track(&tid, Some(&detail.album)) {
+            } else if let Some(mut t) = self.parse_remote_track(&tid, Some(&detail.album)) {
+                normalize_album_track(&mut t, true);
                 ordered_tracks.push(t);
             }
         }
 
         // 2. Append remaining existing/fetched tracks
-        for (tid, t) in by_id.drain() {
+        for (tid, (t, _)) in by_id.drain() {
             if used.insert(tid) {
                 ordered_tracks.push(t);
             }
@@ -528,7 +563,8 @@ impl FckCensorEngine {
         let extra_ids = self.get_album_missing_track_ids(&detail.album.id, &used);
         for tid in extra_ids {
             if used.insert(tid.clone()) {
-                if let Some(t) = self.parse_remote_track(&tid, Some(&detail.album)) {
+                if let Some(mut t) = self.parse_remote_track(&tid, Some(&detail.album)) {
+                    normalize_album_track(&mut t, true);
                     ordered_tracks.push(t);
                 }
             }

@@ -999,6 +999,60 @@ pub async fn search_artist_id(
     Ok(contains_id.or(first_id))
 }
 
+pub async fn search_artists(
+    client: &reqwest::Client,
+    token: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Artist>> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut req = client
+        .get(format!("{YM_API}/search"))
+        .query(&[("type", "artist"), ("text", q), ("page", "0")]);
+    if !token.trim().is_empty() {
+        req = req.header("Authorization", auth_header(token));
+    }
+    let resp = req.send().await?;
+    let json: Value = resp.json().await?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if let Some(arr) = json
+        .pointer("/result/artists/results")
+        .and_then(|a| a.as_array())
+    {
+        for item in arr.iter().take(limit) {
+            let id = item
+                .get("id")
+                .and_then(|i| {
+                    i.as_i64()
+                        .map(|n| n.to_string())
+                        .or_else(|| i.as_str().map(|s| s.to_string()))
+                })
+                .unwrap_or_default();
+            if id.is_empty() || !seen.insert(id.clone()) {
+                continue;
+            }
+            let name = item
+                .get("name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("Артист")
+                .trim()
+                .to_string();
+            let cover_url = format_cover(
+                item.get("cover")
+                    .and_then(|c| c.get("uri"))
+                    .and_then(|u| u.as_str())
+                    .or_else(|| item.get("ogImage").and_then(|u| u.as_str())),
+            );
+            out.push(Artist { id, name, cover_url });
+        }
+    }
+    Ok(out)
+}
+
 pub async fn search(client: &reqwest::Client, token: &str, query: &str) -> Result<Vec<Track>> {
     let mut req = client
         .get(format!("{YM_API}/search"))

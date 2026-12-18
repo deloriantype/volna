@@ -84,13 +84,20 @@
     };
     syncMaxClass();
 
+    const syncVisibility = () => {
+      document.documentElement.classList.toggle('volna-hidden', document.hidden);
+    };
+    syncVisibility();
+
     window.addEventListener('resize', syncMaxClass);
     window.addEventListener('keydown', onKeyDown);
     document.addEventListener('click', onRippleClick);
+    document.addEventListener('visibilitychange', syncVisibility);
     return () => {
       window.removeEventListener('resize', syncMaxClass);
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('click', onRippleClick);
+      document.removeEventListener('visibilitychange', syncVisibility);
     };
   });
 
@@ -421,5 +428,12 @@
   .zen-art {
     font-size: 15px;
     opacity: 0.72;
+  }
+
+  :global(html.volna-hidden) *,
+  :global(html.volna-hidden) *::before,
+  :global(html.volna-hidden) *::after {
+    animation-play-state: paused !important;
+    transition: none !important;
   }
 </style>

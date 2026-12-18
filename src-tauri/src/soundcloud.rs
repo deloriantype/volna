@@ -909,6 +909,56 @@ pub async fn search_artist_id(
         .or(first))
 }
 
+pub async fn search_artists(
+    client: &reqwest::Client,
+    client_id: &str,
+    oauth_token: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Artist>> {
+    let q = query.trim();
+    if client_id.is_empty() || q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let lim = limit.clamp(1, 20).to_string();
+    let mut req = client
+        .get(format!("{SC_API_V2}/search/users"))
+        .query(&[("q", q), ("limit", lim.as_str()), ("client_id", client_id)]);
+    if !oauth_token.trim().is_empty() {
+        req = req.header("Authorization", format!("OAuth {oauth_token}"));
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        return Ok(Vec::new());
+    }
+    let json: Value = resp.json().await?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if let Some(arr) = json.get("collection").and_then(|c| c.as_array()) {
+        for item in arr.iter().take(limit) {
+            let Some(id_num) = item.get("id").and_then(|i| i.as_u64()) else {
+                continue;
+            };
+            let id = id_num.to_string();
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let name = item
+                .get("username")
+                .and_then(|v| v.as_str())
+                .unwrap_or("SoundCloud Artist")
+                .trim()
+                .to_string();
+            let cover_url = item
+                .get("avatar_url")
+                .and_then(|v| v.as_str())
+                .map(|s| s.replace("-large.", "-t500x500."));
+            out.push(Artist { id, name, cover_url });
+        }
+    }
+    Ok(out)
+}
+
 pub async fn get_track_description(
     client: &reqwest::Client,
     client_id: &str,

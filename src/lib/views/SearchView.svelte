@@ -2,16 +2,21 @@
   import { onMount } from 'svelte';
   import { Search, Clock, X, History } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import type { Track } from '../stores/player.svelte';
+  import { player, type Artist, type Track } from '../stores/player.svelte';
   import TrackRow from '../components/TrackRow.svelte';
 
   const HISTORY_KEY = 'volna-search-history';
+
+  type SearchArtist = Artist & { source: 'yandex' | 'soundcloud' | 'spotify' };
 
   let query = $state('');
   let filter = $state<'all' | 'yandex' | 'soundcloud' | 'spotify'>('all');
   let ymTracks = $state<Track[]>([]);
   let scTracks = $state<Track[]>([]);
   let spTracks = $state<Track[]>([]);
+  let ymArtists = $state<SearchArtist[]>([]);
+  let scArtists = $state<SearchArtist[]>([]);
+  let spArtists = $state<SearchArtist[]>([]);
   let spError = $state<string | null>(null);
   let recentTracks = $state<Track[]>([]);
   let searchHistory = $state<string[]>([]);
@@ -57,6 +62,9 @@
     ymTracks = [];
     scTracks = [];
     spTracks = [];
+    ymArtists = [];
+    scArtists = [];
+    spArtists = [];
     hasSearched = false;
   }
 
@@ -81,6 +89,9 @@
         yandex_tracks: Track[];
         soundcloud_tracks: Track[];
         spotify_tracks: Track[];
+        yandex_artists?: Artist[];
+        soundcloud_artists?: Artist[];
+        spotify_artists?: Artist[];
         spotify_error?: string | null;
       }>('search_all', {
         query: q,
@@ -88,6 +99,9 @@
       ymTracks = res.yandex_tracks;
       scTracks = res.soundcloud_tracks;
       spTracks = res.spotify_tracks ?? [];
+      ymArtists = (res.yandex_artists ?? []).map((a) => ({ ...a, source: 'yandex' as const }));
+      scArtists = (res.soundcloud_artists ?? []).map((a) => ({ ...a, source: 'soundcloud' as const }));
+      spArtists = (res.spotify_artists ?? []).map((a) => ({ ...a, source: 'spotify' as const }));
       spError = res.spotify_error ?? null;
     } finally {
       loading = false;
@@ -108,7 +122,21 @@
     return out;
   });
 
-  const showIdleHistory = $derived(!query.trim() && !hasSearched && combined.length === 0 && !loading);
+  const combinedArtists = $derived.by(() => {
+    if (filter === 'yandex') return ymArtists;
+    if (filter === 'soundcloud') return scArtists;
+    if (filter === 'spotify') return spArtists;
+    const out: SearchArtist[] = [];
+    const maxLen = Math.max(ymArtists.length, scArtists.length, spArtists.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (ymArtists[i]) out.push(ymArtists[i]);
+      if (spArtists[i]) out.push(spArtists[i]);
+      if (scArtists[i]) out.push(scArtists[i]);
+    }
+    return out;
+  });
+
+  const showIdleHistory = $derived(!query.trim() && !hasSearched && combined.length === 0 && combinedArtists.length === 0 && !loading);
 </script>
 
 <div class="search-view">
@@ -189,11 +217,38 @@
       <div class="empty">Найди треки, артистов или альбомы в Яндекс Музыке, Spotify и SoundCloud</div>
     {/if}
   {:else}
+    {#if combinedArtists.length > 0}
+      <section class="art-sec">
+        <div class="sec-label">Исполнители</div>
+        <div class="art-strip">
+          {#each combinedArtists as art (`${art.source}:${art.id}`)}
+            <button
+              type="button"
+              class="art-card liquid-glass"
+              onclick={() => player.openArtist(art.source, art.id)}
+            >
+              <div class="art-ava">
+                {#if art.cover_url}
+                  <img src={art.cover_url} alt={art.name} loading="lazy" />
+                {:else}
+                  <span>♪</span>
+                {/if}
+                <span class="art-badge {art.source === 'yandex' ? 'ym' : art.source === 'spotify' ? 'sp' : 'sc'}">
+                  {art.source === 'yandex' ? 'YM' : art.source === 'spotify' ? 'SP' : 'SC'}
+                </span>
+              </div>
+              <div class="art-name" title={art.name}>{art.name}</div>
+            </button>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
     <div class="results">
       {#each combined as track, i}
         <TrackRow {track} index={i} list={combined} />
       {/each}
-      {#if !loading && combined.length === 0 && hasSearched}
+      {#if !loading && combined.length === 0 && combinedArtists.length === 0 && hasSearched}
         <div class="empty">Ничего не найдено</div>
       {/if}
     </div>
@@ -356,6 +411,88 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+
+  .art-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sec-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.78);
+    padding: 0 2px;
+  }
+
+  .art-strip {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .art-card {
+    flex: 0 0 116px;
+    padding: 12px 10px;
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    color: inherit;
+    text-align: center;
+    transition: transform 0.16s ease, background 0.16s ease;
+  }
+
+  .art-card:hover {
+    transform: translateY(-2px);
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .art-ava {
+    position: relative;
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.08);
+    display: grid;
+    place-items: center;
+    font-size: 22px;
+    color: rgba(255, 255, 255, 0.45);
+  }
+
+  .art-ava img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .art-badge {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 999px;
+    line-height: 1.25;
+  }
+
+  .art-badge.ym { background: #ffdb4d; color: #111; }
+  .art-badge.sp { background: #1db954; color: #111; }
+  .art-badge.sc { background: #fb923c; color: #111; }
+
+  .art-name {
+    width: 100%;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .empty {
