@@ -1,0 +1,86 @@
+name: Build Volna macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Тег релиза для загрузки .dmg (например v0.2.8, пусто — только артефакт)'
+        required: false
+        default: ''
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable (Universal macOS)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Generate native macOS icon.icns
+        run: |
+          mkdir -p /tmp/volna.iconset
+          SRC="src-tauri/icons/icon.png"
+          sips -z 16 16     "$SRC" --out /tmp/volna.iconset/icon_16x16.png
+          sips -z 32 32     "$SRC" --out /tmp/volna.iconset/icon_16x16@2x.png
+          sips -z 32 32     "$SRC" --out /tmp/volna.iconset/icon_32x32.png
+          sips -z 64 64     "$SRC" --out /tmp/volna.iconset/icon_32x32@2x.png
+          sips -z 128 128   "$SRC" --out /tmp/volna.iconset/icon_128x128.png
+          sips -z 256 256   "$SRC" --out /tmp/volna.iconset/icon_128x128@2x.png
+          sips -z 256 256   "$SRC" --out /tmp/volna.iconset/icon_256x256.png
+          sips -z 512 512   "$SRC" --out /tmp/volna.iconset/icon_256x256@2x.png
+          sips -z 512 512   "$SRC" --out /tmp/volna.iconset/icon_512x512.png
+          cp "$SRC" /tmp/volna.iconset/icon_512x512@2x.png
+          iconutil -c icns /tmp/volna.iconset -o src-tauri/icons/icon.icns
+
+      - name: Run Rust unit tests
+        working-directory: src-tauri
+        run: cargo test --lib
+
+      - name: Build Universal macOS DMG
+        run: npx tauri build --target universal-apple-darwin --bundles dmg
+
+      - name: Prepare DMG artifact
+        run: |
+          DMG=$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -name '*.dmg' | head -n 1)
+          echo "Found DMG: $DMG"
+          cp "$DMG" Volna-macOS-Universal.dmg
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Volna-macOS-Universal
+          path: Volna-macOS-Universal.dmg
+
+      - name: Attach DMG to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          gh release upload "$TAG" Volna-macOS-Universal.dmg --clobber

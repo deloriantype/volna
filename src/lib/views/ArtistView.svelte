@@ -21,7 +21,18 @@
   let unavailable = $state<Partial<Record<Platform, string>>>({});
   let followBusy = $state(false);
   let showAllTracks = $state(false);
+  let albumSort = $state<'popular' | 'date_desc' | 'date_asc'>('popular');
   const bi = $derived(player.addons.betterinfo);
+
+  const sortedAlbums = $derived.by(() => {
+    const list = detail?.albums ?? [];
+    if (albumSort === 'popular' || list.length <= 1) return list;
+    return [...list].sort((a, b) => {
+      const ya = a.year ?? 0;
+      const yb = b.year ?? 0;
+      return albumSort === 'date_desc' ? yb - ya : ya - yb;
+    });
+  });
 
   const isFollowed = $derived(detail ? player.isArtistFollowed(detail.source, detail.id) : false);
   const canFollowCurrent = $derived.by(() => {
@@ -322,9 +333,31 @@
 
     {#if detail.albums.length > 0}
       <section class="sec">
-        <h2>Альбомы и синглы ({detail.albums.length})</h2>
+        <div class="sec-head-row">
+          <h2>Альбомы и синглы ({detail.albums.length})</h2>
+          <div class="sort-pills">
+            <button
+              type="button"
+              class="sort-pill"
+              class:active={albumSort === 'popular'}
+              onclick={() => (albumSort = 'popular')}
+            >Популярные</button>
+            <button
+              type="button"
+              class="sort-pill"
+              class:active={albumSort === 'date_desc'}
+              onclick={() => (albumSort = 'date_desc')}
+            >Сначала новые</button>
+            <button
+              type="button"
+              class="sort-pill"
+              class:active={albumSort === 'date_asc'}
+              onclick={() => (albumSort = 'date_asc')}
+            >Сначала старые</button>
+          </div>
+        </div>
         <div class="alb-grid">
-          {#each detail.albums as al}
+          {#each sortedAlbums as al}
             <button class="alb-card liquid-glass" onclick={() => player.openAlbum(al.id)}>
               <div class="alb-cov">
                 {#if al.cover_url}
@@ -347,6 +380,21 @@
   .artist-view { display: flex; flex-direction: column; gap: 20px; }
   .back { width: fit-content; gap: 6px; padding: 6px 12px; font-size: 13px; }
   .art-hero { border-radius: 20px; padding: 24px; display: flex; align-items: center; gap: 24px; transition: opacity 0.18s ease; }
+  .sort-pills { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .sort-pill {
+    height: 26px; padding: 0 11px; border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .sort-pill:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+  .sort-pill.active {
+    background: rgba(255, 255, 255, 0.92);
+    color: #111;
+    border-color: transparent;
+  }
   .art-hero.is-switching .meta > h1,
   .art-hero.is-switching .sub,
   .art-hero.is-switching .bi-stats,

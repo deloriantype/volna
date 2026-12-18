@@ -350,7 +350,9 @@ class PlayerStore {
   eqOpen = $state<boolean>(false);
   miniMode = $state<boolean>(false);
   betterInfoOpen = $state<boolean>(false);
+  infoTrack = $state<Track | null>(null);
   toastMsg = $state<string | null>(null);
+  private saveSettingsTimer: ReturnType<typeof setTimeout> | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private playSeq = 0;
   private skinBusy = false;
@@ -1173,7 +1175,7 @@ class PlayerStore {
       hide_titlebar_buttons: nextAddons.hide_titlebar.enabled,
       lyrics_offset_ms: nextAddons.drainwave.lyricsOffset,
     };
-    await this.saveSettings(nextSettings);
+    await this.saveSettingsDebounced(nextSettings);
   }
 
   async resetAddonKeys(id: AddonId, keys: string[]) {
@@ -1186,9 +1188,25 @@ class PlayerStore {
   }
 
   async saveSettings(next: AppSettings) {
+    if (this.saveSettingsTimer) {
+      clearTimeout(this.saveSettingsTimer);
+      this.saveSettingsTimer = null;
+    }
     this.settings = next;
     this.applyVisualSettings(next);
     await invoke('save_settings', { settings: next });
+  }
+
+  saveSettingsDebounced(next: AppSettings, delayMs = 250) {
+    this.settings = next;
+    this.applyVisualSettings(next);
+    if (this.saveSettingsTimer) {
+      clearTimeout(this.saveSettingsTimer);
+    }
+    this.saveSettingsTimer = setTimeout(() => {
+      this.saveSettingsTimer = null;
+      invoke('save_settings', { settings: this.settings ?? next }).catch(() => {});
+    }, delayMs);
   }
 
   async toggleDpiBypass(target?: boolean) {
@@ -1338,6 +1356,7 @@ class PlayerStore {
       this.queueIndex = idx ?? list.findIndex((t) => t.id === track.id);
       if (fromWave !== undefined) {
         this.isWaveMode = fromWave;
+        if (fromWave) this.queueOpen = false;
       } else if (!sameQueue) {
         this.isWaveMode = false;
       }

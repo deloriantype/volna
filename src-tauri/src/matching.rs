@@ -82,6 +82,65 @@ pub fn similarity(a: &str, b: &str) -> f32 {
     0.5 * jaccard + 0.5 * containment
 }
 
+/// Variant markers (cover / karaoke / remix / live ...). A candidate must carry
+/// exactly the same markers as the wanted track: a "(Cover)" or "(Live)" upload
+/// must never stand in for the studio original, and vice versa.
+const VARIANT_TOKENS: &[(&str, u32)] = &[
+    ("cover", 1),
+    ("covers", 1),
+    ("кавер", 1),
+    ("каверы", 1),
+    ("karaoke", 2),
+    ("караоке", 2),
+    ("tribute", 4),
+    ("instrumental", 8),
+    ("инструментал", 8),
+    ("acoustic", 16),
+    ("акустика", 16),
+    ("remix", 32),
+    ("ремикс", 32),
+    ("bootleg", 32),
+    ("mashup", 32),
+    ("live", 64),
+    ("slowed", 128),
+    ("sped", 128),
+    ("nightcore", 256),
+    ("8d", 512),
+    ("reverb", 1024),
+    ("orchestral", 2048),
+    ("acapella", 4096),
+    ("cappella", 4096),
+];
+
+const VARIANT_PHRASES: &[(&str, u32)] = &[
+    ("originally performed", 1),
+    ("made famous", 1),
+    ("in the style of", 1),
+    ("speed up", 128),
+    ("piano version", 2048),
+];
+
+fn variant_flags(s: &str) -> u32 {
+    let lower = s.to_lowercase();
+    let mut flags = 0u32;
+    for tok in lower.split(|c: char| !c.is_alphanumeric()) {
+        for (w, f) in VARIANT_TOKENS {
+            if tok == *w {
+                flags |= f;
+            }
+        }
+    }
+    for (p, f) in VARIANT_PHRASES {
+        if lower.contains(p) {
+            flags |= f;
+        }
+    }
+    flags
+}
+
+/// Maximum allowed difference between the wanted and candidate durations.
+const MAX_DURATION_DELTA_SEC: f64 = 8.0;
+
 /// Combined score of a candidate against the wanted title/artist/duration.
 ///
 /// Strict on purpose: streaming a wrong song is worse than finding nothing.
@@ -89,10 +148,26 @@ pub fn similarity(a: &str, b: &str) -> f32 {
 ///   * the title similarity is below 0.5,
 ///   * the artist does not match at all (similarity < 0.34) — e.g. "Ice Peak"
 ///     by another artist must never stand in for "Ice Peak" by Taxodus,
-///   * the duration differs by more than 25 seconds.
+///   * it is a different version (cover, karaoke, remix, live, slowed ...),
+///   * the duration differs by more than 8 seconds.
 /// All artists of the candidate are compared (a track credited to
 /// "Taxodus, KAGEBUNNY" matches a query for just "Taxodus").
 pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms: u64) -> f32 {
+    let wanted_flags = variant_flags(title) | variant_flags(artist);
+    let cand_flags = variant_flags(&candidate.title)
+        | variant_flags(candidate.version.as_deref().unwrap_or(""))
+        | variant_flags(
+            &candidate
+                .artists
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+    if wanted_flags != cand_flags {
+        return 0.0;
+    }
+
     let q_title = normalize_text(title);
     let q_artist = normalize_text(artist);
     let c_title = normalize_text(&candidate.title);
@@ -135,10 +210,10 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
     }
     let dur_sim = if duration_ms > 0 && candidate.duration_ms > 0 {
         let delta_sec = (duration_ms as f64 - candidate.duration_ms as f64).abs() / 1000.0;
-        if delta_sec > 25.0 {
+        if delta_sec > MAX_DURATION_DELTA_SEC {
             return 0.0;
         }
-        (1.0 - delta_sec / 25.0).clamp(0.0, 1.0) as f32
+        (1.0 - delta_sec / MAX_DURATION_DELTA_SEC).clamp(0.0, 1.0) as f32
     } else {
         0.5
     };
@@ -281,5 +356,43 @@ mod tests {
         let mut c = track("Song", "Artist", 200_000);
         c.available = false;
         assert_eq!(pick_best_match(&[c], "Song", "Artist", 200_000), None);
+    }
+
+    #[test]
+    fn rejects_cover_with_original_artist_in_title() {
+        // YouTube cover uploads put the original artist in the title.
+        let candidates = vec![track(
+            "The Weeknd - Blinding Lights (Cover by Someone)",
+            "Someone",
+            200_000,
+        )];
+        assert_eq!(pick_best_match(&candidates, "Blinding Lights", "The Weeknd", 200_040), None);
+    }
+
+    #[test]
+    fn rejects_remix_and_live_for_studio_original() {
+        let candidates = vec![
+            track("Blinding Lights (Remix)", "The Weeknd", 200_000),
+            track("Blinding Lights - Live", "The Weeknd", 200_000),
+            track("Blinding Lights (Slowed)", "The Weeknd", 200_000),
+        ];
+        assert_eq!(pick_best_match(&candidates, "Blinding Lights", "The Weeknd", 200_040), None);
+    }
+
+    #[test]
+    fn keeps_remix_when_remix_is_wanted() {
+        let candidates = vec![
+            track("Song", "Artist", 200_000),
+            track("Song (Club Remix)", "Artist", 200_000),
+        ];
+        assert_eq!(pick_best_match(&candidates, "Song - Club Remix", "Artist", 200_000), Some(1));
+    }
+
+    #[test]
+    fn rejects_duration_off_by_more_than_eight_seconds() {
+        let candidates = vec![track("Song", "Artist", 212_000)];
+        assert_eq!(pick_best_match(&candidates, "Song", "Artist", 200_000), None);
+        let ok = vec![track("Song", "Artist", 203_000)];
+        assert_eq!(pick_best_match(&ok, "Song", "Artist", 200_000), Some(0));
     }
 }

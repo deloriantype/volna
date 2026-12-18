@@ -14,9 +14,12 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+#[cfg(target_os = "windows")]
 const ZAPRET_RAW_BASE: &str = "https://github.com/bol-van/zapret-win-bundle/raw/master/zapret-winws";
+#[cfg(target_os = "windows")]
 const REQUIRED_FILES: [&str; 4] = ["winws.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll"];
 
+#[cfg(target_os = "windows")]
 const MUSIC_HOSTS: &str = "\
 soundcloud.com
 api-v2.soundcloud.com
@@ -53,6 +56,7 @@ pub fn zapret_dir() -> PathBuf {
     base
 }
 
+#[cfg(target_os = "windows")]
 pub fn ensure_hostlist() -> Result<PathBuf> {
     let dir = zapret_dir();
     std::fs::create_dir_all(&dir)?;
@@ -62,8 +66,15 @@ pub fn ensure_hostlist() -> Result<PathBuf> {
 }
 
 pub fn is_installed() -> bool {
-    let dir = zapret_dir();
-    REQUIRED_FILES.iter().all(|f| dir.join(f).exists())
+    #[cfg(target_os = "windows")]
+    {
+        let dir = zapret_dir();
+        return REQUIRED_FILES.iter().all(|f| dir.join(f).exists());
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
 }
 
 pub fn is_running() -> bool {
@@ -99,38 +110,52 @@ pub fn normalize_preset(preset: &str) -> &'static str {
 }
 
 pub async fn download_binaries(client: &reqwest::Client) -> Result<()> {
-    let dir = zapret_dir();
-    std::fs::create_dir_all(&dir)?;
-    let dl_client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(45))
-        .user_agent("Volna/0.2.4")
-        .build()
-        .unwrap_or_else(|_| client.clone());
-
-    for file in REQUIRED_FILES {
-        let dst = dir.join(file);
-        if dst.exists() {
-            continue;
-        }
-        let url = format!("{ZAPRET_RAW_BASE}/{file}");
-        let resp = dl_client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| anyhow!("Не удалось скачать {file}: {e}"))?;
-        if !resp.status().is_success() {
-            return Err(anyhow!("GitHub вернул HTTP {} при скачивании {file}", resp.status()));
-        }
-        let bytes = resp.bytes().await?;
-        if bytes.len() < 1024 {
-            return Err(anyhow!("Файл {file} повреждён (слишком мал)"));
-        }
-        std::fs::write(&dst, &bytes)?;
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = client;
+        Err(anyhow!("WinDivert доступен только на Windows"))
     }
-    let _ = ensure_hostlist();
-    Ok(())
+    #[cfg(target_os = "windows")]
+    {
+        let dir = zapret_dir();
+        std::fs::create_dir_all(&dir)?;
+        let dl_client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(45))
+            .user_agent("Volna/0.2.4")
+            .build()
+            .unwrap_or_else(|_| client.clone());
+
+        for file in REQUIRED_FILES {
+            let dst = dir.join(file);
+            if dst.exists() {
+                continue;
+            }
+            let url = format!("{ZAPRET_RAW_BASE}/{file}");
+            let resp = dl_client
+                .get(&url)
+                .send()
+                .await
+                .map_err(|e| anyhow!("Не удалось скачать {file}: {e}"))?;
+            if !resp.status().is_success() {
+                return Err(anyhow!("GitHub вернул HTTP {} при скачивании {file}", resp.status()));
+            }
+            let bytes = resp.bytes().await?;
+            if bytes.len() < 1024 {
+                return Err(anyhow!("Файл {file} повреждён (слишком мал)"));
+            }
+            if (file.ends_with(".exe") || file.ends_with(".dll") || file.ends_with(".sys"))
+                && !bytes.starts_with(b"MZ")
+            {
+                return Err(anyhow!("Файл {file} не является валидным PE-бинарником"));
+            }
+            std::fs::write(&dst, &bytes)?;
+        }
+        let _ = ensure_hostlist();
+        Ok(())
+    }
 }
 
+#[cfg(target_os = "windows")]
 fn preset_args(preset: &str, hostlist_path: &str) -> Vec<String> {
     let base = vec![
         "--wf-tcp=443".to_string(),
@@ -169,14 +194,14 @@ fn preset_args(preset: &str, hostlist_path: &str) -> Vec<String> {
 }
 
 pub fn start(preset: &str) -> Result<()> {
-    if !is_installed() {
-        return Err(anyhow!("Компоненты WinDivert не скачаны"));
-    }
-    let hostlist = ensure_hostlist()?;
-    stop()?;
-
     #[cfg(target_os = "windows")]
     {
+        if !is_installed() {
+            return Err(anyhow!("Компоненты WinDivert не скачаны"));
+        }
+        let hostlist = ensure_hostlist()?;
+        stop()?;
+
         let dir = zapret_dir();
         let winws = dir.join("winws.exe");
         let args = preset_args(preset, &hostlist.to_string_lossy());
@@ -209,6 +234,7 @@ pub fn start(preset: &str) -> Result<()> {
 
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = preset;
         Err(anyhow!("WinDivert поддерживается только на Windows"))
     }
 }
@@ -219,19 +245,29 @@ pub fn stop() -> Result<()> {
         if !is_running() {
             return Ok(());
         }
-        let _ = Command::new("taskkill")
-            .args(["/F", "/IM", "winws.exe"])
+        let target_exe = zapret_dir()
+            .join("winws.exe")
+            .to_string_lossy()
+            .replace('\'', "''");
+        let ps_stop = format!(
+            "Get-CimInstance Win32_Process -Filter \"Name='winws.exe'\" | Where-Object {{ $_.ExecutablePath -eq '{target_exe}' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
+        );
+        let _ = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_stop])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         std::thread::sleep(std::time::Duration::from_millis(200));
         if is_running() {
+            let ps_elevated = format!(
+                "Start-Process powershell -ArgumentList '-NoProfile','-WindowStyle','Hidden','-Command',\"Get-CimInstance Win32_Process -Filter \\\"Name='winws.exe'\\\" | Where-Object {{ `$_.ExecutablePath -eq '{target_exe}' }} | ForEach-Object {{ Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }}\" -Verb RunAs -WindowStyle Hidden -Wait"
+            );
             let _ = Command::new("powershell")
                 .args([
                     "-NoProfile",
                     "-WindowStyle",
                     "Hidden",
                     "-Command",
-                    "Start-Process taskkill -ArgumentList '/F','/IM','winws.exe' -Verb RunAs -WindowStyle Hidden -Wait",
+                    &ps_elevated,
                 ])
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();

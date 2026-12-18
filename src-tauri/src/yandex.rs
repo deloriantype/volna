@@ -344,7 +344,7 @@ pub async fn get_liked_artists(
                     .or_else(|| json.get("pins"))
                     .and_then(|p| p.as_array())
                 {
-                    for item in arr.iter().take(40) {
+                    for item in arr.iter() {
                         let ptype = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
                         let data = item.get("data").unwrap_or(item);
                         if !ptype.is_empty() && ptype != "artist" {
@@ -390,7 +390,7 @@ pub async fn get_liked_artists(
     {
         if let Ok(json) = resp.json::<Value>().await {
             if let Some(arr) = json.get("result").and_then(|r| r.as_array()) {
-                for item in arr.iter().take(40) {
+                for item in arr.iter() {
                     let obj = item.get("artist").unwrap_or(item);
                     let id = obj
                         .get("id")
@@ -1573,22 +1573,32 @@ mod tests {
 }
 
 pub async fn like_track(client: &reqwest::Client, token: &str, uid: i64, track_id: &str) -> Result<()> {
-    client
+    let resp = client
         .post(format!("{YM_API}/users/{uid}/likes/tracks/add-multiple"))
         .header("Authorization", auth_header(token))
         .form(&[("track-ids", track_id)])
         .send()
         .await?;
+    if !resp.status().is_success() {
+        let st = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        anyhow::bail!("Yandex like failed ({st}): {body}");
+    }
     Ok(())
 }
 
 pub async fn unlike_track(client: &reqwest::Client, token: &str, uid: i64, track_id: &str) -> Result<()> {
-    client
+    let resp = client
         .post(format!("{YM_API}/users/{uid}/likes/tracks/remove"))
         .header("Authorization", auth_header(token))
         .form(&[("track-ids", track_id)])
         .send()
         .await?;
+    if !resp.status().is_success() {
+        let st = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        anyhow::bail!("Yandex unlike failed ({st}): {body}");
+    }
     Ok(())
 }
 
@@ -1619,11 +1629,16 @@ pub async fn get_liked_track_ids(client: &reqwest::Client, token: &str, uid: i64
 }
 
 pub async fn dislike_track(client: &reqwest::Client, token: &str, uid: i64, track_id: &str) -> Result<()> {
-    client
+    let resp = client
         .post(format!("{YM_API}/users/{uid}/dislikes/tracks/add-multiple"))
         .header("Authorization", auth_header(token))
         .form(&[("track-ids", track_id)])
         .send()
         .await?;
+    if !resp.status().is_success() {
+        let st = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        anyhow::bail!("Yandex dislike failed ({st}): {body}");
+    }
     Ok(())
 }

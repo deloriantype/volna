@@ -740,25 +740,33 @@ pub async fn probe_targets(proxy_url: &str) -> Vec<DpiTargetProbe> {
 }
 
 pub async fn probe_targets_with_timeout(proxy_url: &str, timeout_secs: u64) -> Vec<DpiTargetProbe> {
-    let client = match reqwest::Proxy::all(proxy_url)
-        .ok()
-        .and_then(|p| {
-            reqwest::Client::builder()
+    let client_res = if proxy_url.trim().is_empty() {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(timeout_secs))
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            .build()
+            .map_err(|e| e.to_string())
+    } else {
+        match reqwest::Proxy::all(proxy_url) {
+            Ok(p) => reqwest::Client::builder()
                 .proxy(p)
                 .timeout(Duration::from_secs(timeout_secs))
                 .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                 .build()
-                .ok()
-        }) {
-        Some(c) => c,
-        None => {
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(format!("Invalid proxy URL: {e}")),
+        }
+    };
+    let client = match client_res {
+        Ok(c) => c,
+        Err(err) => {
             return vec![DpiTargetProbe {
                 name: "Proxy".to_string(),
                 host: proxy_url.to_string(),
                 ok: false,
                 status_code: None,
                 latency_ms: 0,
-                error: Some("Invalid proxy URL".to_string()),
+                error: Some(err),
             }]
         }
     };

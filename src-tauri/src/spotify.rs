@@ -211,6 +211,17 @@ fn check_mutation(v: &Value, field: &str) -> Result<()> {
     }
 }
 
+/// Normalizes Spotify image references to a loadable https URL.
+fn normalize_spotify_image_url(url: &str) -> String {
+    if let Some(hash) = url.strip_prefix("spotify:image:") {
+        format!("https://i.scdn.co/image/{hash}")
+    } else if url.starts_with("//") {
+        format!("https:{url}")
+    } else {
+        url.to_string()
+    }
+}
+
 /// Picks the largest image URL from a `sources: [{url,width,height}]` array.
 fn cover_from_sources(sources: Option<&Value>) -> Option<String> {
     let arr = sources?.as_array()?;
@@ -222,7 +233,7 @@ fn cover_from_sources(sources: Option<&Value>) -> Option<String> {
                 .and_then(|w| w.as_u64())
                 .or_else(|| s.get("height").and_then(|h| h.as_u64()))
                 .unwrap_or(0);
-            Some((w, url.to_string()))
+            Some((w, normalize_spotify_image_url(url)))
         })
         .max_by_key(|(w, _)| *w)
         .map(|(_, u)| u)
@@ -417,7 +428,7 @@ pub async fn get_liked_tracks(
     }
     let mut out = Vec::new();
     let mut offset = 0u64;
-    for _page in 0..6 {
+    for _page in 0..200 {
         let vars = json!({ "offset": offset, "limit": 50 });
         let v = pathfinder(client, access_token, "fetchLibraryTracks", H_LIKED, vars).await?;
         let page = v.pointer("/data/me/library/tracks");
@@ -493,7 +504,7 @@ pub async fn get_user_playlists(
     }
     let mut out: Vec<Playlist> = Vec::new();
     let mut offset = 0u64;
-    for _page in 0..4 {
+    for _page in 0..20 {
         let vars = json!({
             "order": null,
             "textFilter": "",
@@ -574,7 +585,7 @@ pub async fn get_library_artists(
     let mut rest: Vec<Artist> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut offset = 0u64;
-    for _page in 0..4 {
+    for _page in 0..20 {
         let vars = json!({
             "order": null,
             "textFilter": "",
@@ -1256,6 +1267,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cover_from_sources(Some(&v)).as_deref(), Some("https://a/640"));
+    }
+
+    #[test]
+    fn cover_normalizes_spotify_image_uri() {
+        let v: Value = serde_json::from_str(r#"[{"url":"spotify:image:ab67616d0000b273abc","width":640}]"#).unwrap();
+        assert_eq!(
+            cover_from_sources(Some(&v)).as_deref(),
+            Some("https://i.scdn.co/image/ab67616d0000b273abc")
+        );
     }
 
     #[test]

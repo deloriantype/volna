@@ -96,6 +96,7 @@
   let dpiStatus = $state<DpiStatus | null>(null);
   let winDivertStatus = $state<WinDivertStatus | null>(null);
   let winDivertBusy = $state(false);
+  const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
   let dpiProbes = $state<DpiTargetProbe[]>([]);
   let dpiTesting = $state(false);
   let dpiAutoSelecting = $state(false);
@@ -171,7 +172,10 @@
       prioOpen = false;
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') prioOpen = false;
+      if (e.key === 'Escape' && prioOpen) {
+        e.stopPropagation();
+        prioOpen = false;
+      }
     };
     const onResize = () => {
       prioOpen = false;
@@ -192,10 +196,12 @@
     } catch {
       dpiStatus = null;
     }
-    try {
-      winDivertStatus = await invoke<WinDivertStatus>('get_windivert_status');
-    } catch {
-      winDivertStatus = null;
+    if (!isMac) {
+      try {
+        winDivertStatus = await invoke<WinDivertStatus>('get_windivert_status');
+      } catch {
+        winDivertStatus = null;
+      }
     }
   }
 
@@ -378,9 +384,12 @@
 
   async function save() {
     if (!draft) return;
+    const base = player.settings;
     await player.saveSettings({
+      ...(base ?? draft),
       ...draft,
       addons_config: player.addons,
+      soundcloud_cookies: draft.soundcloud_cookies || base?.soundcloud_cookies || '',
     });
     if (draft.yandex_token) {
       try {
@@ -751,68 +760,70 @@
               </button>
             </div>
 
-            <div class="dpi-modes" role="group" aria-label="Режим обхода DPI">
-              <button
-                type="button"
-                class="dpi-mode-btn"
-                class:active={(draft.dpi_mode ?? 'builtin') === 'builtin'}
-                onclick={() => {
-                  if (!draft) return;
-                  draft.dpi_mode = 'builtin';
-                }}
-              >
-                Встроенный прокси
-              </button>
-              <button
-                type="button"
-                class="dpi-mode-btn"
-                class:active={draft.dpi_mode === 'windivert'}
-                onclick={() => {
-                  if (!draft) return;
-                  draft.dpi_mode = 'windivert';
-                }}
-              >
-                WinDivert (Zapret)
-              </button>
-              <button
-                type="button"
-                class="dpi-mode-btn"
-                class:active={draft.dpi_mode === 'auto'}
-                onclick={() => {
-                  if (!draft) return;
-                  draft.dpi_mode = 'auto';
-                }}
-              >
-                Авто (Прокси → WinDivert)
-              </button>
-            </div>
-
-            {#if draft.dpi_mode === 'windivert' || draft.dpi_mode === 'auto'}
-              <div class="wd-box">
-                <div class="row-inline" style="justify-content:space-between">
-                  <span style="font-size:12px;opacity:0.85">
-                    Драйвер ядра (Zapret): <b>{winDivertStatus?.running ? 'Запущен' : winDivertStatus?.installed ? 'Установлен, не запущен' : 'Не скачан'}</b>
-                  </span>
-                </div>
-                <label>
-                  Пресет WinDivert
-                  <select class="dpi-select" bind:value={draft.windivert_preset}>
-                    <option value="fake_multisplit">Fake + Multisplit (рекомендуется для РФ)</option>
-                    <option value="fake_disorder">Fake + Disorder2 (альтернатива)</option>
-                    <option value="split_badsum">Fake + Badsum (агрессивный)</option>
-                  </select>
-                </label>
-                <div class="row-inline">
-                  <button class="sec-btn" onclick={startWinDivert} disabled={winDivertBusy}>
-                    {winDivertBusy ? 'Запуск...' : winDivertStatus?.installed ? 'Запустить (UAC)' : 'Скачать и запустить (UAC)'}
-                  </button>
-                  {#if winDivertStatus?.running}
-                    <button class="sec-btn" onclick={stopWinDivert} disabled={winDivertBusy}>
-                      Остановить
-                    </button>
-                  {/if}
-                </div>
+            {#if !isMac}
+              <div class="dpi-modes" role="group" aria-label="Режим обхода DPI">
+                <button
+                  type="button"
+                  class="dpi-mode-btn"
+                  class:active={(draft.dpi_mode ?? 'builtin') === 'builtin'}
+                  onclick={() => {
+                    if (!draft) return;
+                    draft.dpi_mode = 'builtin';
+                  }}
+                >
+                  Встроенный прокси
+                </button>
+                <button
+                  type="button"
+                  class="dpi-mode-btn"
+                  class:active={draft.dpi_mode === 'windivert'}
+                  onclick={() => {
+                    if (!draft) return;
+                    draft.dpi_mode = 'windivert';
+                  }}
+                >
+                  WinDivert (Zapret)
+                </button>
+                <button
+                  type="button"
+                  class="dpi-mode-btn"
+                  class:active={draft.dpi_mode === 'auto'}
+                  onclick={() => {
+                    if (!draft) return;
+                    draft.dpi_mode = 'auto';
+                  }}
+                >
+                  Авто (Прокси → WinDivert)
+                </button>
               </div>
+
+              {#if draft.dpi_mode === 'windivert' || draft.dpi_mode === 'auto'}
+                <div class="wd-box">
+                  <div class="row-inline" style="justify-content:space-between">
+                    <span style="font-size:12px;opacity:0.85">
+                      Драйвер ядра (Zapret): <b>{winDivertStatus?.running ? 'Запущен' : winDivertStatus?.installed ? 'Установлен, не запущен' : 'Не скачан'}</b>
+                    </span>
+                  </div>
+                  <label>
+                    Пресет WinDivert
+                    <select class="dpi-select" bind:value={draft.windivert_preset}>
+                      <option value="fake_multisplit">Fake + Multisplit (рекомендуется для РФ)</option>
+                      <option value="fake_disorder">Fake + Disorder2 (альтернатива)</option>
+                      <option value="split_badsum">Fake + Badsum (агрессивный)</option>
+                    </select>
+                  </label>
+                  <div class="row-inline">
+                    <button class="sec-btn" onclick={startWinDivert} disabled={winDivertBusy}>
+                      {winDivertBusy ? 'Запуск...' : winDivertStatus?.installed ? 'Запустить (UAC)' : 'Скачать и запустить (UAC)'}
+                    </button>
+                    {#if winDivertStatus?.running}
+                      <button class="sec-btn" onclick={stopWinDivert} disabled={winDivertBusy}>
+                        Остановить
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+              {/if}
             {/if}
 
             {#if (dpiProbes.length > 0 ? dpiProbes : player.dpiProbes).length > 0}
@@ -1007,7 +1018,7 @@
         {:else if tab === 'updates'}
           <div class="mod-box">
             <p class="hint">
-              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.8'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
+              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.9'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
             </p>
             <label class="chk" style="margin: 2px 0 6px;">
               <input

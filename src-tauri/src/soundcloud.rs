@@ -7,6 +7,8 @@ const SC_API_V2: &str = "https://api-v2.soundcloud.com";
 
 pub fn build_soundcloud_client(proxy_url: &str) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(25))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
 
     let trimmed = proxy_url.trim();
@@ -169,29 +171,57 @@ pub async fn get_liked_tracks(
     oauth_token: &str,
     user_id: u64,
 ) -> Result<Vec<Track>> {
-    let mut req = client
-        .get(format!("{SC_API_V2}/users/{user_id}/track_likes"))
-        .query(&[
-            ("client_id", client_id),
-            ("limit", "100"),
-            ("linked_partitioning", "1"),
-        ]);
-    if !oauth_token.trim().is_empty() {
-        req = req.header("Authorization", format!("OAuth {oauth_token}"));
-    }
-    let resp = req.send().await?;
-    if !resp.status().is_success() {
-        return Err(anyhow!("SoundCloud track_likes status {}", resp.status()));
-    }
-    let json: Value = resp.json().await?;
     let mut tracks = Vec::new();
-    if let Some(arr) = json.get("collection").and_then(|c| c.as_array()) {
-        for item in arr {
-            if let Some(t_val) = item.get("track") {
-                if let Some(t) = parse_sc_track(t_val) {
-                    tracks.push(t);
+    let mut seen = std::collections::HashSet::new();
+    let mut next_url: Option<String> = None;
+
+    for page in 0..50 {
+        let mut req = if let Some(ref url) = next_url {
+            let mut r = client.get(url);
+            if !url.contains("client_id=") && !client_id.trim().is_empty() {
+                r = r.query(&[("client_id", client_id)]);
+            }
+            r
+        } else {
+            client
+                .get(format!("{SC_API_V2}/users/{user_id}/track_likes"))
+                .query(&[
+                    ("client_id", client_id),
+                    ("limit", "100"),
+                    ("linked_partitioning", "1"),
+                ])
+        };
+        if !oauth_token.trim().is_empty() {
+            req = req.header("Authorization", format!("OAuth {oauth_token}"));
+        }
+        let resp = req.send().await?;
+        if !resp.status().is_success() {
+            if page == 0 {
+                return Err(anyhow!("SoundCloud track_likes status {}", resp.status()));
+            }
+            break;
+        }
+        let json: Value = resp.json().await?;
+        let mut added = 0usize;
+        if let Some(arr) = json.get("collection").and_then(|c| c.as_array()) {
+            for item in arr {
+                if let Some(t_val) = item.get("track") {
+                    if let Some(t) = parse_sc_track(t_val) {
+                        if seen.insert(t.id.clone()) {
+                            tracks.push(t);
+                            added += 1;
+                        }
+                    }
                 }
             }
+        }
+        next_url = json
+            .get("next_href")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if next_url.is_none() || added == 0 {
+            break;
         }
     }
     Ok(tracks)
@@ -918,39 +948,67 @@ pub async fn get_followed_artists(
     if oauth_token.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let mut req = client
-        .get(format!("{SC_API_V2}/users/{user_id}/followings"))
-        .header("Authorization", format!("OAuth {oauth_token}"))
-        .query(&[("limit", "100"), ("linked_partitioning", "1")]);
-    if !client_id.trim().is_empty() {
-        req = req.query(&[("client_id", client_id)]);
-    }
-    let resp = req.send().await?;
-    if !resp.status().is_success() {
-        return Err(anyhow!("SoundCloud followings status {}", resp.status()));
-    }
-    let json: Value = resp.json().await?;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    if let Some(arr) = json.get("collection").and_then(|c| c.as_array()) {
-        for item in arr {
-            let Some(id_num) = item.get("id").and_then(|i| i.as_u64()) else {
-                continue;
-            };
-            let id = id_num.to_string();
-            if !seen.insert(id.clone()) {
-                continue;
+    let mut next_url: Option<String> = None;
+
+    for page in 0..50 {
+        let req = if let Some(ref url) = next_url {
+            let mut r = client
+                .get(url)
+                .header("Authorization", format!("OAuth {oauth_token}"));
+            if !url.contains("client_id=") && !client_id.trim().is_empty() {
+                r = r.query(&[("client_id", client_id)]);
             }
-            let name = item
-                .get("username")
-                .and_then(|v| v.as_str())
-                .unwrap_or("SoundCloud Artist")
-                .to_string();
-            let cover_url = item
-                .get("avatar_url")
-                .and_then(|v| v.as_str())
-                .map(|s| s.replace("-large.", "-t500x500."));
-            out.push(Artist { id, name, cover_url });
+            r
+        } else {
+            let mut r = client
+                .get(format!("{SC_API_V2}/users/{user_id}/followings"))
+                .header("Authorization", format!("OAuth {oauth_token}"))
+                .query(&[("limit", "100"), ("linked_partitioning", "1")]);
+            if !client_id.trim().is_empty() {
+                r = r.query(&[("client_id", client_id)]);
+            }
+            r
+        };
+        let resp = req.send().await?;
+        if !resp.status().is_success() {
+            if page == 0 {
+                return Err(anyhow!("SoundCloud followings status {}", resp.status()));
+            }
+            break;
+        }
+        let json: Value = resp.json().await?;
+        let mut added = 0usize;
+        if let Some(arr) = json.get("collection").and_then(|c| c.as_array()) {
+            for item in arr {
+                let Some(id_num) = item.get("id").and_then(|i| i.as_u64()) else {
+                    continue;
+                };
+                let id = id_num.to_string();
+                if !seen.insert(id.clone()) {
+                    continue;
+                }
+                let name = item
+                    .get("username")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("SoundCloud Artist")
+                    .to_string();
+                let cover_url = item
+                    .get("avatar_url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.replace("-large.", "-t500x500."));
+                out.push(Artist { id, name, cover_url });
+                added += 1;
+            }
+        }
+        next_url = json
+            .get("next_href")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if next_url.is_none() || added == 0 {
+            break;
         }
     }
     Ok(out)

@@ -3,7 +3,6 @@
   import { Play, Pause, RefreshCw, LogIn, Flame, Disc } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { player, formatTime, type Track, type LandingData, type Playlist } from '../stores/player.svelte';
-  import TrackRow from '../components/TrackRow.svelte';
 
   type ForYouPlatform = 'yandex' | 'spotify' | 'soundcloud';
   const FOR_YOU_PLATFORMS: { id: ForYouPlatform; label: string; name: string }[] = [
@@ -120,7 +119,6 @@
   let recentTracks = $state<Track[]>([]);
   let landing = $state<LandingData | null>(null);
   let spChart = $state<Track[]>([]);
-  let spRecs = $state<Track[]>([]);
   let waveCanvas: HTMLCanvasElement | undefined = $state();
   let initialized = false;
 
@@ -132,8 +130,8 @@
   const bass = $derived(player.isPlaying ? player.telemetry.bass : 0);
   const dw = $derived(player.addons.drainwave);
   const hideVibeAnim = $derived(!!(dw.enabled && dw.vibeAnim === 'hide'));
-  const hasLeftCol = $derived((!!landing && landing.chart_tracks.length > 0) || waveTracks.length > 0);
-  const hasRightCol = $derived(spChart.length > 0 || spRecs.length > 0);
+  const hasLeftCol = $derived(!!landing && landing.chart_tracks.length > 0);
+  const hasRightCol = $derived(spChart.length > 0);
 
   const isPlayingWave = $derived(player.isPlaying && player.isWaveMode);
 
@@ -198,9 +196,6 @@
     if (ss && (ss.spotify_access_token || ss.spotify_sp_dc || ss.spotify_refresh_token)) {
       invoke<Track[]>('get_spotify_chart')
         .then((r) => (spChart = r))
-        .catch(() => {});
-      invoke<Track[]>('get_spotify_recommendations')
-        .then((r) => (spRecs = r))
         .catch(() => {});
     }
   }
@@ -569,19 +564,6 @@
             </div>
           </section>
         {/if}
-
-        {#if waveTracks.length > 0}
-          <section class="section">
-            <div class="sec-head">
-              <h2>Треки Моей волны</h2>
-            </div>
-            <div class="list">
-              {#each waveTracks as track, i}
-                <TrackRow {track} index={i} list={waveTracks} fromWave={true} />
-              {/each}
-            </div>
-          </section>
-        {/if}
       </div>
 
       {#if hasRightCol}
@@ -612,19 +594,6 @@
                     </div>
                     <span class="chart-dur">{formatTime(track.duration_ms / 1000)}</span>
                   </button>
-                {/each}
-              </div>
-            </section>
-          {/if}
-
-          {#if spRecs.length > 0}
-            <section class="section">
-              <div class="sec-head">
-                <h2>Рекомендации Spotify</h2>
-              </div>
-              <div class="list">
-                {#each spRecs as track, i}
-                  <TrackRow {track} index={i} list={spRecs} />
                 {/each}
               </div>
             </section>

@@ -10,6 +10,7 @@
     ThumbsDown,
     Shuffle,
     Repeat,
+    Repeat1,
     AlignLeft,
     ListOrdered,
     Film,
@@ -67,7 +68,7 @@
     !!(player.lyrics && ((player.lyrics.synced && player.lyrics.lines.length > 0) || player.lyrics.plain))
   );
   const sidePanel = $derived<'lyrics' | 'queue' | 'none'>(
-    userPanelOverride !== null
+    userPanelOverride !== null && !(player.isWaveMode && userPanelOverride === 'queue')
       ? userPanelOverride
       : hasLyrics && (dw.autoLyrics ?? true)
         ? 'lyrics'
@@ -475,17 +476,19 @@
                 <AlignLeft size={18} />
               </button>
             </div>
-            <div class="pc-tr">
-              <button
-                class="pc-btn"
-                class:active={sidePanel === 'queue'}
-                class:anim-wobble={wobbleBtn === 'queue'}
-                onclick={() => togglePanel('queue')}
-                title="Очередь воспроизведения"
-              >
-                <ListOrdered size={18} />
-              </button>
-            </div>
+            {#if !player.isWaveMode}
+              <div class="pc-tr">
+                <button
+                  class="pc-btn"
+                  class:active={sidePanel === 'queue'}
+                  class:anim-wobble={wobbleBtn === 'queue'}
+                  onclick={() => togglePanel('queue')}
+                  title="Очередь воспроизведения"
+                >
+                  <ListOrdered size={18} />
+                </button>
+              </div>
+            {/if}
           </div>
         </div>
       </div>
@@ -683,11 +686,16 @@
           <button
             class="am-ctl sm"
             class:active={player.repeat !== 'none'}
+            class:repeat-one={player.repeat === 'one'}
             class:anim-spin={spinBtn === 'repeat'}
             onclick={toggleRepeat}
-            title="Повтор: {player.repeat}"
+            title={player.repeat === 'one' ? 'Повтор: текущий трек' : player.repeat === 'all' ? 'Повтор: весь список' : 'Повтор выключен'}
           >
-            <Repeat size={15} />
+            {#if player.repeat === 'one'}
+              <Repeat1 size={15} />
+            {:else}
+              <Repeat size={15} />
+            {/if}
           </button>
           <LikeButton {track} size={18} />
         </div>

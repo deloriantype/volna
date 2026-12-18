@@ -183,7 +183,7 @@ fn effective_proxy(
     if !fb.is_empty() {
         return fb.to_string();
     }
-    if settings.dpi_bypass_enabled && settings.dpi_mode != "windivert" {
+    if settings.dpi_bypass_enabled && (cfg!(not(target_os = "windows")) || settings.dpi_mode != "windivert") {
         return dpi.proxy_url();
     }
     String::new()
@@ -226,6 +226,9 @@ async fn save_settings(
     if settings.soundcloud_client_id.is_empty() && !prev.soundcloud_client_id.is_empty() {
         settings.soundcloud_client_id = prev.soundcloud_client_id.clone();
     }
+    if settings.soundcloud_cookies.trim().is_empty() && !prev.soundcloud_cookies.trim().is_empty() {
+        settings.soundcloud_cookies = prev.soundcloud_cookies.clone();
+    }
     if prev.spotify_token_expires_at > settings.spotify_token_expires_at
         && !prev.spotify_access_token.is_empty()
     {
@@ -263,12 +266,13 @@ async fn save_settings(
         || settings.spotify_proxy != prev.spotify_proxy;
 
     if net_changed {
-        let proxy_on = settings.dpi_bypass_enabled && settings.dpi_mode != "windivert";
+        let proxy_on = settings.dpi_bypass_enabled && (cfg!(not(target_os = "windows")) || settings.dpi_mode != "windivert");
         state.dpi_proxy.update_config(
             proxy_on,
             &settings.dpi_strategy,
             settings.dpi_use_doh,
         );
+        #[cfg(target_os = "windows")]
         if !settings.dpi_bypass_enabled || settings.dpi_mode == "builtin" {
             let _ = windivert_dpi::stop();
         }
@@ -2945,6 +2949,7 @@ async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> 
 /// Likes/unlikes a track in the user's SoundCloud favorites.
 /// SoundCloud tracks are updated directly; tracks from other sources are
 /// matched via SoundCloud search and linked in the DB.
+#[allow(dead_code)]
 fn auth_webview_data_dir() -> std::path::PathBuf {
     let mut dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
     dir.push("Volna");
@@ -2953,6 +2958,7 @@ fn auth_webview_data_dir() -> std::path::PathBuf {
     dir
 }
 
+#[allow(dead_code)]
 fn sc_webview_data_dir() -> std::path::PathBuf {
     auth_webview_data_dir()
 }
@@ -3359,9 +3365,12 @@ async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Res
     let mut builder = WebviewWindowBuilder::new(&app, "soundcloud-auth", WebviewUrl::External(auth_url))
         .title("Вход в SoundCloud")
         .inner_size(500.0, 700.0)
-        .center()
-        .data_directory(sc_webview_data_dir())
-        .initialization_script(init_script);
+        .center();
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.data_directory(sc_webview_data_dir());
+    }
+    let mut builder = builder.initialization_script(init_script);
 
     if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
         if !proxy_str.trim().is_empty() {
@@ -3604,9 +3613,12 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
         let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
             .title("Вход в Spotify (OAuth)")
             .inner_size(500.0, 720.0)
-            .center()
-            .data_directory(auth_data_dir.clone())
-            .on_navigation(move |url| {
+            .center();
+        #[cfg(not(target_os = "macos"))]
+        {
+            builder = builder.data_directory(auth_data_dir.clone());
+        }
+        let mut builder = builder.on_navigation(move |url| {
                 let host = url.host_str().unwrap_or("").to_ascii_lowercase();
                 let path = url.path().to_ascii_lowercase();
                 // Spotify geo-blocks the authorize/login pages in some regions (e.g. RU).
@@ -3998,9 +4010,12 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
     let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
         .title("Вход в Spotify")
         .inner_size(500.0, 720.0)
-        .center()
-        .data_directory(auth_data_dir)
-        .initialization_script(init_script);
+        .center();
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.data_directory(auth_data_dir);
+    }
+    let mut builder = builder.initialization_script(init_script);
 
     if silent {
         builder = builder.visible(false);
@@ -5151,12 +5166,10 @@ async fn test_dpi_connection(
 
     let results = dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await;
 
-    // Restore previous config if a temporary strategy was tested
-    if strategy.as_deref().is_some_and(|s| !s.trim().is_empty()) {
-        state
-            .dpi_proxy
-            .update_config(prev.enabled, prev.strategy.as_str(), prev.use_doh);
-    }
+    // Always restore previous config after probing
+    state
+        .dpi_proxy
+        .update_config(prev.enabled, prev.strategy.as_str(), prev.use_doh);
 
     Ok(DpiTestReport {
         strategy: active_strategy,
@@ -5360,6 +5373,18 @@ async fn check_github_update() -> Result<UpdateCheckResult, String> {
         })
     };
 
+    #[cfg(target_os = "macos")]
+    let download_url = pick_asset(&|n| n.ends_with(".dmg") && n.contains("universal"))
+        .or_else(|| {
+            if cfg!(target_arch = "aarch64") {
+                pick_asset(&|n| n.ends_with(".dmg") && (n.contains("aarch64") || n.contains("arm64")))
+            } else {
+                pick_asset(&|n| n.ends_with(".dmg") && (n.contains("x64") || n.contains("x86_64")))
+            }
+        })
+        .or_else(|| pick_asset(&|n| n.ends_with(".dmg")));
+
+    #[cfg(not(target_os = "macos"))]
     let download_url = pick_asset(&|n| {
         n == "volna.exe" || (n.contains("volna") && n.ends_with(".exe") && !n.contains("setup"))
     })
@@ -5405,6 +5430,16 @@ async fn install_github_update(app: tauri::AppHandle, download_url: String) -> R
     }
 
     let file_name = download_url.rsplit('/').next().unwrap_or("").to_lowercase();
+    #[cfg(target_os = "macos")]
+    if file_name.ends_with(".dmg") {
+        let dmg_path = dirs::download_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Volna-Update.dmg");
+        std::fs::write(&dmg_path, &bytes)
+            .map_err(|e| format!("Не удалось сохранить образ обновления: {e}"))?;
+        let _ = std::process::Command::new("open").arg(&dmg_path).spawn();
+        return Ok("Образ Volna-Update.dmg открыт — перетащите Volna в Программы".into());
+    }
     if file_name.contains("setup") {
         let setup_path = std::env::temp_dir().join("Volna-Setup-Update.exe");
         std::fs::write(&setup_path, &bytes)
@@ -5472,12 +5507,14 @@ pub fn run() {
                 reqwest::header::HeaderValue::from_static("YandexMusicAndroid/24023621"),
             );
             let ym_client = reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .timeout(std::time::Duration::from_secs(25))
                 .user_agent("Yandex-Music-API")
                 .default_headers(ym_headers)
                 .build()
                 .expect("Failed to build YM HTTP client");
             let dpi_cfg = dpi_proxy::DpiConfig {
-                enabled: settings.dpi_bypass_enabled && settings.dpi_mode != "windivert",
+                enabled: settings.dpi_bypass_enabled && (cfg!(not(target_os = "windows")) || settings.dpi_mode != "windivert"),
                 strategy: dpi_proxy::DpiStrategy::from_str_lossy(&settings.dpi_strategy),
                 use_doh: settings.dpi_use_doh,
             };
@@ -5485,7 +5522,7 @@ pub fn run() {
                 .or_else(|_| dpi_proxy::DpiProxy::start(0, dpi_cfg))
                 .expect("Failed to start built-in DPI proxy");
 
-            let startup_dpi_auto = settings.dpi_bypass_enabled && settings.dpi_mode != "windivert";
+            let startup_dpi_auto = settings.dpi_bypass_enabled && (cfg!(not(target_os = "windows")) || settings.dpi_mode != "windivert");
             let startup_dpi_mode = settings.dpi_mode.clone();
             let startup_wd_preset = settings.windivert_preset.clone();
 
@@ -5664,7 +5701,7 @@ pub fn run() {
                             s.dpi_strategy = res.selected_strategy.clone();
                             let _ = st.db.save_settings(&s);
                         }
-                    } else if startup_dpi_mode == "auto" && windivert_dpi::is_installed() {
+                    } else if cfg!(target_os = "windows") && startup_dpi_mode == "auto" && windivert_dpi::is_installed() {
                         let _ = windivert_dpi::start(&startup_wd_preset);
                     }
                 });

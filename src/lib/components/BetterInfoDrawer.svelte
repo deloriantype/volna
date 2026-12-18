@@ -3,7 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { player, formatTime } from '../stores/player.svelte';
 
-  const track = $derived(player.currentTrack);
+  const track = $derived(player.infoTrack ?? player.currentTrack);
   const slopless = $derived(track ? (track.slopless ?? player.sloplessMap[track.id]) : undefined);
 
   let ovTitle = $state('');

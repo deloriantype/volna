@@ -137,7 +137,7 @@
           <input
             type="range" min="300" max="800" step="100"
             value={player.settings.font_weight}
-            oninput={(e) => player.settings && player.saveSettings({ ...player.settings, font_weight: Number((e.target as HTMLInputElement).value) })}
+            oninput={(e) => player.settings && player.saveSettingsDebounced({ ...player.settings, font_weight: Number((e.target as HTMLInputElement).value) })}
             class="ps-slider"
           />
         </div>
@@ -146,7 +146,7 @@
           <input
             type="range" min="-1" max="3" step="0.2"
             value={player.settings.letter_spacing}
-            oninput={(e) => player.settings && player.saveSettings({ ...player.settings, letter_spacing: Number((e.target as HTMLInputElement).value) })}
+            oninput={(e) => player.settings && player.saveSettingsDebounced({ ...player.settings, letter_spacing: Number((e.target as HTMLInputElement).value) })}
             class="ps-slider"
           />
         </div>

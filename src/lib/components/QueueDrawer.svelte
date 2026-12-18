@@ -4,7 +4,7 @@
   import { thumbCover } from '../utils/covers';
 </script>
 
-{#if player.queueOpen}
+{#if player.queueOpen && !player.isWaveMode}
   <aside class="queue-drawer PlayQueue_root PlayQueue_content liquid-glass">
     <div class="q-head">
       <h3>Очередь ({player.queue.length})</h3>

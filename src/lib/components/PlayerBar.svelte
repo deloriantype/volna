@@ -6,6 +6,7 @@
     SkipForward,
     Shuffle,
     Repeat,
+    Repeat1,
     ThumbsDown,
     Copy,
     Check,
@@ -199,8 +200,6 @@
       class="top-prog-input"
       aria-label="Перемотка"
     />
-    <!-- Dead zone above the play button so clicks meant for Play don't seek -->
-    <span class="top-prog-deadzone" aria-hidden="true"></span>
   </div>
 
   <div class="bar-body">
@@ -332,11 +331,16 @@
           data-test-id={player.repeat === 'one' ? 'REPEAT_BUTTON_REPEAT_ONE' : player.repeat === 'all' ? 'REPEAT_BUTTON_REPEAT_CONTEXT' : 'REPEAT_BUTTON_OFF'}
           class="btn-ghost icon-sm"
           class:active-toggle={player.repeat !== 'none'}
+          class:repeat-one={player.repeat === 'one'}
           class:anim-spin={spinBtn === 'repeat'}
-          title="Повтор: {player.repeat}"
+          title={player.repeat === 'one' ? 'Повтор: текущий трек' : player.repeat === 'all' ? 'Повтор: весь список' : 'Повтор выключен'}
           onclick={toggleRepeat}
         >
-          <Repeat size={15} />
+          {#if player.repeat === 'one'}
+            <Repeat1 size={15} />
+          {:else}
+            <Repeat size={15} />
+          {/if}
         </button>
       </div>
 
@@ -380,20 +384,22 @@
       >
         <Sparkles size={15} />
       </button>
-      <button
-        class="btn-ghost icon-sm"
-        class:active-toggle={player.queueOpen}
-        class:anim-wobble={wobbleBtn === 'queue'}
-        title="Очередь воспроизведения"
-        onclick={() => {
-          wobbleBtn = 'queue';
-          setTimeout(() => (wobbleBtn = null), 500);
-          player.betterInfoOpen = false;
-          player.queueOpen = !player.queueOpen;
-        }}
-      >
-        <ListOrdered size={16} />
-      </button>
+      {#if !player.isWaveMode}
+        <button
+          class="btn-ghost icon-sm"
+          class:active-toggle={player.queueOpen}
+          class:anim-wobble={wobbleBtn === 'queue'}
+          title="Очередь воспроизведения"
+          onclick={() => {
+            wobbleBtn = 'queue';
+            setTimeout(() => (wobbleBtn = null), 500);
+            player.betterInfoOpen = false;
+            player.queueOpen = !player.queueOpen;
+          }}
+        >
+          <ListOrdered size={16} />
+        </button>
+      {/if}
       <button
         class="btn-ghost icon-sm"
         onclick={() => player.setVolume((player.settings?.volume ?? 0.8) > 0 ? 0 : 0.8)}
@@ -550,25 +556,12 @@
 
   .top-prog-input {
     position: absolute;
-    inset: -6px 0;
+    inset: -6px 0 -2px 0;
     width: 100%;
-    height: calc(100% + 12px);
+    height: auto;
     opacity: 0;
     cursor: pointer;
     margin: 0;
-  }
-
-  .top-prog-deadzone {
-    position: absolute;
-    left: 50%;
-    top: -6px;
-    bottom: -6px;
-    width: 136px;
-    transform: translateX(-50%);
-    z-index: 3;
-    pointer-events: auto;
-    cursor: default;
-    background: transparent;
   }
 
   .bar-body {
@@ -896,6 +889,12 @@
 
   .active-toggle {
     color: rgb(var(--dw-b)) !important;
+  }
+
+  .repeat-one {
+    color: #fff !important;
+    background: rgba(var(--dw-b), 0.24) !important;
+    box-shadow: 0 0 0 1px rgba(var(--dw-b), 0.45);
   }
 
   .art-btn {

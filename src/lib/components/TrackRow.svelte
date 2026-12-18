@@ -52,7 +52,7 @@
 
   function openInfo(e: MouseEvent) {
     e.stopPropagation();
-    player.currentTrack = track;
+    player.infoTrack = track;
     player.betterInfoOpen = true;
   }
 </script>

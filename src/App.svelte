@@ -47,6 +47,7 @@
       if (e.key === 'Escape') {
         if (player.stageOpen) { player.stageOpen = false; return; }
         if (player.fullscreenOpen) { player.fullscreenOpen = false; return; }
+        if (player.eqOpen) { player.eqOpen = false; return; }
         if (player.settingsOpen) { player.settingsOpen = false; return; }
         if (player.zenMode) { player.zenMode = false; return; }
         if (player.queueOpen) { player.queueOpen = false; return; }

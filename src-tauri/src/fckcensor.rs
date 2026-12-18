@@ -43,14 +43,27 @@ impl FckCensorEngine {
 
     pub async fn refresh_remote(&self, client: &reqwest::Client) -> Result<usize> {
         let resp = client.get(FCKCENSOR_LIST_URL).send().await?;
+        if !resp.status().is_success() {
+            anyhow::bail!("fckcensor HTTP {}", resp.status());
+        }
         let text = resp.text().await?;
         let json: Value = serde_json::from_str(&text)?;
+        let valid_sources = json
+            .get("sources")
+            .and_then(|s| s.as_array())
+            .map(|a| !a.is_empty())
+            .unwrap_or(false);
+        if !valid_sources {
+            anyhow::bail!("fckcensor invalid payload: missing non-empty sources");
+        }
         let count = self.load_from_json(&json);
-        if let Some(cache_path) = cache_file_path() {
-            if let Some(parent) = cache_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+        if count > 0 {
+            if let Some(cache_path) = cache_file_path() {
+                if let Some(parent) = cache_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::write(cache_path, text);
             }
-            let _ = std::fs::write(cache_path, text);
         }
         Ok(count)
     }

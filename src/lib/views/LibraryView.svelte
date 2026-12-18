@@ -59,11 +59,16 @@
     }
   }
 
+  let lastLoadKey = '';
   $effect(() => {
     const _sub = player.collectionSubTab;
     const _pl = player.selectedPlaylist;
-    const _ym = player.settings?.yandex_token;
-    const _sc = player.settings?.soundcloud_oauth_token;
+    const _ym = player.settings?.yandex_token ?? '';
+    const _sc = player.settings?.soundcloud_oauth_token ?? '';
+    const _sp = !!player.spAccount;
+    const key = `${_sub}|${_pl ? `${_pl.source}:${_pl.id}` : ''}|${_ym ? '1' : '0'}|${_sc ? '1' : '0'}|${_sp ? '1' : '0'}`;
+    if (key === lastLoadKey) return;
+    lastLoadKey = key;
     visibleCount = 100;
 
     if (_pl) {
