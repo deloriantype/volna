@@ -13,6 +13,7 @@ const FCKCENSOR_LIST_URL: &str =
 pub struct FckCensorEngine {
     pub remote_tracks: RwLock<HashMap<String, Value>>,
     pub remote_audio: RwLock<HashMap<String, String>>,
+    pub remote_durations: RwLock<HashMap<String, u64>>,
     pub remote_artists: RwLock<HashMap<String, Value>>,
     pub remote_albums: RwLock<HashMap<String, Value>>,
     pub local_overrides: RwLock<HashMap<String, FckCensorOverride>>,
@@ -72,6 +73,7 @@ impl FckCensorEngine {
 
         let mut tracks_map = HashMap::new();
         let mut audio_map = HashMap::new();
+        let mut durations_map = HashMap::new();
         let mut artists_map = HashMap::new();
         let mut albums_map = HashMap::new();
 
@@ -107,6 +109,9 @@ impl FckCensorEngine {
                                         .or_else(|| item.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
                                 };
                                 if let Some(id) = id_str {
+                                    if let Some(dur) = item.get("durationMs").and_then(|v| v.as_u64()).filter(|&d| d > 0) {
+                                        durations_map.entry(id.clone()).or_insert(dur);
+                                    }
                                     if !template.is_empty() {
                                         let url = normalize_url(&template.replace("%%", &id));
                                         audio_map.entry(id).or_insert(url);
@@ -141,6 +146,7 @@ impl FckCensorEngine {
         let count = tracks_map.len() + audio_map.len();
         *self.remote_tracks.write().unwrap() = tracks_map;
         *self.remote_audio.write().unwrap() = audio_map;
+        *self.remote_durations.write().unwrap() = durations_map;
         *self.remote_artists.write().unwrap() = artists_map;
         *self.remote_albums.write().unwrap() = albums_map;
         count
@@ -149,67 +155,67 @@ impl FckCensorEngine {
     pub fn apply_to_track(&self, track: &mut Track) {
         let remote_tracks = self.remote_tracks.read().unwrap();
         let remote_audio = self.remote_audio.read().unwrap();
+        let remote_durations = self.remote_durations.read().unwrap();
         let remote_artists = self.remote_artists.read().unwrap();
         let remote_albums = self.remote_albums.read().unwrap();
         let local = self.local_overrides.read().unwrap();
 
         let mut applied = false;
 
+        if track.duration_ms == 0 {
+            if let Some(&dur) = remote_durations.get(&track.id) {
+                track.duration_ms = dur;
+                applied = true;
+            }
+        }
+
         if let Some(val) = remote_tracks.get(&track.id) {
-            if track.title.trim().is_empty() || track.title == "Untitled" {
-                if let Some(title) = val.get("title").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
-                    track.title = title.to_string();
-                    applied = true;
-                }
+            if let Some(title) = val.get("title").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                track.title = title.to_string();
+                applied = true;
             }
-            if track.version.is_none() {
-                if let Some(ver) = val.get("version").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
-                    track.version = Some(ver.to_string());
-                    applied = true;
-                }
+            if let Some(ver) = val.get("version").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                track.version = Some(ver.to_string());
+                applied = true;
             }
-            if track.duration_ms == 0 {
-                if let Some(dur) = val.get("durationMs").and_then(|v| v.as_u64()).filter(|&d| d > 0) {
+            if let Some(dur) = val.get("durationMs").and_then(|v| v.as_u64()).filter(|&d| d > 0) {
+                if track.duration_ms == 0 {
                     track.duration_ms = dur;
                     applied = true;
                 }
             }
-            if track.cover_url.is_none() {
-                let cover = val
-                    .get("coverUri")
-                    .and_then(|v| v.as_str())
-                    .or_else(|| val.get("ogImage").and_then(|v| v.as_str()))
-                    .or_else(|| val.get("cover").and_then(|c| c.get("uri")).and_then(|v| v.as_str()));
-                if let Some(c) = cover.filter(|s| !s.trim().is_empty()) {
-                    track.cover_url = Some(format_ym_cover(c));
-                    applied = true;
-                }
+            let cover = val
+                .get("coverUri")
+                .and_then(|v| v.as_str())
+                .or_else(|| val.get("ogImage").and_then(|v| v.as_str()))
+                .or_else(|| val.get("cover").and_then(|c| c.get("uri")).and_then(|v| v.as_str()));
+            if let Some(c) = cover.filter(|s| !s.trim().is_empty()) {
+                track.cover_url = Some(format_ym_cover(c));
+                applied = true;
             }
-            if track.artists.is_empty() {
-                if let Some(artists_arr) = val.get("artists").and_then(|v| v.as_array()) {
-                    let parsed: Vec<Artist> = artists_arr
-                        .iter()
-                        .filter_map(|a| {
-                            let name = a.get("name").and_then(|n| n.as_str())?.trim().to_string();
-                            if name.is_empty() {
-                                return None;
-                            }
-                            let id = a
-                                .get("id")
-                                .and_then(|i| i.as_i64().map(|n| n.to_string()).or_else(|| i.as_str().map(|s| s.to_string())))
-                                .unwrap_or_default();
-                            let cov = a
-                                .get("cover")
-                                .and_then(|c| c.get("uri"))
-                                .and_then(|u| u.as_str())
-                                .map(format_ym_cover);
-                            Some(Artist { id, name, cover_url: cov })
-                        })
-                        .collect();
-                    if !parsed.is_empty() {
-                        track.artists = parsed;
-                        applied = true;
-                    }
+            if let Some(artists_arr) = val.get("artists").and_then(|v| v.as_array()) {
+                let parsed: Vec<Artist> = artists_arr
+                    .iter()
+                    .filter_map(|a| {
+                        let name = a.get("name").and_then(|n| n.as_str())?.trim().to_string();
+                        if name.is_empty() {
+                            return None;
+                        }
+                        let id = a
+                            .get("id")
+                            .and_then(|i| i.as_i64().map(|n| n.to_string()).or_else(|| i.as_str().map(|s| s.to_string())))
+                            .unwrap_or_default();
+                        let cov = a
+                            .get("cover")
+                            .and_then(|c| c.get("uri"))
+                            .and_then(|u| u.as_str())
+                            .map(format_ym_cover);
+                        Some(Artist { id, name, cover_url: cov })
+                    })
+                    .collect();
+                if !parsed.is_empty() {
+                    track.artists = parsed;
+                    applied = true;
                 }
             }
             if track.album.as_ref().is_none_or(|a| a.title.trim().is_empty()) {
@@ -257,10 +263,9 @@ impl FckCensorEngine {
                     }
                 }
             }
-            if let Some(avail) = val.get("available").and_then(|v| v.as_bool()) {
-                if avail {
-                    track.available = true;
-                }
+            if val.get("available").and_then(|v| v.as_bool()).unwrap_or(true) {
+                track.available = true;
+                applied = true;
             }
         }
 
@@ -445,6 +450,7 @@ impl FckCensorEngine {
             codec: None,
             stream_url: None,
             background_video_url: None,
+            share_url: None,
             fckcensor_applied: true,
             slopless: None,
         };

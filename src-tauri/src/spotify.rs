@@ -323,6 +323,7 @@ fn pf_track_data(uri: Option<&str>, data: &Value) -> Option<Track> {
         codec: Some("mp3".to_string()),
         stream_url: None,
         background_video_url: None,
+        share_url: None,
         fckcensor_applied: false,
         slopless: None,
     })
@@ -879,6 +880,7 @@ pub async fn search_tracks_fallback(
                 codec: Some("mp3".to_string()),
                 stream_url: preview,
                 background_video_url: None,
+                share_url: None,
                 fckcensor_applied: false,
                 slopless: None,
             });
@@ -1361,6 +1363,7 @@ fn parse_deezer_track(item: &Value) -> Option<Track> {
         codec: Some("mp3".to_string()),
         stream_url: preview,
         background_video_url: None,
+        share_url: None,
         fckcensor_applied: false,
         slopless: None,
     })
@@ -1427,6 +1430,7 @@ fn parse_sp_track(item: &Value) -> Option<Track> {
             .and_then(|u| u.as_str())
             .map(|u| u.to_string()),
         background_video_url: None,
+        share_url: None,
         fckcensor_applied: false,
         slopless: None,
     })

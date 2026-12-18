@@ -82,6 +82,7 @@ export interface Track {
   codec?: string;
   stream_url?: string;
   background_video_url?: string;
+  share_url?: string | null;
   fckcensor_applied: boolean;
   slopless?: SloplessResult;
 }
@@ -1539,6 +1540,37 @@ class PlayerStore {
     const text = `${this.currentTrack.artists.map((a) => a.name).join(', ')} — ${this.currentTrack.title}`;
     await writeText(text);
     this.showToast(`Скопировано: ${text}`);
+  }
+
+  getTrackShareUrl(track: Track): string {
+    if (track.source === 'yandex') {
+      const cleanId = track.id.replace(/^ym:/, '');
+      const albId = track.album?.id?.trim();
+      return albId
+        ? `https://music.yandex.ru/album/${albId}/track/${cleanId}`
+        : `https://music.yandex.ru/track/${cleanId}`;
+    }
+    if (track.source === 'spotify') {
+      const cleanId = track.id.replace(/^sp:/, '').replace(/^spotify:track:/, '');
+      return `https://open.spotify.com/track/${cleanId}`;
+    }
+    if (track.share_url && track.share_url.trim().length > 0) {
+      return track.share_url.trim();
+    }
+    const q = encodeURIComponent(`${track.artists[0]?.name ?? ''} ${track.title}`.trim());
+    return `https://soundcloud.com/search?q=${q}`;
+  }
+
+  async shareTrack(track: Track) {
+    const url = this.getTrackShareUrl(track);
+    try {
+      await writeText(url);
+    } catch {
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {}
+    }
+    this.showToast('Ссылка скопирована');
   }
 
   async downloadCurrentCover() {

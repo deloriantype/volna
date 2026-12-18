@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Play, Copy, Check, Download, ArrowDownToLine, Info, Plus } from 'lucide-svelte';
+  import { Play, Copy, Check, Download, ArrowDownToLine, Info, Plus, Share2 } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { player, formatTime, type Track } from '../stores/player.svelte';
@@ -190,6 +190,16 @@
         <Download size={14} />
       </button>
     {/if}
+    <button
+      class="btn-ghost act"
+      title="Поделиться ссылкой"
+      onclick={(e) => {
+        e.stopPropagation();
+        player.shareTrack(track);
+      }}
+    >
+      <Share2 size={14} />
+    </button>
     <button
       class="btn-ghost act"
       title="Скачать трек"

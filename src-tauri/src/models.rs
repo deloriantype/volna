@@ -100,6 +100,8 @@ pub struct Track {
     pub stream_url: Option<String>,
     #[serde(default)]
     pub background_video_url: Option<String>,
+    #[serde(default)]
+    pub share_url: Option<String>,
     pub fckcensor_applied: bool,
     pub slopless: Option<SloplessResult>,
 }

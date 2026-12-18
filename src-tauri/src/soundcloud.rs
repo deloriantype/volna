@@ -385,6 +385,10 @@ pub fn parse_sc_track(v: &Value) -> Option<Track> {
         codec: Some("mp3".to_string()),
         stream_url: transcoding_url,
         background_video_url: None,
+        share_url: v
+            .get("permalink_url")
+            .and_then(|u| u.as_str())
+            .map(|s| s.to_string()),
         fckcensor_applied: false,
         slopless: None,
     })

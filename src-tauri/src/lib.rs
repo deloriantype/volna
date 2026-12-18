@@ -4690,9 +4690,6 @@ async fn resolve_via_soundcloud_fallback(
             cid = discovered;
         }
     }
-    if cid.is_empty() {
-        return Err("Нет доступа к потоку (нужен SoundCloud client_id или подписка)".into());
-    }
     let artist_q = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
     let artist_all = track
         .artists
@@ -4706,32 +4703,50 @@ async fn resolve_via_soundcloud_fallback(
             .trim()
             .to_string(),
     ];
-    for q in queries {
+    if !cid.is_empty() {
+        for q in &queries {
+            if q.is_empty() {
+                continue;
+            }
+            let mut found = match soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, q).await {
+                Ok(v) => v,
+                Err(_) => soundcloud::search_tracks(&sc_alt, &cid, &settings.soundcloud_oauth_token, q)
+                    .await
+                    .unwrap_or_default(),
+            };
+            for t in found.iter_mut() {
+                t.available = true;
+            }
+            if let Some(idx) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms) {
+                let best = &found[idx];
+                if let Ok(res) = soundcloud::fetch_track_audio_bytes_with_fallback(
+                    &sc_c,
+                    Some(&sc_alt),
+                    &cid,
+                    &settings.soundcloud_oauth_token,
+                    &best.id,
+                    best.stream_url.as_deref(),
+                )
+                .await
+                {
+                    return Ok(res);
+                }
+            }
+        }
+    }
+    for q in &queries {
         if q.is_empty() {
             continue;
         }
-        let mut found = match soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await {
-            Ok(v) => v,
-            Err(_) => soundcloud::search_tracks(&sc_alt, &cid, &settings.soundcloud_oauth_token, &q)
-                .await
-                .unwrap_or_default(),
-        };
-        for t in found.iter_mut() {
-            t.available = true;
-        }
-        if let Some(idx) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms) {
-            let best = &found[idx];
-            if let Ok(res) = soundcloud::fetch_track_audio_bytes_with_fallback(
-                &sc_c,
-                Some(&sc_alt),
-                &cid,
-                &settings.soundcloud_oauth_token,
-                &best.id,
-                best.stream_url.as_deref(),
-            )
-            .await
-            {
-                return Ok(res);
+        for yt_client in [&sc_c, &sc_alt] {
+            if let Ok(found) = youtube::search_tracks(yt_client, q).await {
+                if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                    .and_then(|i| found.get(i))
+                {
+                    if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
+                        return Ok((yt_b, yt_codec));
+                    }
+                }
             }
         }
     }

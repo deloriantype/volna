@@ -265,6 +265,7 @@ mod tests {
             codec: None,
             stream_url: None,
             background_video_url: None,
+            share_url: None,
             fckcensor_applied: false,
             slopless: None,
         }

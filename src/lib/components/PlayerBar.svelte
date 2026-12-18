@@ -23,6 +23,7 @@
     AlignLeft,
     PictureInPicture2,
     MoreHorizontal,
+    Share2,
   } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
   import { thumbCover } from '../utils/covers';
@@ -448,6 +449,9 @@
                   <Copy size={14} /> Копировать название
                 </button>
               {/if}
+              <button class="pb-mi" onclick={() => { moreOpen = false; player.shareTrack(track); }}>
+                <Share2 size={14} /> Поделиться ссылкой
+              </button>
               <button class="pb-mi" onclick={() => { moreOpen = false; player.fullscreenOpen = true; }}>
                 <Maximize2 size={14} /> Полноэкранный плеер
               </button>

@@ -140,6 +140,7 @@ pub fn parse_ym_track(v: &Value) -> Option<Track> {
         codec: None,
         stream_url: None,
         background_video_url,
+        share_url: None,
         fckcensor_applied: false,
         slopless: None,
     })

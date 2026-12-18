@@ -21,6 +21,7 @@
     Info,
     Volume2,
     VolumeX,
+    Share2,
   } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
   import { startWindowDrag } from '../utils/windowDrag';
@@ -587,6 +588,15 @@
                   }}
                 >
                   <Copy size={14} /> Копировать название
+                </button>
+                <button
+                  class="pc-menu-item"
+                  onclick={() => {
+                    menuOpen = false;
+                    player.shareTrack(track);
+                  }}
+                >
+                  <Share2 size={14} /> Поделиться ссылкой
                 </button>
                 {#if track.cover_url}
                   <button
@@ -1510,8 +1520,8 @@
     overflow-wrap: break-word;
     color: #fff;
     cursor: pointer;
-    opacity: 0.14;
-    filter: none;
+    opacity: 0.16;
+    filter: blur(4px);
     content-visibility: auto;
     contain-intrinsic-size: auto 64px;
     transform: translate3d(0, 0, 0) scale(0.94);
@@ -1539,8 +1549,8 @@
     filter: blur(4px);
   }
   .fs-line.inactive:not(.near) {
-    opacity: 0.14;
-    filter: none;
+    opacity: 0.16;
+    filter: blur(4px);
   }
 
   .fs-lyrics-scroller:hover .fs-line,
