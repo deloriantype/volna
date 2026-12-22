@@ -1399,44 +1399,6 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
     })
 }
 
-async fn fetch_fckcensor_audio_bytes(state: &AppState, override_url: &str) -> Result<Vec<u8>, String> {
-    let (sc_c, sc_alt) = sc_clients(state);
-    let mut last_err = String::from("Не удалось загрузить трек FckCensor");
-    for client in [&sc_alt, &sc_c] {
-        let resp = match client
-            .get(override_url)
-            .timeout(std::time::Duration::from_secs(90))
-            .send()
-            .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                last_err = e.to_string();
-                continue;
-            }
-        };
-        if !resp.status().is_success() {
-            last_err = format!("HTTP {} при загрузке FckCensor", resp.status());
-            continue;
-        }
-        match resp.bytes().await {
-            Ok(b) if !b.is_empty() && audio::probe_playable(&b, None) => {
-                return Ok(b.to_vec());
-            }
-            Ok(b) if b.is_empty() => {
-                last_err = "Пустой ответ FckCensor".to_string();
-            }
-            Ok(_) => {
-                last_err = "Некорректный аудиопоток FckCensor".to_string();
-            }
-            Err(e) => {
-                last_err = e.to_string();
-            }
-        }
-    }
-    Err(last_err)
-}
-
 #[tauri::command]
 async fn play_track(
     app: AppHandle,
@@ -1627,18 +1589,15 @@ async fn play_track(
                 None
             };
             if let Some(override_url) = override_url {
-                match fetch_fckcensor_audio_bytes(&state, &override_url).await {
-                    Ok(b) => b,
-                    Err(fc_err) => {
-                        eprintln!("[fckcensor] audio fetch failed ({fc_err}), falling back to SC/YT");
-                        let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track)
-                            .await
-                            .map_err(|fb_err| format!("{fc_err}; fallback: {fb_err}"))?;
-                        track.bitrate = Some(128);
-                        track.codec = Some(sc_codec);
-                        sc_b
-                    }
+                let (sc_c, sc_alt) = sc_clients(&state);
+                let resp = match sc_c.get(&override_url).send().await {
+                    Ok(r) if r.status().is_success() => r,
+                    _ => sc_alt.get(&override_url).send().await.map_err(|e| e.to_string())?,
+                };
+                if !resp.status().is_success() {
+                    return Err(format!("HTTP {} при загрузке FckCensor", resp.status()));
                 }
+                resp.bytes().await.map_err(|e| e.to_string())?.to_vec()
             } else if let Ok((url, bitrate, codec, flagged_preview)) = yandex::get_stream_url_ex(
                 &state.ym_client,
                 &settings.yandex_token,
@@ -1647,13 +1606,7 @@ async fn play_track(
             )
             .await
             {
-                let ym_bytes = match state
-                    .ym_client
-                    .get(&url)
-                    .timeout(std::time::Duration::from_secs(90))
-                    .send()
-                    .await
-                {
+                let ym_bytes = match state.ym_client.get(&url).send().await {
                     Ok(resp) if resp.status().is_success() => {
                         resp.bytes().await.ok().map(|b| b.to_vec())
                     }
@@ -1827,15 +1780,19 @@ async fn download_track(
                 None
             };
             if let Some(override_url) = override_url {
-                match fetch_fckcensor_audio_bytes(&state, &override_url).await {
-                    Ok(b) => (b, "mp3".to_string()),
-                    Err(fc_err) => {
-                        eprintln!("[fckcensor] download fetch failed ({fc_err}), falling back to SC/YT");
-                        resolve_via_soundcloud_fallback(&state, &settings, &track)
-                            .await
-                            .map_err(|fb_err| format!("{fc_err}; fallback: {fb_err}"))?
+                let (sc_c, sc_alt) = sc_clients(&state);
+                let resp = match sc_c.get(&override_url).send().await {
+                    Ok(r) if r.status().is_success() => r,
+                    _ => {
+                        let r = sc_alt.get(&override_url).send().await.map_err(|e| e.to_string())?;
+                        if !r.status().is_success() {
+                            return Err(format!("Ошибка скачивания трека: HTTP {}", r.status()));
+                        }
+                        r
                     }
-                }
+                };
+                let b = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
+                (b, "mp3".to_string())
             } else if let Ok((url, _, codec, flagged_preview)) = yandex::get_stream_url_ex(
                 &state.ym_client,
                 &settings.yandex_token,
@@ -1847,7 +1804,6 @@ async fn download_track(
                 let resp = state
                     .ym_client
                     .get(&url)
-                    .timeout(std::time::Duration::from_secs(90))
                     .send()
                     .await
                     .map_err(|e| e.to_string())?;
