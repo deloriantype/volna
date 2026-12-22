@@ -89,13 +89,31 @@
     };
     syncVisibility();
 
+    const onPaste = (e: ClipboardEvent) => {
+      const tg = e.target as HTMLElement | null;
+      const inInput = !!(tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)));
+      if (inInput) return;
+      const text = e.clipboardData?.getData('text')?.trim() ?? '';
+      if (!text) return;
+      const lower = text.toLowerCase();
+      if (
+        lower.startsWith('volna://') ||
+        /^https?:\/\/(open\.spotify\.com|music\.yandex\.(ru|com)|([^/]+\.)?soundcloud\.com)\//i.test(text)
+      ) {
+        e.preventDefault();
+        player.openExternalUrl(text);
+      }
+    };
+
     window.addEventListener('resize', syncMaxClass);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('paste', onPaste);
     document.addEventListener('click', onRippleClick);
     document.addEventListener('visibilitychange', syncVisibility);
     return () => {
       window.removeEventListener('resize', syncMaxClass);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('paste', onPaste);
       document.removeEventListener('click', onRippleClick);
       document.removeEventListener('visibilitychange', syncVisibility);
     };

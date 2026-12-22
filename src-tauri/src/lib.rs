@@ -146,6 +146,7 @@ pub struct AppState {
     pub last_ym_wave_mood: Mutex<Option<String>>,
     pub wave_seen_ids: Mutex<std::collections::VecDeque<String>>,
     pub spotify_refresh_lock: tokio::sync::Mutex<()>,
+    pub pending_deep_link: Mutex<Option<String>>,
 }
 
 fn sc_direct_client() -> reqwest::Client {
@@ -1552,7 +1553,11 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                         }
                         fb_bytes
                     } else {
-                        return Err(sc_err.to_string());
+                        let msg = sc_err.to_string();
+                        if msg.contains("Encrypted HLS") || msg.contains("unsupported") {
+                            return Err("Трек SoundCloud недоступен и не найден в резервных источниках".into());
+                        }
+                        return Err(msg);
                     }
                 }
             }
@@ -1734,7 +1739,11 @@ async fn download_track(
                     {
                         (fb_bytes, fb_codec)
                     } else {
-                        return Err(sc_err.to_string());
+                        let msg = sc_err.to_string();
+                        if msg.contains("Encrypted HLS") || msg.contains("unsupported") {
+                            return Err("Трек SoundCloud недоступен и не найден в резервных источниках".into());
+                        }
+                        return Err(msg);
                     }
                 }
             }
@@ -4464,9 +4473,11 @@ async fn resolve_soundcloud_fallback_audio(
     // 1) Yandex Music (full track when logged in)
     if !settings.yandex_token.is_empty() {
         if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
-            if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                .and_then(|i| found.get(i))
+            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                .into_iter()
+                .take(3)
             {
+                let Some(best) = found.get(idx) else { continue; };
                 if let Ok((url, bitrate, codec, flagged_preview)) = yandex::get_stream_url_ex(
                     &state.ym_client,
                     &settings.yandex_token,
@@ -4494,9 +4505,11 @@ async fn resolve_soundcloud_fallback_audio(
     let (sc_c, sc_alt) = sc_clients(state);
     for yt_client in [&sc_c, &sc_alt] {
         if let Ok(found) = youtube::search_tracks(yt_client, &q).await {
-            if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                .and_then(|i| found.get(i))
+            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                .into_iter()
+                .take(3)
             {
+                let Some(best) = found.get(idx) else { continue; };
                 if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
                     return Ok((yt_b, yt_codec, Some(160)));
                 }
@@ -4540,9 +4553,12 @@ async fn resolve_spotify_audio_bytes(
         }
         'ym_loop: for yq in ym_queries {
             if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, yq).await {
-                if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                    .and_then(|i| found.get(i))
-                {
+                let ranked = matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms);
+                if ranked.is_empty() {
+                    continue;
+                }
+                for idx in ranked.into_iter().take(3) {
+                    let Some(best) = found.get(idx) else { continue; };
                     if let Ok((url, bitrate, codec, flagged_preview)) = yandex::get_stream_url_ex(
                         &state.ym_client,
                         &settings.yandex_token,
@@ -4556,7 +4572,9 @@ async fn resolve_spotify_audio_bytes(
                                 if let Ok(b) = resp.bytes().await {
                                     let bytes_vec = b.to_vec();
                                     if is_truncated_preview(&bytes_vec, &codec, track.duration_ms, flagged_preview) {
-                                        ym_preview_fallback = Some((bytes_vec, bitrate, codec));
+                                        if ym_preview_fallback.is_none() {
+                                            ym_preview_fallback = Some((bytes_vec, bitrate, codec));
+                                        }
                                     } else {
                                         track.bitrate = Some(bitrate);
                                         track.codec = Some(codec);
@@ -4569,8 +4587,8 @@ async fn resolve_spotify_audio_bytes(
                             }
                         }
                     }
-                    break 'ym_loop;
                 }
+                break 'ym_loop;
             }
         }
     }
@@ -4588,11 +4606,23 @@ async fn resolve_spotify_audio_bytes(
             }
         }
         if !cid.is_empty() {
-            let mut sc_queries = vec![q.as_str()];
+            let mut sc_queries = vec![q.clone()];
             if !q_clean.is_empty() && q_clean != q {
-                sc_queries.push(q_clean.as_str());
+                sc_queries.push(q_clean.clone());
             }
-            'sc_loop: for sq in sc_queries {
+            if track.title.contains(" - ") && track.artists.len() > 1 {
+                if let Some(last_artist) = track.artists.last().map(|a| a.name.trim()).filter(|s| !s.is_empty()) {
+                    let q_remixer = if !clean_title.is_empty() {
+                        format!("{last_artist} {clean_title}")
+                    } else {
+                        format!("{last_artist} {}", track.title)
+                    };
+                    if !sc_queries.contains(&q_remixer) {
+                        sc_queries.push(q_remixer);
+                    }
+                }
+            }
+            'sc_loop: for sq in &sc_queries {
                 let found_res = match soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, sq).await {
                     Ok(v) => Ok(v),
                     Err(_) => soundcloud::search_tracks(&sc_alt, &cid, &settings.soundcloud_oauth_token, sq).await,
@@ -4601,9 +4631,12 @@ async fn resolve_spotify_audio_bytes(
                     for t in found.iter_mut() {
                         t.available = true;
                     }
-                    if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                        .and_then(|i| found.get(i))
-                    {
+                    let ranked = matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms);
+                    if ranked.is_empty() {
+                        continue;
+                    }
+                    for idx in ranked.into_iter().take(3) {
+                        let Some(best) = found.get(idx) else { continue; };
                         if let Ok((sc_b, sc_codec)) = soundcloud::fetch_track_audio_bytes_with_fallback(
                             &sc_c,
                             Some(&sc_alt),
@@ -4615,7 +4648,9 @@ async fn resolve_spotify_audio_bytes(
                         .await
                         {
                             if is_truncated_preview(&sc_b, &sc_codec, track.duration_ms, false) {
-                                sc_preview_fallback = Some((sc_b, sc_codec, best.background_video_url.clone()));
+                                if sc_preview_fallback.is_none() {
+                                    sc_preview_fallback = Some((sc_b, sc_codec, best.background_video_url.clone()));
+                                }
                             } else {
                                 track.bitrate = Some(128);
                                 track.codec = Some(sc_codec);
@@ -4625,8 +4660,8 @@ async fn resolve_spotify_audio_bytes(
                                 return Ok(sc_b);
                             }
                         }
-                        break 'sc_loop;
                     }
+                    break 'sc_loop;
                 }
             }
         }
@@ -4647,9 +4682,11 @@ async fn resolve_spotify_audio_bytes(
         for yq in yt_queries {
             for yt_client in [&sc_c, &sc_alt] {
                 if let Ok(found) = youtube::search_tracks(yt_client, yq).await {
-                    if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                        .and_then(|i| found.get(i))
+                    for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                        .into_iter()
+                        .take(3)
                     {
+                        let Some(best) = found.get(idx) else { continue; };
                         if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
                             track.bitrate = Some(160);
                             track.codec = Some(yt_codec);
@@ -5476,13 +5513,305 @@ async fn install_github_update(app: tauri::AppHandle, download_url: String) -> R
     Ok("Перезапуск с новой версией...".into())
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DeepLinkTarget {
+    Track { track: Track },
+    Album { album_id: String },
+    Artist { source: TrackSource, artist_id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ParsedDeepLink {
+    Track { source: TrackSource, id: String },
+    Album { id: String },
+    Artist { source: TrackSource, id: String },
+    SoundCloudUrl(String),
+}
+
+fn is_supported_deep_link(raw: &str) -> bool {
+    let s = raw.trim().to_ascii_lowercase();
+    s.starts_with("volna://")
+        || s.contains("music.yandex.ru/")
+        || s.contains("open.spotify.com/")
+        || s.contains("soundcloud.com/")
+}
+
+fn unwrap_volna_open_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Ok(u) = reqwest::Url::parse(trimmed) {
+        if u.scheme().eq_ignore_ascii_case("volna")
+            && u.host_str().unwrap_or("").eq_ignore_ascii_case("open")
+        {
+            for (k, v) in u.query_pairs() {
+                if k == "url" && !v.trim().is_empty() {
+                    return v.into_owned();
+                }
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+fn parse_deep_link_url(raw: &str) -> Option<ParsedDeepLink> {
+    let unwrapped = unwrap_volna_open_url(raw);
+    let url = reqwest::Url::parse(unwrapped.trim()).ok()?;
+    let scheme = url.scheme().to_ascii_lowercase();
+
+    if scheme == "volna" {
+        let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+        let segs: Vec<String> = url
+            .path_segments()
+            .map(|s| s.filter(|p| !p.is_empty()).map(|p| p.to_string()).collect())
+            .unwrap_or_default();
+        match host.as_str() {
+            "track" if segs.len() >= 2 => {
+                let src = match segs[0].to_ascii_lowercase().as_str() {
+                    "yandex" | "ym" => TrackSource::Yandex,
+                    "spotify" | "sp" => TrackSource::Spotify,
+                    "soundcloud" | "sc" => TrackSource::Soundcloud,
+                    _ => return None,
+                };
+                return Some(ParsedDeepLink::Track {
+                    source: src,
+                    id: segs[1].clone(),
+                });
+            }
+            "album" if !segs.is_empty() => {
+                return Some(ParsedDeepLink::Album { id: segs[0].clone() });
+            }
+            "artist" if segs.len() >= 2 => {
+                let src = match segs[0].to_ascii_lowercase().as_str() {
+                    "yandex" | "ym" => TrackSource::Yandex,
+                    "spotify" | "sp" => TrackSource::Spotify,
+                    "soundcloud" | "sc" => TrackSource::Soundcloud,
+                    _ => return None,
+                };
+                return Some(ParsedDeepLink::Artist {
+                    source: src,
+                    id: segs[1].clone(),
+                });
+            }
+            _ => return None,
+        }
+    }
+
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    let segs: Vec<String> = url
+        .path_segments()
+        .map(|s| s.filter(|p| !p.is_empty()).map(|p| p.to_string()).collect())
+        .unwrap_or_default();
+
+    if host.ends_with("music.yandex.ru") || host.ends_with("music.yandex.com") {
+        if let Some(pos) = segs.iter().position(|s| s == "track") {
+            if let Some(tid) = segs.get(pos + 1) {
+                return Some(ParsedDeepLink::Track {
+                    source: TrackSource::Yandex,
+                    id: tid.clone(),
+                });
+            }
+        }
+        if let Some(pos) = segs.iter().position(|s| s == "album") {
+            if let Some(aid) = segs.get(pos + 1) {
+                return Some(ParsedDeepLink::Album { id: aid.clone() });
+            }
+        }
+        if let Some(pos) = segs.iter().position(|s| s == "artist") {
+            if let Some(arid) = segs.get(pos + 1) {
+                return Some(ParsedDeepLink::Artist {
+                    source: TrackSource::Yandex,
+                    id: arid.clone(),
+                });
+            }
+        }
+        return None;
+    }
+
+    if host == "open.spotify.com" {
+        let mut idx = 0;
+        if segs.first().is_some_and(|s| s.starts_with("intl-")) {
+            idx = 1;
+        }
+        let kind = segs.get(idx).map(|s| s.as_str()).unwrap_or("");
+        let id = segs.get(idx + 1).cloned().unwrap_or_default();
+        if id.is_empty() {
+            return None;
+        }
+        match kind {
+            "track" => {
+                return Some(ParsedDeepLink::Track {
+                    source: TrackSource::Spotify,
+                    id,
+                })
+            }
+            "artist" => {
+                return Some(ParsedDeepLink::Artist {
+                    source: TrackSource::Spotify,
+                    id,
+                })
+            }
+            _ => return None,
+        }
+    }
+
+    if host.ends_with("soundcloud.com") {
+        return Some(ParsedDeepLink::SoundCloudUrl(unwrapped));
+    }
+
+    None
+}
+
+#[tauri::command]
+fn take_pending_deep_link(state: State<'_, AppState>) -> Option<String> {
+    state.pending_deep_link.lock().unwrap().take()
+}
+
+#[tauri::command]
+async fn resolve_external_url(
+    url: String,
+    state: State<'_, AppState>,
+) -> Result<DeepLinkTarget, String> {
+    let parsed = parse_deep_link_url(&url)
+        .ok_or_else(|| "Неподдерживаемая ссылка. Поддерживаются Яндекс Музыка, Spotify, SoundCloud и volna://".to_string())?;
+    let settings = state.settings.lock().unwrap().clone();
+
+    match parsed {
+        ParsedDeepLink::Album { id } => Ok(DeepLinkTarget::Album { album_id: id }),
+        ParsedDeepLink::Artist { source, id } => Ok(DeepLinkTarget::Artist {
+            source,
+            artist_id: id,
+        }),
+        ParsedDeepLink::Track { source, id } => match source {
+            TrackSource::Yandex => {
+                let tracks = yandex::get_tracks_meta(&state.ym_client, &settings.yandex_token, &[id.clone()])
+                    .await
+                    .map_err(|e| format!("Не удалось загрузить трек Яндекс Музыки: {e}"))?;
+                let mut track = tracks
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| "Трек Яндекс Музыки не найден".to_string())?;
+                if settings.fckcensor_enabled {
+                    state.fckcensor.apply_to_track(&mut track);
+                }
+                Ok(DeepLinkTarget::Track { track })
+            }
+            TrackSource::Spotify => {
+                let sp_c = state.sp_client.lock().unwrap().clone();
+                let mut token = settings.spotify_access_token.clone();
+                let fresh = ensure_spotify_token(&state, &sp_c).await;
+                if !fresh.is_empty() {
+                    token = fresh;
+                }
+                let track = spotify::get_track_by_id(&sp_c, &token, &id)
+                    .await
+                    .map_err(|e| format!("Не удалось открыть трек Spotify: {e}"))?;
+                Ok(DeepLinkTarget::Track { track })
+            }
+            TrackSource::Soundcloud => {
+                let (sc_c, sc_alt) = sc_clients(&state);
+                let raw_id = id.strip_prefix("sc:").unwrap_or(&id);
+                let api_url = format!("https://api-v2.soundcloud.com/tracks/{raw_id}");
+                let mut cid = settings.soundcloud_client_id.clone();
+                if cid.trim().is_empty() {
+                    if let Ok(d) = soundcloud::discover_client_id(&sc_c).await {
+                        cid = d;
+                    } else if let Ok(d) = soundcloud::discover_client_id(&sc_alt).await {
+                        cid = d;
+                    }
+                }
+                let mut req = sc_c.get(&api_url).query(&[("client_id", cid.as_str())]);
+                if !settings.soundcloud_oauth_token.trim().is_empty() {
+                    req = req.header("Authorization", format!("OAuth {}", settings.soundcloud_oauth_token));
+                }
+                let resp = match req.send().await {
+                    Ok(r) => r,
+                    Err(_) => {
+                        let mut alt_req = sc_alt.get(&api_url).query(&[("client_id", cid.as_str())]);
+                        if !settings.soundcloud_oauth_token.trim().is_empty() {
+                            alt_req = alt_req.header("Authorization", format!("OAuth {}", settings.soundcloud_oauth_token));
+                        }
+                        alt_req.send().await.map_err(|e| format!("Ошибка SoundCloud: {e}"))?
+                    }
+                };
+                if !resp.status().is_success() {
+                    return Err(format!("Трек SoundCloud недоступен (HTTP {})", resp.status()));
+                }
+                let val: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+                let track = soundcloud::parse_sc_track(&val)
+                    .ok_or_else(|| "Не удалось разобрать трек SoundCloud".to_string())?;
+                Ok(DeepLinkTarget::Track { track })
+            }
+        },
+        ParsedDeepLink::SoundCloudUrl(sc_url) => {
+            let (sc_c, sc_alt) = sc_clients(&state);
+            let val = soundcloud::resolve_url(
+                &sc_c,
+                Some(&sc_alt),
+                &settings.soundcloud_client_id,
+                &settings.soundcloud_oauth_token,
+                &sc_url,
+            )
+            .await
+            .map_err(|e| format!("Не удалось открыть ссылку SoundCloud: {e}"))?;
+            let kind = val.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+            if kind == "track" {
+                let track = soundcloud::parse_sc_track(&val)
+                    .ok_or_else(|| "Не удалось разобрать трек SoundCloud".to_string())?;
+                Ok(DeepLinkTarget::Track { track })
+            } else if kind == "user" {
+                let id = val
+                    .get("id")
+                    .and_then(|x| x.as_u64())
+                    .map(|n| n.to_string())
+                    .ok_or_else(|| "Не удалось определить ID артиста SoundCloud".to_string())?;
+                Ok(DeepLinkTarget::Artist {
+                    source: TrackSource::Soundcloud,
+                    artist_id: id,
+                })
+            } else {
+                Err("Поддерживаются ссылки SoundCloud на трек или артиста".into())
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn register_volna_protocol() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let exe_str = exe.to_string_lossy().to_string();
+    let proto_key = r"HKCU\Software\Classes\volna";
+    let _ = std::process::Command::new("reg")
+        .args(["add", proto_key, "/ve", "/t", "REG_SZ", "/d", "URL:Volna Music Protocol", "/f"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    let _ = std::process::Command::new("reg")
+        .args(["add", proto_key, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    let _ = std::process::Command::new("reg")
+        .args(["add", r"HKCU\Software\Classes\volna\DefaultIcon", "/ve", "/t", "REG_SZ", "/d", &format!("\"{exe_str}\",0"), "/f"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    let _ = std::process::Command::new("reg")
+        .args(["add", r"HKCU\Software\Classes\volna\shell\open\command", "/ve", "/t", "REG_SZ", "/d", &format!("\"{exe_str}\" \"%1\""), "/f"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+}
+
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
                 let _ = w.unminimize();
                 let _ = w.set_focus();
+            }
+            if let Some(link) = args.iter().skip(1).find(|a| is_supported_deep_link(a)) {
+                let _ = app.emit("volna-deep-link", link.clone());
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -5561,6 +5890,11 @@ pub fn run() {
                 discord_rpc::RpcConfig::from_addons(&settings.addons_config),
             ));
 
+            #[cfg(target_os = "windows")]
+            register_volna_protocol();
+
+            let initial_deep_link = std::env::args().skip(1).find(|a| is_supported_deep_link(a));
+
             app.manage(AppState {
                 db,
                 settings: Mutex::new(settings),
@@ -5582,6 +5916,7 @@ pub fn run() {
                 last_ym_wave_mood: Mutex::new(None),
                 wave_seen_ids: Mutex::new(std::collections::VecDeque::new()),
                 spotify_refresh_lock: tokio::sync::Mutex::new(()),
+                pending_deep_link: Mutex::new(initial_deep_link),
             });
             {
                 let st = app.state::<AppState>();
@@ -5823,6 +6158,8 @@ pub fn run() {
             test_direct_connection,
             check_github_update,
             install_github_update,
+            take_pending_deep_link,
+            resolve_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Volna");
@@ -5880,5 +6217,36 @@ if (document.getElementById('rg_embed_link_14268889')) {
         let parsed = extract_genius_lyrics_from_embed_js(js).expect("should parse embed.js");
         assert!(parsed.contains("Первая строка текста"));
         assert!(parsed.contains("Третья строка текста"));
+    }
+
+    #[test]
+    fn parse_deep_link_url_supports_volna_and_platforms() {
+        assert_eq!(
+            parse_deep_link_url("volna://track/spotify/3n3Ppam7vgaVa1iaRUc9Lp"),
+            Some(ParsedDeepLink::Track {
+                source: TrackSource::Spotify,
+                id: "3n3Ppam7vgaVa1iaRUc9Lp".into(),
+            })
+        );
+        assert_eq!(
+            parse_deep_link_url("volna://open?url=https%3A%2F%2Fmusic.yandex.ru%2Falbum%2F123%2Ftrack%2F456"),
+            Some(ParsedDeepLink::Track {
+                source: TrackSource::Yandex,
+                id: "456".into(),
+            })
+        );
+        assert_eq!(
+            parse_deep_link_url("https://open.spotify.com/artist/1vCWHaC5f2uS3yhpwWbIA6"),
+            Some(ParsedDeepLink::Artist {
+                source: TrackSource::Spotify,
+                id: "1vCWHaC5f2uS3yhpwWbIA6".into(),
+            })
+        );
+        assert_eq!(
+            parse_deep_link_url("https://soundcloud.com/lucianofficial/trndsttr"),
+            Some(ParsedDeepLink::SoundCloudUrl(
+                "https://soundcloud.com/lucianofficial/trndsttr".into()
+            ))
+        );
     }
 }

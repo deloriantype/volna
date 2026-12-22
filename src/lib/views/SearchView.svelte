@@ -80,6 +80,14 @@
       clearSearch();
       return;
     }
+    const lower = q.toLowerCase();
+    if (
+      lower.startsWith('volna://') ||
+      /^https?:\/\/(open\.spotify\.com|music\.yandex\.(ru|com)|([^/]+\.)?soundcloud\.com)\//i.test(q)
+    ) {
+      await player.openExternalUrl(q);
+      return;
+    }
     loading = true;
     hasSearched = true;
     pushHistory(q);

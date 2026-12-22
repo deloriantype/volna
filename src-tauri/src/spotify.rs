@@ -1484,6 +1484,140 @@ pub async fn get_related_tracks_for_artist(
     Ok(out)
 }
 
+pub async fn get_track_by_id(
+    client: &reqwest::Client,
+    access_token: &str,
+    track_id: &str,
+) -> Result<Track> {
+    let clean_id = track_id
+        .trim()
+        .strip_prefix("sp:")
+        .unwrap_or(track_id.trim())
+        .strip_prefix("spotify:track:")
+        .unwrap_or(track_id.trim());
+    if clean_id.is_empty() {
+        return Err(anyhow!("Пустой ID трека Spotify"));
+    }
+
+    if !access_token.trim().is_empty() {
+        let resp = client
+            .get(format!("https://api.spotify.com/v1/tracks/{clean_id}"))
+            .bearer_auth(access_token)
+            .send()
+            .await;
+        if let Ok(r) = resp {
+            if r.status().is_success() {
+                if let Ok(v) = r.json::<Value>().await {
+                    let title = v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    if !title.is_empty() {
+                        let artists = v
+                            .get("artists")
+                            .and_then(|a| a.as_array())
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|ar| {
+                                        let name = ar.get("name")?.as_str()?.to_string();
+                                        let id = ar.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                        Some(Artist { id, name, cover_url: None })
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        let album = v.get("album").and_then(|al| {
+                            let al_title = al.get("name")?.as_str()?.to_string();
+                            let al_id = al.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                            let cov = al
+                                .get("images")
+                                .and_then(|i| i.as_array())
+                                .and_then(|arr| arr.first())
+                                .and_then(|img| img.get("url"))
+                                .and_then(|u| u.as_str())
+                                .map(|s| s.to_string());
+                            Some(Album {
+                                id: al_id,
+                                title: al_title,
+                                artist_name: None,
+                                year: None,
+                                release_date: None,
+                                genre: None,
+                                cover_url: cov,
+                                label: None,
+                            })
+                        });
+                        let cover_url = album.as_ref().and_then(|a| a.cover_url.clone());
+                        let duration_ms = v.get("duration_ms").and_then(|d| d.as_u64()).unwrap_or(0);
+                        let explicit = v.get("explicit").and_then(|e| e.as_bool()).unwrap_or(false);
+                        return Ok(Track {
+                            id: format!("sp:{clean_id}"),
+                            source: TrackSource::Spotify,
+                            title,
+                            version: None,
+                            artists,
+                            album,
+                            cover_url,
+                            duration_ms,
+                            explicit,
+                            available: true,
+                            bitrate: None,
+                            codec: None,
+                            stream_url: None,
+                            background_video_url: None,
+                            share_url: Some(format!("https://open.spotify.com/track/{clean_id}")),
+                            fckcensor_applied: false,
+                            slopless: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback via public Spotify oEmbed + search
+    let oembed_url = format!("https://open.spotify.com/oembed?url=https://open.spotify.com/track/{clean_id}");
+    if let Ok(r) = client.get(&oembed_url).send().await {
+        if r.status().is_success() {
+            if let Ok(v) = r.json::<Value>().await {
+                if let Some(title) = v.get("title").and_then(|t| t.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                    let cover = v.get("thumbnail_url").and_then(|u| u.as_str()).map(|s| s.to_string());
+                    if !access_token.trim().is_empty() {
+                        if let Ok(list) = search_tracks(client, access_token, title, 5).await {
+                            if let Some(found) = list.into_iter().find(|t| t.id == format!("sp:{clean_id}")) {
+                                return Ok(found);
+                            }
+                        }
+                    }
+                    if let Ok(list) = search_tracks_fallback(client, title, 5).await {
+                        if let Some(first) = list.into_iter().next() {
+                            return Ok(first);
+                        }
+                    }
+                    return Ok(Track {
+                        id: format!("sp:{clean_id}"),
+                        source: TrackSource::Spotify,
+                        title: title.to_string(),
+                        version: None,
+                        artists: Vec::new(),
+                        album: None,
+                        cover_url: cover,
+                        duration_ms: 0,
+                        explicit: false,
+                        available: true,
+                        bitrate: None,
+                        codec: None,
+                        stream_url: None,
+                        background_video_url: None,
+                        share_url: Some(format!("https://open.spotify.com/track/{clean_id}")),
+                        fckcensor_applied: false,
+                        slopless: None,
+                    });
+                }
+            }
+        }
+    }
+
+    Err(anyhow!("Не удалось получить данные трека Spotify ({clean_id})"))
+}
+
 pub async fn get_deezer_discovery(
     client: &reqwest::Client,
     seed_query: &str,

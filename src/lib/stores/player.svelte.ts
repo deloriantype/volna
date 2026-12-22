@@ -469,6 +469,20 @@ class PlayerStore {
       setTimeout(() => this.checkAndAutoUpdate(), 2500);
     }
 
+    await listen<string>('volna-deep-link', (ev) => {
+      if (ev.payload) {
+        this.openExternalUrl(ev.payload);
+      }
+    });
+
+    invoke<string | null>('take_pending_deep_link')
+      .then((pending) => {
+        if (pending) {
+          this.openExternalUrl(pending);
+        }
+      })
+      .catch(() => {});
+
     await listen<AudioTelemetry>('audio-telemetry', (ev) => {
       this.telemetry = ev.payload;
       this.isPlaying = ev.payload.is_playing;
@@ -1561,8 +1575,44 @@ class PlayerStore {
     return `https://soundcloud.com/search?q=${q}`;
   }
 
+  getTrackVolnaUrl(track: Track): string {
+    if (track.source === 'yandex') {
+      const cleanId = track.id.replace(/^ym:/, '');
+      return `volna://track/yandex/${cleanId}`;
+    }
+    if (track.source === 'spotify') {
+      const cleanId = track.id.replace(/^sp:/, '').replace(/^spotify:track:/, '');
+      return `volna://track/spotify/${cleanId}`;
+    }
+    const cleanId = track.id.replace(/^sc:/, '');
+    return `volna://track/soundcloud/${cleanId}`;
+  }
+
+  async openExternalUrl(rawUrl: string) {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return;
+    this.showToast('Открытие ссылки в Volna...');
+    try {
+      const res = await invoke<
+        | { kind: 'track'; track: Track }
+        | { kind: 'album'; album_id: string }
+        | { kind: 'artist'; source: 'yandex' | 'soundcloud' | 'spotify'; artist_id: string }
+      >('resolve_external_url', { url: trimmed });
+
+      if (res.kind === 'track') {
+        await this.playTrack(res.track, [res.track], 0, false);
+      } else if (res.kind === 'album') {
+        this.openAlbum(res.album_id);
+      } else if (res.kind === 'artist') {
+        this.openArtist(res.source, res.artist_id);
+      }
+    } catch (e) {
+      this.showToast(`Не удалось открыть ссылку: ${String(e)}`);
+    }
+  }
+
   async shareTrack(track: Track) {
-    const url = this.getTrackShareUrl(track);
+    const url = this.getTrackVolnaUrl(track);
     try {
       await writeText(url);
     } catch {
@@ -1570,7 +1620,7 @@ class PlayerStore {
         await navigator.clipboard.writeText(url);
       } catch {}
     }
-    this.showToast('Ссылка скопирована');
+    this.showToast('Ссылка volna:// скопирована');
   }
 
   async downloadCurrentCover() {
