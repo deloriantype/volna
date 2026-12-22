@@ -1145,7 +1145,7 @@
         {:else if tab === 'updates'}
           <div class="mod-box">
             <p class="hint">
-              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.19'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
+              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.20'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
             </p>
             <label class="chk" style="margin: 2px 0 6px;">
               <input
