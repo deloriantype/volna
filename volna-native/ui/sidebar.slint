@@ -1,14 +1,19 @@
 import { ArtistChip } from "types.slint";
+import {
+    IconSearch, IconHome, IconLibrary, IconHeart, IconFlame,
+    IconSpotify, IconClock, IconShield, IconSettings
+} from "icons.slint";
 
 component NavItem inherits Rectangle {
-    in property <string> icon-txt;
+    in property <string> icon-kind;
     in property <string> label;
     in property <bool> active: false;
     callback clicked();
 
     height: 36px;
     border-radius: 10px;
-    background: active ? #ffffff1a : ta.has-hover ? #ffffff0e : transparent;
+    background: active ? #ffffff18 : ta.has-hover ? #ffffff0d : transparent;
+    animate background { duration: 140ms; }
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -19,13 +24,21 @@ component NavItem inherits Rectangle {
         padding-left: 10px;
         padding-right: 10px;
         spacing: 10px;
-        Text {
-            width: 18px;
-            text: root.icon-txt;
-            color: root.active ? #ffffff : #ffffffa0;
-            font-size: 14px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        Rectangle {
+            width: 18px; height: 18px;
+            y: (parent.height - self.height) / 2;
+            if root.icon-kind == "search": IconSearch {
+                width: 16px; height: 16px; x: 1px; y: 1px;
+                tint: root.active ? #ffffff : #ffffff9a;
+            }
+            if root.icon-kind == "home": IconHome {
+                width: 16px; height: 16px; x: 1px; y: 1px;
+                tint: root.active ? #ffffff : #ffffff9a;
+            }
+            if root.icon-kind == "library": IconLibrary {
+                width: 16px; height: 16px; x: 1px; y: 1px;
+                tint: root.active ? #ffffff : #ffffff9a;
+            }
         }
         Text {
             text: root.label;
@@ -38,15 +51,17 @@ component NavItem inherits Rectangle {
 }
 
 component TileItem inherits Rectangle {
-    in property <string> icon-txt;
-    in property <color> badge-bg;
+    in property <string> icon-kind;
+    in property <color> badge-a;
+    in property <color> badge-b;
     in property <string> label;
     in property <bool> active: false;
     callback clicked();
 
     height: 38px;
     border-radius: 10px;
-    background: active ? #ffffff1a : ta.has-hover ? #ffffff0e : transparent;
+    background: active ? #ffffff18 : ta.has-hover ? #ffffff0d : transparent;
+    animate background { duration: 140ms; }
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -62,14 +77,25 @@ component TileItem inherits Rectangle {
             height: 24px;
             y: (parent.height - self.height) / 2;
             border-radius: 7px;
-            background: root.badge-bg;
-            Text {
-                text: root.icon-txt;
-                color: #ffffff;
-                font-size: 12px;
-                font-weight: 800;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            background: @linear-gradient(135deg, root.badge-a 0%, root.badge-b 100%);
+            if root.icon-kind == "heart": IconHeart {
+                width: 13px; height: 13px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                filled: true;
+                tint: #ffffff;
+            }
+            if root.icon-kind == "flame": IconFlame {
+                width: 13px; height: 13px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: #ffffff;
+            }
+            if root.icon-kind == "spotify": IconSpotify {
+                width: 13px; height: 13px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: #ffffff;
             }
         }
         Text {
@@ -90,12 +116,15 @@ component PinGroup inherits VerticalLayout {
     in-out property <bool> expanded: false;
     callback open-artist(string, string);
 
-    spacing: 2px;
+    spacing: 3px;
 
     Rectangle {
-        height: 28px;
-        border-radius: 8px;
-        background: gta.has-hover ? #ffffff0c : transparent;
+        height: 30px;
+        border-radius: 9px;
+        background: gta.has-hover ? #ffffff12 : #ffffff08;
+        border-width: 1px;
+        border-color: #ffffff0e;
+        animate background { duration: 140ms; }
 
         gta := TouchArea {
             mouse-cursor: pointer;
@@ -103,8 +132,8 @@ component PinGroup inherits VerticalLayout {
         }
 
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
+            padding-left: 9px;
+            padding-right: 9px;
             spacing: 7px;
             Rectangle {
                 width: 6px;
@@ -116,7 +145,7 @@ component PinGroup inherits VerticalLayout {
             Text {
                 horizontal-stretch: 1;
                 text: root.title;
-                color: #ffffffb8;
+                color: #ffffffc8;
                 font-size: 12px;
                 font-weight: 600;
                 vertical-alignment: center;
@@ -136,6 +165,7 @@ component PinGroup inherits VerticalLayout {
             height: 26px;
             border-radius: 7px;
             background: ata.has-hover ? #ffffff10 : transparent;
+            animate background { duration: 140ms; }
             ata := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.open-artist(art.source, art.id); }
@@ -175,59 +205,68 @@ export component Sidebar inherits Rectangle {
     callback toggle-dpi();
     callback open-settings();
 
-    width: 232px;
-    border-radius: 18px;
-    background: @linear-gradient(180deg, #12151ee8 0%, #0c0e15f0 100%);
-    border-width: 1px;
-    border-color: #ffffff18;
+    width: 226px;
+    border-radius: 0px;
+    background: #0b0d14cc;
+
+    // 1px right divider
+    Rectangle {
+        x: parent.width - 1px;
+        y: 0;
+        width: 1px;
+        height: 100%;
+        background: #ffffff10;
+    }
 
     VerticalLayout {
-        padding: 12px;
-        spacing: 6px;
+        padding-left: 12px;
+        padding-right: 13px;
+        padding-top: 14px;
+        padding-bottom: 12px;
+        spacing: 5px;
 
         // Brand
         HorizontalLayout {
             padding-left: 6px;
-            padding-bottom: 6px;
+            padding-bottom: 8px;
             spacing: 10px;
             Rectangle {
-                width: 30px;
-                height: 30px;
+                width: 32px;
+                height: 32px;
                 border-radius: 9px;
-                background: @linear-gradient(135deg, root.accent-a, #50a0ff);
-                Text {
-                    text: "〜";
-                    color: #ffffff;
-                    font-size: 18px;
-                    font-weight: 900;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                clip: true;
+                background: #ffffff12;
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: @image-url("../../src-tauri/icons/128x128.png");
+                    image-fit: ImageFit.cover;
                 }
             }
             Text {
                 text: "Volna";
                 color: #ffffff;
-                font-size: 18px;
-                font-weight: 900;
+                font-size: 19px;
+                font-weight: 800;
                 vertical-alignment: center;
             }
         }
 
-        NavItem { icon-txt: "🔍"; label: "Поиск"; active: root.active-tab == "search"; clicked => { root.navigate("search"); } }
-        NavItem { icon-txt: "⌂"; label: "Главная"; active: root.active-tab == "wave"; clicked => { root.navigate("wave"); } }
-        NavItem { icon-txt: "▤"; label: "Коллекция"; active: root.active-tab == "collection"; clicked => { root.navigate("collection"); } }
-
-        Rectangle { height: 4px; }
-
-        TileItem { icon-txt: "♥"; badge-bg: #d946ef; label: "Мне нравится"; active: root.active-tab == "liked_ym"; clicked => { root.navigate("liked_ym"); } }
-        TileItem { icon-txt: "🔥"; badge-bg: #fb923c; label: "SoundCloud Лайки"; active: root.active-tab == "liked_sc"; clicked => { root.navigate("liked_sc"); } }
-        TileItem { icon-txt: "◎"; badge-bg: #1db954; label: "Spotify Лайки"; active: root.active-tab == "liked_sp"; clicked => { root.navigate("liked_sp"); } }
+        NavItem { icon-kind: "search"; label: "Поиск"; active: root.active-tab == "search"; clicked => { root.navigate("search"); } }
+        NavItem { icon-kind: "home"; label: "Главная"; active: root.active-tab == "wave"; clicked => { root.navigate("wave"); } }
+        NavItem { icon-kind: "library"; label: "Коллекция"; active: root.active-tab == "collection"; clicked => { root.navigate("collection"); } }
 
         Rectangle { height: 6px; }
 
+        TileItem { icon-kind: "heart"; badge-a: #d946ef; badge-b: #ec4899; label: "Мне нравится"; active: root.active-tab == "liked_ym"; clicked => { root.navigate("liked_ym"); } }
+        TileItem { icon-kind: "flame"; badge-a: #f97316; badge-b: #ea580c; label: "SoundCloud Лайки"; active: root.active-tab == "liked_sc"; clicked => { root.navigate("liked_sc"); } }
+        TileItem { icon-kind: "spotify"; badge-a: #22c55e; badge-b: #16a34a; label: "Spotify Лайки"; active: root.active-tab == "liked_sp"; clicked => { root.navigate("liked_sp"); } }
+
+        Rectangle { height: 8px; }
+
         Text {
             text: "ЗАКРЕПЛЁННЫЕ АРТИСТЫ";
-            color: #ffffff66;
+            color: #ffffff60;
             font-size: 10px;
             font-weight: 700;
             letter-spacing: 0.8px;
@@ -236,7 +275,7 @@ export component Sidebar inherits Rectangle {
         Flickable {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: 2px;
+                spacing: 4px;
                 if root.sp-pins.length > 0 || root.sp-ok: PinGroup {
                     title: "Spotify";
                     dot-color: #1db954;
@@ -261,26 +300,36 @@ export component Sidebar inherits Rectangle {
         // Bottom status cards
         Rectangle {
             height: 46px;
-            border-radius: 12px;
-            background: #ffffff09;
+            border-radius: 11px;
+            background: #ffffff08;
             border-width: 1px;
-            border-color: #ffffff12;
-            VerticalLayout {
+            border-color: #ffffff10;
+            HorizontalLayout {
                 padding-left: 10px;
                 padding-right: 10px;
-                alignment: center;
-                spacing: 2px;
-                Text { text: root.stats-today; color: #ffffffcc; font-size: 11.5px; font-weight: 600; }
-                Text { text: root.stats-total; color: #ffffff70; font-size: 11px; }
+                spacing: 9px;
+                IconClock {
+                    width: 15px; height: 15px;
+                    y: (parent.height - self.height) / 2;
+                    tint: #ffffff88;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text { text: root.stats-today; color: #ffffffcc; font-size: 11.5px; font-weight: 600; }
+                    Text { text: root.stats-total; color: #ffffff70; font-size: 11px; }
+                }
             }
         }
 
         Rectangle {
             height: 36px;
             border-radius: 11px;
-            background: dpi-ta.has-hover ? #ffffff12 : #ffffff09;
+            background: dpi-ta.has-hover ? #ffffff12 : #ffffff08;
             border-width: 1px;
-            border-color: #ffffff14;
+            border-color: #ffffff10;
+            animate background { duration: 140ms; }
             dpi-ta := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.toggle-dpi(); }
@@ -289,9 +338,14 @@ export component Sidebar inherits Rectangle {
                 padding-left: 10px;
                 padding-right: 10px;
                 spacing: 8px;
+                IconShield {
+                    width: 15px; height: 15px;
+                    y: (parent.height - self.height) / 2;
+                    tint: root.dpi-enabled ? #22c55e : #ffffff80;
+                }
                 Text {
                     horizontal-stretch: 1;
-                    text: "🛡 Обход DPI";
+                    text: "Обход DPI";
                     color: #ffffffd8;
                     font-size: 12px;
                     font-weight: 600;
@@ -303,6 +357,7 @@ export component Sidebar inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     border-radius: 9px;
                     background: root.dpi-enabled ? #22c55e : #ffffff28;
+                    animate background { duration: 150ms; }
                     Rectangle {
                         width: 14px;
                         height: 14px;
@@ -310,6 +365,7 @@ export component Sidebar inherits Rectangle {
                         x: root.dpi-enabled ? 16px : 2px;
                         border-radius: 7px;
                         background: #ffffff;
+                        animate x { duration: 150ms; easing: ease-out; }
                     }
                 }
             }
@@ -342,6 +398,7 @@ export component Sidebar inherits Rectangle {
             height: 34px;
             border-radius: 10px;
             background: set-ta.has-hover ? #ffffff14 : transparent;
+            animate background { duration: 140ms; }
             set-ta := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.open-settings(); }
@@ -349,7 +406,11 @@ export component Sidebar inherits Rectangle {
             HorizontalLayout {
                 padding-left: 10px;
                 spacing: 8px;
-                Text { text: "⚙"; color: #ffffffa8; font-size: 13px; vertical-alignment: center; }
+                IconSettings {
+                    width: 15px; height: 15px;
+                    y: (parent.height - self.height) / 2;
+                    tint: #ffffffa8;
+                }
                 Text { text: "Настройки и аддоны"; color: #ffffffcc; font-size: 12.5px; font-weight: 600; vertical-alignment: center; }
             }
         }

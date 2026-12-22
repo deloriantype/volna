@@ -1,4 +1,4 @@
-import { ListView, LineEdit } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { TrackItem, ArtistChip, AlbumCard, PlaylistCard, LyricLineItem, ArtistReleaseItem, SimilarArtistItem } from "types.slint";
 import { Sidebar } from "sidebar.slint";
 import { PlayerBar } from "player_bar.slint";
@@ -6,6 +6,10 @@ import { FullscreenOverlay } from "fullscreen.slint";
 import { SettingsOverlay } from "settings.slint";
 import { EqModal } from "eq_modal.slint";
 import { QueueDrawer } from "queue.slint";
+import {
+    IconBack, IconSearch, IconSliders, IconSettings, IconClose,
+    IconHeart, IconShare, IconMusic, IconBars, IconSparkles, IconPlay, IconPause
+} from "icons.slint";
 
 component PillBtn inherits Rectangle {
     in property <string> label;
@@ -19,6 +23,7 @@ component PillBtn inherits Rectangle {
     background: active ? active-bg : ta.has-hover ? #ffffff1e : #ffffff0e;
     border-width: 1px;
     border-color: active ? transparent : #ffffff18;
+    animate background { duration: 140ms; }
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -40,11 +45,13 @@ component PillBtn inherits Rectangle {
 
 export component VolnaApp inherits Window {
     title: "Volna";
+    icon: @image-url("../../src-tauri/icons/128x128.png");
+    default-font-family: "Segoe UI";
     preferred-width: 1260px;
     preferred-height: 820px;
     min-width: 920px;
     min-height: 620px;
-    background: #080a0f;
+    background: #090b10;
 
     // Theme & dynamic colors
     in property <color> accent-a: #8a63b3;
@@ -174,291 +181,415 @@ export component VolnaApp inherits Window {
                 if (root.settings-open) { root.settings-open = false; return accept; }
                 if (root.queue-open) { root.queue-open = false; return accept; }
             }
-            if (event.text == " ") {
-                root.toggle-play();
-                return accept;
-            }
-            if (event.text == Key.LeftArrow) {
-                root.seek(clamp(root.progress - 0.04, 0.0, 1.0));
-                return accept;
-            }
-            if (event.text == Key.RightArrow) {
-                root.seek(clamp(root.progress + 0.04, 0.0, 1.0));
-                return accept;
+            if (root.active-tab != "search") {
+                if (event.text == " ") {
+                    root.toggle-play();
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow) {
+                    root.seek(clamp(root.progress - 0.04, 0.0, 1.0));
+                    return accept;
+                }
+                if (event.text == Key.RightArrow) {
+                    root.seek(clamp(root.progress + 0.04, 0.0, 1.0));
+                    return accept;
+                }
             }
             reject
         }
     }
 
-    // Ambient background
+    // Layered ambient radial glows over #090b10
     Rectangle {
-        width: 100%;
-        height: 100%;
-        background: @linear-gradient(135deg, root.accent-a.darker(0.76) 0%, #090b11 48%, root.accent-b.darker(0.80) 100%);
+        width: 100%; height: 100%;
+        background: #090b10;
+    }
+    Rectangle {
+        x: -parent.width * 0.12;
+        y: -parent.height * 0.16;
+        width: parent.width * 0.78;
+        height: parent.height * 0.78;
+        background: @radial-gradient(circle, root.accent-a.with-alpha(0.24) 0%, transparent 66%);
+    }
+    Rectangle {
+        x: parent.width * 0.34;
+        y: parent.height * 0.28;
+        width: parent.width * 0.78;
+        height: parent.height * 0.78;
+        background: @radial-gradient(circle, root.accent-b.with-alpha(0.18) 0%, transparent 66%);
     }
 
-    VerticalLayout {
-        padding: 12px;
-        spacing: 10px;
+    HorizontalLayout {
+        spacing: 0px;
 
-        HorizontalLayout {
-            spacing: 12px;
-            vertical-stretch: 1;
+        Sidebar {
+            active-tab: root.active-tab;
+            accent-a: root.accent-a;
+            stats-today: root.stats-today;
+            stats-total: root.stats-total;
+            dpi-enabled: root.dpi-enabled;
+            account-label: root.account-label;
+            ym-ok: root.ym-ok;
+            sc-ok: root.sc-ok;
+            sp-ok: root.sp-ok;
+            ym-pins: root.ym-pins;
+            sp-pins: root.sp-pins;
+            sc-pins: root.sc-pins;
+            navigate(t) => { root.navigate(t); }
+            open-artist(s, id) => { root.open-artist(s, id); }
+            toggle-dpi => { root.toggle-dpi(); }
+            open-settings => { root.settings-open = true; }
+        }
 
-            Sidebar {
-                active-tab: root.active-tab;
-                accent-a: root.accent-a;
-                stats-today: root.stats-today;
-                stats-total: root.stats-total;
-                dpi-enabled: root.dpi-enabled;
-                account-label: root.account-label;
-                ym-ok: root.ym-ok;
-                sc-ok: root.sc-ok;
-                sp-ok: root.sp-ok;
-                ym-pins: root.ym-pins;
-                sp-pins: root.sp-pins;
-                sc-pins: root.sc-pins;
-                navigate(t) => { root.navigate(t); }
-                open-artist(s, id) => { root.open-artist(s, id); }
-                toggle-dpi => { root.toggle-dpi(); }
-                open-settings => { root.settings-open = true; }
+        // Right Pane: Topbar + Main Content + Floating PlayerBar
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 10px;
+
+            // Topbar
+            HorizontalLayout {
+                spacing: 10px;
+                height: 36px;
+
+                Rectangle {
+                    width: 34px; height: 34px; border-radius: 17px;
+                    background: bta.has-hover ? #ffffff1a : #ffffff0e;
+                    border-width: 1px; border-color: #ffffff14;
+                    opacity: root.can-go-back ? 1.0 : 0.4;
+                    animate background { duration: 130ms; }
+                    bta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { if (root.can-go-back) { root.go-back(); } }
+                    }
+                    IconBack {
+                        width: 15px; height: 15px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #ffffff;
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                if root.active-tab != "search": Rectangle {
+                    width: 268px; height: 34px; border-radius: 17px;
+                    background: qsta.has-hover ? #ffffff16 : #ffffff0d;
+                    border-width: 1px; border-color: #ffffff18;
+                    animate background { duration: 130ms; }
+                    qsta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.navigate("search"); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        spacing: 8px;
+                        IconSearch {
+                            width: 14px; height: 14px;
+                            y: (parent.height - self.height) / 2;
+                            tint: #ffffff80;
+                        }
+                        Text { text: "Трек, альбом, исполнитель..."; color: #ffffff70; font-size: 12px; vertical-alignment: center; }
+                    }
+                }
+
+                Rectangle {
+                    width: 34px; height: 34px; border-radius: 17px;
+                    background: topeqta.has-hover ? #ffffff1a : #ffffff0e;
+                    border-width: 1px; border-color: #ffffff14;
+                    animate background { duration: 130ms; }
+                    topeqta := TouchArea { mouse-cursor: pointer; clicked => { root.eq-open = !root.eq-open; } }
+                    IconSliders {
+                        width: 15px; height: 15px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: root.eq-enabled ? root.accent-a : #ffffffcc;
+                    }
+                }
+
+                Rectangle {
+                    width: 34px; height: 34px; border-radius: 17px;
+                    background: stopta.has-hover ? #ffffff1a : #ffffff0e;
+                    border-width: 1px; border-color: #ffffff14;
+                    animate background { duration: 130ms; }
+                    stopta := TouchArea { mouse-cursor: pointer; clicked => { root.settings-open = true; } }
+                    IconSettings {
+                        width: 15px; height: 15px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #ffffffcc;
+                    }
+                }
             }
 
-            // Main Liquid Glass Panel
-            Rectangle {
-                horizontal-stretch: 1;
-                border-radius: 18px;
-                background: @linear-gradient(180deg, #131620dc 0%, #0c0e15e6 100%);
-                border-width: 1px;
-                border-color: #ffffff18;
-                clip: true;
-
+            // ── HOME / WAVE VIEW ──
+            if root.active-tab == "wave": Flickable {
+                vertical-stretch: 1;
                 VerticalLayout {
-                    padding: 18px;
-                    spacing: 14px;
+                    spacing: 20px;
 
-                    // Topbar
-                    HorizontalLayout {
-                        spacing: 10px;
-                        height: 36px;
+                    // Hero "Моя волна" card
+                    Rectangle {
+                        height: 206px;
+                        border-radius: 20px;
+                        background: @linear-gradient(125deg, root.accent-a.darker(0.32) 0%, #151824eb 58%, root.accent-b.darker(0.42) 100%);
+                        border-width: 1px;
+                        border-color: #ffffff20;
 
-                        Rectangle {
-                            width: 34px; height: 34px; border-radius: 17px;
-                            background: bta.has-hover ? #ffffff18 : #ffffff0e;
-                            opacity: root.can-go-back ? 1.0 : 0.4;
-                            bta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { if (root.can-go-back) { root.go-back(); } }
-                            }
-                            Text { text: "‹"; color: #fff; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
-                        }
-
-                        Rectangle { horizontal-stretch: 1; }
-
-                        if root.active-tab != "search": Rectangle {
-                            width: 260px; height: 34px; border-radius: 17px;
-                            background: qsta.has-hover ? #ffffff16 : #ffffff0d;
-                            border-width: 1px; border-color: #ffffff18;
-                            qsta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.navigate("search"); }
-                            }
-                            HorizontalLayout {
-                                padding-left: 12px;
-                                spacing: 8px;
-                                Text { text: "🔍"; color: #ffffff80; font-size: 12px; vertical-alignment: center; }
-                                Text { text: "Трек, альбом, исполнитель..."; color: #ffffff70; font-size: 12px; vertical-alignment: center; }
-                            }
-                        }
-
-                        Rectangle {
-                            width: 34px; height: 34px; border-radius: 17px;
-                            background: stopta.has-hover ? #ffffff18 : #ffffff0e;
-                            stopta := TouchArea { mouse-cursor: pointer; clicked => { root.settings-open = true; } }
-                            Text { text: "⚙"; color: #ffffffcc; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-                        }
-                    }
-
-                    // ── HOME / WAVE VIEW ──
-                    if root.active-tab == "wave": Flickable {
-                        vertical-stretch: 1;
-                        VerticalLayout {
+                        HorizontalLayout {
+                            padding: 22px;
                             spacing: 18px;
 
-                            // Hero "Моя волна" card
-                            Rectangle {
-                                height: 204px;
-                                border-radius: 20px;
-                                background: @linear-gradient(125deg, root.accent-a.darker(0.35) 0%, #161926f0 60%, root.accent-b.darker(0.45) 100%);
-                                border-width: 1px;
-                                border-color: #ffffff24;
-
-                                HorizontalLayout {
-                                    padding: 22px;
-                                    spacing: 18px;
-
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 8px;
-
-                                        Text {
-                                            text: "✦ ПЕРСОНАЛЬНЫЙ ПОТОК";
-                                            color: #ffffff90;
-                                            font-size: 10.5px;
-                                            font-weight: 800;
-                                            letter-spacing: 1px;
-                                        }
-                                        Text {
-                                            text: "Моя волна";
-                                            color: #ffffff;
-                                            font-size: 32px;
-                                            font-weight: 900;
-                                        }
-                                        Text {
-                                            text: "Бесконечный поток ЯМ + SoundCloud + Spotify под твой вкус";
-                                            color: #ffffff98;
-                                            font-size: 12.5px;
-                                        }
-
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            PillBtn { label: "Моя волна"; active: root.wave-mood == "default"; clicked => { root.start-wave("default"); } }
-                                            PillBtn { label: "Бодрая"; active: root.wave-mood == "energy"; clicked => { root.start-wave("energy"); } }
-                                            PillBtn { label: "Спокойная"; active: root.wave-mood == "calm"; clicked => { root.start-wave("calm"); } }
-                                            PillBtn { label: "ЯМ"; active: root.wave-mood == "ym"; active-bg: #ffdb4d; clicked => { root.start-wave("ym"); } }
-                                            PillBtn { label: "SC"; active: root.wave-mood == "sc"; active-bg: #fb923c; clicked => { root.start-wave("sc"); } }
-                                            PillBtn { label: "Spotify"; active: root.wave-mood == "sp"; active-bg: #1db954; clicked => { root.start-wave("sp"); } }
-                                        }
-
-                                        HorizontalLayout {
-                                            padding-top: 4px;
-                                            spacing: 10px;
-                                            Rectangle {
-                                                width: 162px; height: 36px; border-radius: 18px;
-                                                background: wplay.has-hover ? #ffffff : #ffffffeb;
-                                                wplay := TouchArea { mouse-cursor: pointer; clicked => { root.start-wave(root.wave-mood); } }
-                                                Text {
-                                                    text: root.is-playing ? "⏸ Включить волну" : "▶ Слушать волну";
-                                                    color: #0e1018;
-                                                    font-size: 13px;
-                                                    font-weight: 800;
-                                                    horizontal-alignment: center;
-                                                    vertical-alignment: center;
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        width: 146px; height: 146px;
-                                        y: (parent.height - self.height) / 2;
-                                        border-radius: 18px;
-                                        clip: true;
-                                        background: #ffffff14;
-                                        border-width: 1px;
-                                        border-color: #ffffff28;
-                                        if root.current-has-cover: Image {
-                                            width: 100%; height: 100%;
-                                            source: root.current-cover;
-                                            image-fit: ImageFit.cover;
-                                        }
-                                        if !root.current-has-cover: Text {
-                                            text: "〜";
-                                            color: #ffffff60;
-                                            font-size: 46px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Недавно слушали
-                            if root.recent-tracks.length > 0: VerticalLayout {
-                                spacing: 10px;
-                                Text { text: "Недавно слушали"; color: #ffffff; font-size: 18px; font-weight: 800; }
-                                Flickable {
-                                    height: 176px;
-                                    HorizontalLayout {
-                                        spacing: 12px;
-                                        for rt[ri] in root.recent-tracks: Rectangle {
-                                            width: 132px;
-                                            border-radius: 14px;
-                                            background: rcta.has-hover ? #ffffff14 : #ffffff08;
-                                            border-width: 1px;
-                                            border-color: #ffffff12;
-                                            rcta := TouchArea { mouse-cursor: pointer; clicked => { root.play-recent(ri); } }
-                                            VerticalLayout {
-                                                padding: 8px;
-                                                spacing: 6px;
-                                                Rectangle {
-                                                    height: 114px; border-radius: 10px; clip: true; background: #ffffff10;
-                                                    if rt.has-cover: Image { width: 100%; height: 100%; source: rt.cover; image-fit: cover; }
-                                                    if !rt.has-cover: Text { text: "♪"; color: #ffffff50; font-size: 26px; horizontal-alignment: center; vertical-alignment: center; }
-                                                }
-                                                Text { text: rt.title; color: #fff; font-size: 12px; font-weight: 700; overflow: elide; }
-                                                Text { text: rt.artist; color: #ffffff78; font-size: 11px; overflow: elide; }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Для вас
                             VerticalLayout {
-                                spacing: 10px;
+                                horizontal-stretch: 1;
+                                spacing: 8px;
+
                                 HorizontalLayout {
-                                    spacing: 10px;
-                                    Text { text: "Для вас"; color: #ffffff; font-size: 18px; font-weight: 800; vertical-alignment: center; }
-                                    PillBtn { label: "ЯМ"; active: root.for-you-platform == "yandex"; active-bg: #ffdb4d; clicked => { root.select-for-you("yandex"); } }
-                                    PillBtn { label: "SP"; active: root.for-you-platform == "spotify"; active-bg: #1db954; clicked => { root.select-for-you("spotify"); } }
-                                    PillBtn { label: "SC"; active: root.for-you-platform == "soundcloud"; active-bg: #fb923c; clicked => { root.select-for-you("soundcloud"); } }
+                                    spacing: 6px;
+                                    IconSparkles {
+                                        width: 12px; height: 12px;
+                                        y: (parent.height - self.height) / 2;
+                                        tint: #ffffffa8;
+                                    }
+                                    Text {
+                                        text: "ПЕРСОНАЛЬНЫЙ ПОТОК";
+                                        color: #ffffff98;
+                                        font-size: 10.5px;
+                                        font-weight: 800;
+                                        letter-spacing: 1px;
+                                        vertical-alignment: center;
+                                    }
                                 }
-                                Flickable {
-                                    height: 176px;
-                                    HorizontalLayout {
-                                        spacing: 12px;
-                                        for pl in root.for-you-playlists: Rectangle {
-                                            width: 138px;
-                                            border-radius: 14px;
-                                            background: pta.has-hover ? #ffffff14 : #ffffff08;
-                                            border-width: 1px;
-                                            border-color: #ffffff12;
-                                            pta := TouchArea { mouse-cursor: pointer; clicked => { root.open-playlist(pl.source, pl.id); } }
-                                            VerticalLayout {
-                                                padding: 8px;
-                                                spacing: 6px;
-                                                Rectangle {
-                                                    height: 116px; border-radius: 10px; clip: true; background: #ffffff10;
-                                                    if pl.has-cover: Image { width: 100%; height: 100%; source: pl.cover; image-fit: cover; }
-                                                    if !pl.has-cover: Text { text: "♫"; color: #ffffff50; font-size: 28px; horizontal-alignment: center; vertical-alignment: center; }
-                                                }
-                                                Text { text: pl.title; color: #fff; font-size: 12px; font-weight: 700; overflow: elide; }
-                                                Text { text: pl.subtitle; color: #ffffff78; font-size: 11px; overflow: elide; }
+                                Text {
+                                    text: "Моя волна";
+                                    color: #ffffff;
+                                    font-size: 32px;
+                                    font-weight: 900;
+                                }
+                                Text {
+                                    text: "Бесконечный поток ЯМ + SoundCloud + Spotify под твой вкус";
+                                    color: #ffffff98;
+                                    font-size: 12.5px;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    PillBtn { label: "Моя волна"; active: root.wave-mood == "default"; clicked => { root.start-wave("default"); } }
+                                    PillBtn { label: "Бодрая"; active: root.wave-mood == "energy"; clicked => { root.start-wave("energy"); } }
+                                    PillBtn { label: "Спокойная"; active: root.wave-mood == "calm"; clicked => { root.start-wave("calm"); } }
+                                    PillBtn { label: "ЯМ"; active: root.wave-mood == "ym"; active-bg: #ffdb4d; clicked => { root.start-wave("ym"); } }
+                                    PillBtn { label: "SC"; active: root.wave-mood == "sc"; active-bg: #fb923c; clicked => { root.start-wave("sc"); } }
+                                    PillBtn { label: "Spotify"; active: root.wave-mood == "sp"; active-bg: #1db954; clicked => { root.start-wave("sp"); } }
+                                }
+
+                                HorizontalLayout {
+                                    padding-top: 4px;
+                                    spacing: 10px;
+                                    Rectangle {
+                                        width: 170px; height: 36px; border-radius: 18px;
+                                        background: wplay.has-hover ? #ffffff : #ffffffeb;
+                                        wplay := TouchArea { mouse-cursor: pointer; clicked => { root.start-wave(root.wave-mood); } }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 7px;
+                                            if root.is-playing: IconPause {
+                                                width: 13px; height: 13px;
+                                                y: (parent.height - self.height) / 2;
+                                                tint: #0e1018;
+                                            }
+                                            if !root.is-playing: IconPlay {
+                                                width: 13px; height: 13px;
+                                                y: (parent.height - self.height) / 2;
+                                                tint: #0e1018;
+                                            }
+                                            Text {
+                                                text: root.is-playing ? "Включить волну" : "Слушать волну";
+                                                color: #0e1018;
+                                                font-size: 13px;
+                                                font-weight: 800;
+                                                vertical-alignment: center;
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 148px; height: 148px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 18px;
+                                clip: true;
+                                background: #ffffff14;
+                                border-width: 1px;
+                                border-color: #ffffff28;
+                                if root.current-has-cover: Image {
+                                    width: 100%; height: 100%;
+                                    source: root.current-cover;
+                                    image-fit: ImageFit.cover;
+                                }
+                                if !root.current-has-cover: IconMusic {
+                                    width: 44px; height: 44px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    tint: #ffffff58;
+                                }
+                            }
+                        }
+                    }
+
+                    // Недавно слушали
+                    if root.recent-tracks.length > 0: VerticalLayout {
+                        spacing: 10px;
+                        Text { text: "Недавно слушали"; color: #ffffff; font-size: 18px; font-weight: 800; }
+                        Flickable {
+                            height: 176px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                for rt[ri] in root.recent-tracks: Rectangle {
+                                    width: 132px;
+                                    border-radius: 14px;
+                                    background: rcta.has-hover ? #ffffff14 : #ffffff08;
+                                    border-width: 1px;
+                                    border-color: #ffffff12;
+                                    animate background { duration: 140ms; }
+                                    rcta := TouchArea { mouse-cursor: pointer; clicked => { root.play-recent(ri); } }
+                                    VerticalLayout {
+                                        padding: 8px;
+                                        spacing: 6px;
+                                        Rectangle {
+                                            height: 114px; border-radius: 10px; clip: true; background: #ffffff10;
+                                            if rt.has-cover: Image { width: 100%; height: 100%; source: rt.cover; image-fit: ImageFit.cover; }
+                                            if !rt.has-cover: IconMusic {
+                                                width: 24px; height: 24px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                tint: #ffffff50;
+                                            }
+                                        }
+                                        Text { text: rt.title; color: #fff; font-size: 12px; font-weight: 700; overflow: elide; }
+                                        Text { text: rt.artist; color: #ffffff78; font-size: 11px; overflow: elide; }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // ── SEARCH / COLLECTION / ARTIST / ALBUM HEADER ──
+                    // Для вас
+                    VerticalLayout {
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Для вас"; color: #ffffff; font-size: 18px; font-weight: 800; vertical-alignment: center; }
+                            PillBtn { label: "ЯМ"; active: root.for-you-platform == "yandex"; active-bg: #ffdb4d; clicked => { root.select-for-you("yandex"); } }
+                            PillBtn { label: "SP"; active: root.for-you-platform == "spotify"; active-bg: #1db954; clicked => { root.select-for-you("spotify"); } }
+                            PillBtn { label: "SC"; active: root.for-you-platform == "soundcloud"; active-bg: #fb923c; clicked => { root.select-for-you("soundcloud"); } }
+                        }
+                        Flickable {
+                            height: 176px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                for pl in root.for-you-playlists: Rectangle {
+                                    width: 138px;
+                                    border-radius: 14px;
+                                    background: pta.has-hover ? #ffffff14 : #ffffff08;
+                                    border-width: 1px;
+                                    border-color: #ffffff12;
+                                    animate background { duration: 140ms; }
+                                    pta := TouchArea { mouse-cursor: pointer; clicked => { root.open-playlist(pl.source, pl.id); } }
+                                    VerticalLayout {
+                                        padding: 8px;
+                                        spacing: 6px;
+                                        Rectangle {
+                                            height: 116px; border-radius: 10px; clip: true; background: #ffffff10;
+                                            if pl.has-cover: Image { width: 100%; height: 100%; source: pl.cover; image-fit: ImageFit.cover; }
+                                            if !pl.has-cover: IconMusic {
+                                                width: 26px; height: 26px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                tint: #ffffff50;
+                                            }
+                                        }
+                                        Text { text: pl.title; color: #fff; font-size: 12px; font-weight: 700; overflow: elide; }
+                                        Text { text: pl.subtitle; color: #ffffff78; font-size: 11px; overflow: elide; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── SEARCH / COLLECTION / ARTIST / ALBUM VIEW ──
+            if root.active-tab != "wave": HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 16px;
+
+                // Left main column
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 12px;
+
                     if root.active-tab == "search": VerticalLayout {
                         spacing: 10px;
                         HorizontalLayout {
                             spacing: 8px;
-                            LineEdit {
+                            Rectangle {
                                 horizontal-stretch: 1;
-                                text <=> root.search-query;
-                                placeholder-text: "Поиск по Яндекс Музыке, Spotify и SoundCloud...";
-                                accepted(txt) => { root.run-search(txt); }
+                                height: 42px;
+                                border-radius: 14px;
+                                background: #ffffff0e;
+                                border-width: 1px;
+                                border-color: search-input.has-focus ? root.accent-a : #ffffff1a;
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    IconSearch {
+                                        width: 16px; height: 16px;
+                                        y: (parent.height - self.height) / 2;
+                                        tint: #ffffff80;
+                                    }
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        if root.search-query == "": Text {
+                                            text: "Поиск по Яндекс Музыке, Spotify и SoundCloud...";
+                                            color: #ffffff55;
+                                            font-size: 13.5px;
+                                            vertical-alignment: center;
+                                        }
+                                        search-input := TextInput {
+                                            width: 100%;
+                                            height: 100%;
+                                            text <=> root.search-query;
+                                            color: #ffffff;
+                                            font-size: 13.5px;
+                                            vertical-alignment: center;
+                                            accepted => { root.run-search(root.search-query); }
+                                        }
+                                    }
+                                    if root.search-query != "": Rectangle {
+                                        width: 24px; height: 24px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 12px;
+                                        background: clta.has-hover ? #ffffff18 : transparent;
+                                        clta := TouchArea { mouse-cursor: pointer; clicked => { root.search-query = ""; } }
+                                        IconClose {
+                                            width: 12px; height: 12px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            tint: #ffffffa8;
+                                        }
+                                    }
+                                }
                             }
                             Rectangle {
-                                width: 92px; height: 34px; border-radius: 10px;
+                                width: 96px; height: 42px; border-radius: 14px;
                                 background: sta.has-hover ? root.accent-a.brighter(0.15) : root.accent-a;
                                 sta := TouchArea { mouse-cursor: pointer; clicked => { root.run-search(root.search-query); } }
-                                Text { text: "Найти"; color: #fff; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Найти"; color: #fff; font-size: 13.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                         HorizontalLayout {
@@ -478,6 +609,7 @@ export component VolnaApp inherits Window {
                                     for art in root.search-artists: Rectangle {
                                         width: 108px; border-radius: 14px;
                                         background: arta.has-hover ? #ffffff16 : #ffffff0a;
+                                        animate background { duration: 140ms; }
                                         arta := TouchArea { mouse-cursor: pointer; clicked => { root.open-artist(art.source, art.id); } }
                                         VerticalLayout {
                                             padding: 8px; spacing: 6px;
@@ -485,7 +617,12 @@ export component VolnaApp inherits Window {
                                                 width: 64px; height: 64px; x: (parent.width - self.width)/2;
                                                 border-radius: 32px; clip: true; background: #ffffff14;
                                                 if art.has-cover: Image { width: 100%; height: 100%; source: art.cover; image-fit: cover; }
-                                                if !art.has-cover: Text { text: "♪"; color: #ffffff50; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+                                                if !art.has-cover: IconMusic {
+                                                    width: 22px; height: 22px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    tint: #ffffff50;
+                                                }
                                             }
                                             Text { text: art.name; color: #fff; font-size: 11.5px; font-weight: 600; horizontal-alignment: center; overflow: elide; }
                                         }
@@ -495,21 +632,27 @@ export component VolnaApp inherits Window {
                         }
                     }
 
-                    if root.active-tab != "wave" && root.active-tab != "search": Rectangle {
-                        height: 124px;
+                    if root.active-tab != "search": Rectangle {
+                        height: 132px;
                         border-radius: 18px;
-                        background: #ffffff09;
+                        background: @linear-gradient(125deg, #ffffff0e 0%, #ffffff07 100%);
                         border-width: 1px;
-                        border-color: #ffffff14;
+                        border-color: #ffffff16;
                         HorizontalLayout {
                             padding: 16px;
                             spacing: 16px;
                             Rectangle {
-                                width: 92px; height: 92px;
-                                border-radius: root.active-tab == "artist" ? 46px : 14px;
+                                width: 96px; height: 96px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: root.active-tab == "artist" ? 48px : 14px;
                                 clip: true; background: #ffffff14;
-                                if root.hero-has-cover: Image { width: 100%; height: 100%; source: root.hero-cover; image-fit: cover; }
-                                if !root.hero-has-cover: Text { text: "♫"; color: #ffffff60; font-size: 32px; horizontal-alignment: center; vertical-alignment: center; }
+                                if root.hero-has-cover: Image { width: 100%; height: 100%; source: root.hero-cover; image-fit: ImageFit.cover; }
+                                if !root.hero-has-cover: IconMusic {
+                                    width: 30px; height: 30px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    tint: #ffffff58;
+                                }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1;
@@ -517,7 +660,19 @@ export component VolnaApp inherits Window {
                                 spacing: 6px;
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    Text { text: root.view-title; color: #ffffff; font-size: 24px; font-weight: 900; overflow: elide; }
+                                    if root.active-tab == "artist": Text {
+                                        text: root.artist-platform == "spotify"
+                                            ? "SPOTIFY • АРТИСТ"
+                                            : root.artist-platform == "soundcloud"
+                                                ? "SOUNDCLOUD • АРТИСТ"
+                                                : "ЯНДЕКС МУЗЫКА • АРТИСТ";
+                                        color: #ffffff88;
+                                        font-size: 10.5px;
+                                        font-weight: 800;
+                                        letter-spacing: 0.8px;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
                                     if root.active-tab == "artist": HorizontalLayout {
                                         spacing: 5px;
                                         PillBtn { label: "SP"; active: root.artist-platform == "spotify"; active-bg: #1db954; clicked => { root.switch-artist-platform("spotify"); } }
@@ -525,14 +680,24 @@ export component VolnaApp inherits Window {
                                         PillBtn { label: "SC"; active: root.artist-platform == "soundcloud"; active-bg: #fb923c; clicked => { root.switch-artist-platform("soundcloud"); } }
                                     }
                                 }
+                                Text { text: root.view-title; color: #ffffff; font-size: 24px; font-weight: 900; overflow: elide; }
                                 Text { text: root.view-subtitle; color: #ffffff88; font-size: 12.5px; overflow: elide; }
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Rectangle {
-                                        width: 112px; height: 30px; border-radius: 15px;
+                                        width: 118px; height: 30px; border-radius: 15px;
                                         background: pat.has-hover ? #ffffff : #ffffffeb;
                                         pat := TouchArea { mouse-cursor: pointer; clicked => { root.play-all(); } }
-                                        Text { text: "▶ Слушать"; color: #0e1018; font-size: 12px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 6px;
+                                            IconPlay {
+                                                width: 11px; height: 11px;
+                                                y: (parent.height - self.height) / 2;
+                                                tint: #0e1018;
+                                            }
+                                            Text { text: "Слушать"; color: #0e1018; font-size: 12px; font-weight: 800; vertical-alignment: center; }
+                                        }
                                     }
                                     if root.active-tab == "artist" && root.artist-albums.length > 0: HorizontalLayout {
                                         spacing: 5px;
@@ -553,13 +718,20 @@ export component VolnaApp inherits Window {
                             for al in root.artist-albums: Rectangle {
                                 width: 122px; border-radius: 12px;
                                 background: alta.has-hover ? #ffffff14 : #ffffff08;
+                                border-width: 1px; border-color: #ffffff10;
+                                animate background { duration: 140ms; }
                                 alta := TouchArea { mouse-cursor: pointer; clicked => { root.open-album(al.id); } }
                                 VerticalLayout {
                                     padding: 7px; spacing: 5px;
                                     Rectangle {
                                         height: 102px; border-radius: 8px; clip: true; background: #ffffff10;
                                         if al.has-cover: Image { width: 100%; height: 100%; source: al.cover; image-fit: cover; }
-                                        if !al.has-cover: Text { text: "♪"; color: #ffffff50; font-size: 24px; horizontal-alignment: center; vertical-alignment: center; }
+                                        if !al.has-cover: IconMusic {
+                                            width: 24px; height: 24px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            tint: #ffffff50;
+                                        }
                                     }
                                     Text { text: al.title; color: #fff; font-size: 11.5px; font-weight: 700; overflow: elide; }
                                     Text { text: al.subtitle; color: #ffffff70; font-size: 10.5px; overflow: elide; }
@@ -568,12 +740,9 @@ export component VolnaApp inherits Window {
                         }
                     }
 
-                    // Virtualized Track ListView + Artist Right Rail
-                    if root.active-tab != "wave": HorizontalLayout {
+                    // Virtualized Track ListView
+                    ListView {
                         vertical-stretch: 1;
-                        spacing: 16px;
-                        ListView {
-                            horizontal-stretch: 1;
                         for tr[idx] in root.tracks: Rectangle {
                             height: 54px;
                             border-radius: 10px;
@@ -581,6 +750,7 @@ export component VolnaApp inherits Window {
                                 ? #8a63b336
                                 : rta.has-hover ? #ffffff0e : transparent;
                             opacity: tr.available ? 1.0 : 0.45;
+                            animate background { duration: 130ms; }
 
                             rta := TouchArea {
                                 mouse-cursor: pointer;
@@ -592,12 +762,21 @@ export component VolnaApp inherits Window {
                                 padding-right: 10px;
                                 spacing: 10px;
 
-                                Text {
+                                Rectangle {
                                     width: 28px;
-                                    text: idx == root.active-track-index && root.is-playing ? "▶" : tr.index-label;
-                                    color: idx == root.active-track-index ? #c4a3ff : #ffffff66;
-                                    font-size: 12px; font-weight: 600;
-                                    horizontal-alignment: center; vertical-alignment: center;
+                                    if idx == root.active-track-index && root.is-playing: IconBars {
+                                        width: 14px; height: 14px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        tint: #c4a3ff;
+                                    }
+                                    if !(idx == root.active-track-index && root.is-playing): Text {
+                                        width: 100%; height: 100%;
+                                        text: tr.index-label;
+                                        color: idx == root.active-track-index ? #c4a3ff : #ffffff66;
+                                        font-size: 12px; font-weight: 600;
+                                        horizontal-alignment: center; vertical-alignment: center;
+                                    }
                                 }
 
                                 Rectangle {
@@ -605,7 +784,12 @@ export component VolnaApp inherits Window {
                                     y: (parent.height - self.height) / 2;
                                     border-radius: 8px; clip: true; background: #ffffff12;
                                     if tr.has-cover: Image { width: 100%; height: 100%; source: tr.cover; image-fit: cover; }
-                                    if !tr.has-cover: Text { text: "♪"; color: #ffffff50; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                                    if !tr.has-cover: IconMusic {
+                                        width: 16px; height: 16px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        tint: #ffffff50;
+                                    }
                                 }
 
                                 VerticalLayout {
@@ -623,15 +807,22 @@ export component VolnaApp inherits Window {
                                         Rectangle {
                                             width: 26px; height: 15px; y: (parent.height - self.height)/2;
                                             border-radius: 5px;
-                                            background: tr.source == "YM" ? #ffdb4d : tr.source == "SP" ? #1db954 : #fb923c;
-                                            Text { text: tr.source; color: #111; font-size: 9px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                                            background: tr.source == "YM" ? #ffdb4d1c : tr.source == "SP" ? #1db9541c : #fb923c1c;
+                                            border-width: 1px;
+                                            border-color: tr.source == "YM" ? #ffdb4d48 : tr.source == "SP" ? #1db95448 : #fb923c48;
+                                            Text {
+                                                text: tr.source;
+                                                color: tr.source == "YM" ? #ffdb4d : tr.source == "SP" ? #1db954 : #fb923c;
+                                                font-size: 9px; font-weight: 800;
+                                                horizontal-alignment: center; vertical-alignment: center;
+                                            }
                                         }
                                     }
                                     Text { text: tr.artist; color: #ffffff80; font-size: 11.5px; overflow: elide; }
                                 }
 
                                 Text {
-                                    width: 170px;
+                                    width: 160px;
                                     text: tr.album;
                                     color: #ffffff66;
                                     font-size: 12px;
@@ -643,16 +834,29 @@ export component VolnaApp inherits Window {
                                     width: 28px; height: 28px; y: (parent.height - self.height)/2;
                                     border-radius: 14px;
                                     background: rlta.has-hover ? #ffffff18 : transparent;
+                                    animate background { duration: 130ms; }
                                     rlta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-like-row(idx); } }
-                                    Text { text: tr.liked ? "♥" : "♡"; color: tr.liked ? #ec4899 : #ffffff78; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                                    IconHeart {
+                                        width: 14px; height: 14px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        filled: tr.liked;
+                                        tint: tr.liked ? #ec4899 : #ffffff78;
+                                    }
                                 }
 
                                 Rectangle {
                                     width: 28px; height: 28px; y: (parent.height - self.height)/2;
                                     border-radius: 14px;
                                     background: shta.has-hover ? #ffffff18 : transparent;
+                                    animate background { duration: 130ms; }
                                     shta := TouchArea { mouse-cursor: pointer; clicked => { root.share-track-row(idx); } }
-                                    Text { text: "↗"; color: #ffffff78; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                                    IconShare {
+                                        width: 14px; height: 14px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        tint: #ffffff78;
+                                    }
                                 }
 
                                 Text {
@@ -666,110 +870,129 @@ export component VolnaApp inherits Window {
                             }
                         }
                     }
+                }
 
-                        if root.active-tab == "artist" && (root.artist-releases.length > 0 || root.artist-similar.length > 0): VerticalLayout {
-                            width: 248px;
-                            spacing: 14px;
+                // Artist Right Rail alongside entire artist view
+                if root.active-tab == "artist" && (root.artist-releases.length > 0 || root.artist-similar.length > 0): VerticalLayout {
+                    width: 256px;
+                    spacing: 14px;
 
-                            if root.artist-releases.length > 0: Rectangle {
-                                border-radius: 18px;
-                                background: #ffffff0e;
-                                border-width: 1px;
-                                border-color: #ffffff1a;
-                                property <ArtistReleaseItem> rel: root.artist-releases[clamp(root.artist-release-idx, 0, root.artist-releases.length - 1)];
-                                VerticalLayout {
-                                    padding: 14px;
-                                    spacing: 8px;
-                                    HorizontalLayout {
-                                        Text {
-                                            text: rel.upcoming ? "Скоро выйдет" : "Новый релиз";
-                                            color: #ffffff;
-                                            font-size: 14px;
-                                            font-weight: 800;
-                                            vertical-alignment: center;
-                                        }
-                                        Rectangle { horizontal-stretch: 1; }
-                                        if root.artist-releases.length > 1: Rectangle {
-                                            width: 24px; height: 24px; border-radius: 12px;
-                                            background: rnta.has-hover ? #ffffff22 : #ffffff12;
-                                            rnta := TouchArea {
-                                                mouse-cursor: pointer;
-                                                clicked => {
-                                                    root.artist-release-idx = Math.mod(root.artist-release-idx + 1, root.artist-releases.length);
-                                                }
-                                            }
-                                            Text { text: "›"; color: #fff; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                    if root.artist-releases.length > 0: Rectangle {
+                        border-radius: 18px;
+                        background: #ffffff0e;
+                        border-width: 1px;
+                        border-color: #ffffff1a;
+                        property <ArtistReleaseItem> rel: root.artist-releases[clamp(root.artist-release-idx, 0, root.artist-releases.length - 1)];
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                Text {
+                                    text: rel.upcoming ? "Скоро выйдет" : "Новый релиз";
+                                    color: #ffffff;
+                                    font-size: 14px;
+                                    font-weight: 800;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                if root.artist-releases.length > 1: Rectangle {
+                                    width: 24px; height: 24px; border-radius: 12px;
+                                    background: rnta.has-hover ? #ffffff22 : #ffffff12;
+                                    rnta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.artist-release-idx = Math.mod(root.artist-release-idx + 1, root.artist-releases.length);
                                         }
                                     }
-                                    Rectangle {
-                                        height: 184px;
-                                        border-radius: 12px;
-                                        clip: true;
-                                        background: #ffffff10;
-                                        if rel.has-cover: Image { width: 100%; height: 100%; source: rel.cover; image-fit: cover; }
-                                        if !rel.has-cover: Text { text: "♪"; color: #ffffff50; font-size: 36px; horizontal-alignment: center; vertical-alignment: center; }
-                                        if rel.upcoming: Rectangle {
-                                            x: 8px; y: 8px; width: 52px; height: 20px; border-radius: 10px; background: root.accent-a;
-                                            Text { text: "СКОРО"; color: #fff; font-size: 9.5px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
-                                        }
-                                    }
-                                    Text { text: rel.title; color: #fff; font-size: 15px; font-weight: 800; overflow: elide; }
-                                    Text { text: rel.artist; color: #ffffffaa; font-size: 12px; overflow: elide; }
-                                    Text { text: rel.meta; color: #ffffff6e; font-size: 11px; overflow: elide; }
-                                    Rectangle {
-                                        height: 34px;
-                                        border-radius: 17px;
-                                        background: rel.upcoming ? #ffffff20 : rlpta.has-hover ? #ffffff : #ffffffeb;
-                                        rlpta := TouchArea {
-                                            mouse-cursor: rel.upcoming ? default : pointer;
-                                            clicked => {
-                                                if (!rel.upcoming) {
-                                                    root.play-featured-release(clamp(root.artist-release-idx, 0, root.artist-releases.length - 1));
-                                                }
-                                            }
-                                        }
-                                        Text {
-                                            text: rel.upcoming ? "Скоро выйдет" : "▶ Слушать";
-                                            color: rel.upcoming ? #ffffffaa : #0e1018;
-                                            font-size: 12px;
-                                            font-weight: 800;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
+                                    Text { text: "›"; color: #fff; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Rectangle {
+                                height: 188px;
+                                border-radius: 12px;
+                                clip: true;
+                                background: #ffffff10;
+                                if rel.has-cover: Image { width: 100%; height: 100%; source: rel.cover; image-fit: cover; }
+                                if !rel.has-cover: IconMusic {
+                                    width: 36px; height: 36px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    tint: #ffffff50;
+                                }
+                                if rel.upcoming: Rectangle {
+                                    x: 8px; y: 8px; width: 52px; height: 20px; border-radius: 10px; background: root.accent-a;
+                                    Text { text: "СКОРО"; color: #fff; font-size: 9.5px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Text { text: rel.title; color: #fff; font-size: 15px; font-weight: 800; overflow: elide; }
+                            Text { text: rel.artist; color: #ffffffaa; font-size: 12px; overflow: elide; }
+                            Text { text: rel.meta; color: #ffffff6e; font-size: 11px; overflow: elide; }
+                            Rectangle {
+                                height: 34px;
+                                border-radius: 17px;
+                                background: rel.upcoming ? #ffffff20 : rlpta.has-hover ? #ffffff : #ffffffeb;
+                                rlpta := TouchArea {
+                                    mouse-cursor: rel.upcoming ? default : pointer;
+                                    clicked => {
+                                        if (!rel.upcoming) {
+                                            root.play-featured-release(clamp(root.artist-release-idx, 0, root.artist-releases.length - 1));
                                         }
                                     }
                                 }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+                                    if !rel.upcoming: IconPlay {
+                                        width: 11px; height: 11px;
+                                        y: (parent.height - self.height) / 2;
+                                        tint: #0e1018;
+                                    }
+                                    Text {
+                                        text: rel.upcoming ? "Скоро выйдет" : "Слушать";
+                                        color: rel.upcoming ? #ffffffaa : #0e1018;
+                                        font-size: 12px;
+                                        font-weight: 800;
+                                        vertical-alignment: center;
+                                    }
+                                }
                             }
+                        }
+                    }
 
-                            if root.artist-similar.length > 0: Rectangle {
-                                border-radius: 18px;
-                                background: #ffffff0e;
-                                border-width: 1px;
-                                border-color: #ffffff1a;
-                                VerticalLayout {
-                                    padding: 14px;
-                                    spacing: 10px;
-                                    Text { text: "Похожие артисты"; color: #fff; font-size: 14px; font-weight: 800; }
-                                    VerticalLayout {
-                                        spacing: 6px;
-                                        for sa in root.artist-similar: Rectangle {
-                                            height: 38px;
-                                            border-radius: 10px;
-                                            background: sata.has-hover ? #ffffff14 : transparent;
-                                            sata := TouchArea {
-                                                mouse-cursor: pointer;
-                                                clicked => { root.open-artist(sa.source, sa.id); }
-                                            }
-                                            HorizontalLayout {
-                                                padding-left: 6px; padding-right: 6px; spacing: 8px;
-                                                Rectangle {
-                                                    width: 28px; height: 28px; y: (parent.height - self.height) / 2;
-                                                    border-radius: 14px; clip: true; background: #ffffff12;
-                                                    if sa.has-cover: Image { width: 100%; height: 100%; source: sa.cover; image-fit: cover; }
-                                                    if !sa.has-cover: Text { text: "♪"; color: #ffffff50; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
-                                                }
-                                                Text { text: sa.name; color: #ffffffe0; font-size: 12px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                    if root.artist-similar.length > 0: Rectangle {
+                        border-radius: 18px;
+                        background: #ffffff0e;
+                        border-width: 1px;
+                        border-color: #ffffff1a;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            Text { text: "Похожие артисты"; color: #fff; font-size: 14px; font-weight: 800; }
+                            VerticalLayout {
+                                spacing: 6px;
+                                for sa in root.artist-similar: Rectangle {
+                                    height: 38px;
+                                    border-radius: 10px;
+                                    background: sata.has-hover ? #ffffff14 : transparent;
+                                    animate background { duration: 130ms; }
+                                    sata := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.open-artist(sa.source, sa.id); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 6px; padding-right: 6px; spacing: 8px;
+                                        Rectangle {
+                                            width: 28px; height: 28px; y: (parent.height - self.height) / 2;
+                                            border-radius: 14px; clip: true; background: #ffffff12;
+                                            if sa.has-cover: Image { width: 100%; height: 100%; source: sa.cover; image-fit: cover; }
+                                            if !sa.has-cover: IconMusic {
+                                                width: 12px; height: 12px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                tint: #ffffff50;
                                             }
                                         }
+                                        Text { text: sa.name; color: #ffffffe0; font-size: 12px; font-weight: 600; vertical-alignment: center; overflow: elide; }
                                     }
                                 }
                             }
@@ -777,45 +1000,46 @@ export component VolnaApp inherits Window {
                     }
                 }
             }
-        }
 
-        PlayerBar {
-            title: root.current-title;
-            artist: root.current-artist;
-            source: root.current-source;
-            cover: root.current-cover;
-            has-cover: root.current-has-cover;
-            liked: root.current-liked;
-            shuffle: root.shuffle;
-            repeat-mode: root.repeat-mode;
-            is-playing: root.is-playing;
-            is-loading: root.is-loading;
-            progress: root.progress;
-            time-pos: root.time-pos;
-            time-dur: root.time-dur;
-            volume: root.volume;
-            bass-pulse: root.bass-pulse;
-            quality-label: root.quality-label;
-            accent-a: root.accent-a;
-            toggle-play => { root.toggle-play(); }
-            prev-track => { root.prev-track(); }
-            next-track => { root.next-track(); }
-            toggle-like => { root.toggle-like(); }
-            toggle-shuffle => { root.toggle-shuffle(); }
-            toggle-repeat => { root.toggle-repeat(); }
-            seek(f) => { root.seek(f); }
-            set-volume(v) => { root.set-volume(v); }
-            open-fullscreen => { root.fullscreen-open = true; }
-            open-eq => { root.eq-open = !root.eq-open; }
-            toggle-queue => { root.queue-open = !root.queue-open; }
-            switch-source => { root.switch-audio-source(); }
+            PlayerBar {
+                title: root.current-title;
+                artist: root.current-artist;
+                source: root.current-source;
+                cover: root.current-cover;
+                has-cover: root.current-has-cover;
+                liked: root.current-liked;
+                shuffle: root.shuffle;
+                repeat-mode: root.repeat-mode;
+                is-playing: root.is-playing;
+                is-loading: root.is-loading;
+                progress: root.progress;
+                time-pos: root.time-pos;
+                time-dur: root.time-dur;
+                volume: root.volume;
+                bass-pulse: root.bass-pulse;
+                quality-label: root.quality-label;
+                accent-a: root.accent-a;
+                accent-b: root.accent-b;
+                toggle-play => { root.toggle-play(); }
+                prev-track => { root.prev-track(); }
+                next-track => { root.next-track(); }
+                toggle-like => { root.toggle-like(); }
+                toggle-shuffle => { root.toggle-shuffle(); }
+                toggle-repeat => { root.toggle-repeat(); }
+                seek(f) => { root.seek(f); }
+                set-volume(v) => { root.set-volume(v); }
+                open-fullscreen => { root.fullscreen-open = true; }
+                open-eq => { root.eq-open = !root.eq-open; }
+                toggle-queue => { root.queue-open = !root.queue-open; }
+                switch-source => { root.switch-audio-source(); }
+            }
         }
     }
 
     if root.queue-open: QueueDrawer {
-        x: parent.width - self.width - 14px;
-        y: 14px;
-        height: parent.height - 108px;
+        x: parent.width - self.width - 16px;
+        y: 16px;
+        height: parent.height - 106px;
         items: root.queue-items;
         active-index: root.queue-index;
         is-wave: root.is-wave-mode;
@@ -885,7 +1109,7 @@ export component VolnaApp inherits Window {
 
     if root.toast-text != "": Rectangle {
         x: (parent.width - self.width) / 2;
-        y: parent.height - 118px;
+        y: parent.height - 110px;
         height: 36px;
         border-radius: 18px;
         background: #1a1e2bef;
