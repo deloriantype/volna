@@ -43,6 +43,18 @@
       {/if}
     </div>
 
+    {#if cloud.jamCurrentTrack}
+      <div class="jd-now">
+        {#if cloud.jamCurrentTrack.cover_url}
+          <img src={cloud.jamCurrentTrack.cover_url} alt={cloud.jamCurrentTrack.title} />
+        {/if}
+        <div class="jd-now-info">
+          <div class="jd-now-title">{cloud.jamCurrentTrack.title}</div>
+          <div class="jd-now-art">{cloud.jamCurrentTrack.artists.map((a) => a.name).join(', ')}</div>
+        </div>
+      </div>
+    {/if}
+
     {#if cloud.jamIsHost}
       <label class="jd-check">
         <input
@@ -106,6 +118,8 @@
     flex-direction: column;
     gap: 14px;
     border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(13, 15, 23, 0.92);
+    backdrop-filter: blur(24px);
     box-shadow: 0 22px 48px rgba(0, 0, 0, 0.65);
   }
   .jd-head { display: flex; align-items: center; justify-content: space-between; }
@@ -129,6 +143,14 @@
   }
   .jd-status { font-size: 12px; color: #86efac; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .jd-status.err { color: #fca5a5; }
+  .jd-now {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    border-radius: 12px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08);
+  }
+  .jd-now img { width: 38px; height: 38px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+  .jd-now-info { min-width: 0; flex: 1; }
+  .jd-now-title { font-size: 12.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jd-now-art { font-size: 11px; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .jd-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255,255,255,0.85); cursor: pointer; }
   .jd-sec { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
   .jd-members { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }

@@ -388,6 +388,15 @@ class PlayerStore {
   private consecutiveErrors = 0;
   private prevVolume = 0.8;
   private autoUpdateChecked = false;
+  private jamSyncHandler: (() => void) | null = null;
+
+  setJamSyncHandler(fn: () => void) {
+    this.jamSyncHandler = fn;
+  }
+
+  private notifyJamSync() {
+    this.jamSyncHandler?.();
+  }
   ymDeviceCode = $state<{ user_code: string; verification_url: string; expires_in?: number } | null>(null);
   likedIds = $state.raw<Set<string>>(new Set());
   likedYm = $state.raw<Track[]>([]);
@@ -1459,6 +1468,7 @@ class PlayerStore {
       this.consecutiveErrors = 0;
       this.currentTrack = updated;
       this.isPlaying = true;
+      this.notifyJamSync();
       if (this.isWaveMode) {
         this.waveTracks = this.queue.slice(this.queueIndex, this.queueIndex + 24);
         if (this.queue.length - this.queueIndex <= 6) {
@@ -1527,6 +1537,7 @@ class PlayerStore {
       if (seq !== this.playSeq) return;
       this.currentTrack = updated;
       this.isPlaying = true;
+      this.notifyJamSync();
       this.showToast('Источник аудио переключён');
     } catch (e) {
       if (seq !== this.playSeq) return;
@@ -1549,11 +1560,13 @@ class PlayerStore {
       await invoke('audio_resume');
       this.isPlaying = true;
     }
+    this.notifyJamSync();
   }
 
   async seek(sec: number) {
     await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
     this.telemetry = { ...this.telemetry, position_sec: sec };
+    this.notifyJamSync();
   }
 
   private volSaveTimer: ReturnType<typeof setTimeout> | null = null;

@@ -1377,7 +1377,7 @@ export class JamRoom {
     const isHost = this.sessions.size === 0;
     this.sessions.set(server, { name, isHost });
 
-    server.send(JSON.stringify({ type: 'state', ...this.roomState, members: this.memberList() }));
+    server.send(JSON.stringify({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() }));
     this.broadcast({ type: 'members', members: this.memberList() });
 
     server.addEventListener('message', (ev) => {
@@ -1401,7 +1401,7 @@ export class JamRoom {
 
         if (msg.type === 'set_guest_control' && meta.isHost) {
           this.roomState.allowGuestsControl = !!msg.allowGuestsControl;
-          this.broadcast({ type: 'state', ...this.roomState, members: this.memberList() });
+          this.broadcast({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() });
         } else if (msg.type === 'sync_state' && canControl) {
           if (msg.track !== undefined) this.roomState.track = msg.track;
           if (msg.isPlaying !== undefined) this.roomState.isPlaying = msg.isPlaying;
@@ -1409,7 +1409,7 @@ export class JamRoom {
             this.roomState.positionSec = msg.positionSec;
           }
           this.roomState.updatedAtMs = Date.now();
-          this.broadcast({ type: 'state', ...this.roomState, members: this.memberList() }, server);
+          this.broadcast({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() }, server);
         }
       } catch {}
     });

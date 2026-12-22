@@ -139,11 +139,13 @@ class CloudStore {
   private likedSyncTimer: ReturnType<typeof setTimeout> | null = null;
   private jamConnectTimer: ReturnType<typeof setTimeout> | null = null;
   private jamPingTimer: ReturnType<typeof setInterval> | null = null;
+  private jamHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private applyingRemote = false;
   private useNativeHttp = false;
 
   constructor() {
     achievements.setCloudSyncHandler(() => this.pushAchievementsOnly());
+    player.setJamSyncHandler(() => this.pushJamState());
     if (this.token) {
       this.fetchMe();
       this.connectLiveHub();
@@ -1004,6 +1006,10 @@ class CloudStore {
       clearInterval(this.jamPingTimer);
       this.jamPingTimer = null;
     }
+    if (this.jamHeartbeatTimer) {
+      clearInterval(this.jamHeartbeatTimer);
+      this.jamHeartbeatTimer = null;
+    }
   }
 
   reconnectJam() {
@@ -1049,6 +1055,11 @@ class CloudStore {
           try { ws.send('{"type":"ping"}'); } catch {}
         }
       }, 25_000);
+      this.jamHeartbeatTimer = setInterval(() => {
+        if (this.ws === ws && this.jamIsHost && player.currentTrack && player.isPlaying) {
+          this.pushJamState();
+        }
+      }, 12_000);
       player.showToast(`Volna Jam подключён (${code})`);
       this.sendLiveJamStatus(code);
       invoke('set_discord_rpc_jam', { jamUrl: this.getJamShareUrl(code) }).catch(() => {});
@@ -1074,6 +1085,7 @@ class CloudStore {
           isPlaying?: boolean;
           positionSec?: number;
           updatedAtMs?: number;
+          serverNowMs?: number;
           allowGuestsControl?: boolean;
         };
         if (msg.type === 'pong') return;
@@ -1092,13 +1104,19 @@ class CloudStore {
               const sameTrack =
                 player.currentTrack?.id === msg.track.id &&
                 player.currentTrack?.source === msg.track.source;
+              let loadedNewTrack = false;
               if (!sameTrack) {
                 await player.playTrack(msg.track, [msg.track], 0, false);
+                loadedNewTrack = true;
               }
               if (typeof msg.positionSec === 'number') {
-                const elapsed = msg.isPlaying && msg.updatedAtMs ? (Date.now() - msg.updatedAtMs) / 1000 : 0;
+                const nowMs = msg.serverNowMs || Date.now();
+                const elapsed = msg.isPlaying && msg.updatedAtMs ? Math.max(0, (nowMs - msg.updatedAtMs) / 1000) : 0;
                 const targetSec = Math.max(0, msg.positionSec + elapsed);
-                if (Math.abs(player.telemetry.position_sec - targetSec) > 1.5) {
+                const shouldSeek = loadedNewTrack
+                  ? targetSec > 1.5
+                  : Math.abs(player.telemetry.position_sec - targetSec) > 1.8;
+                if (shouldSeek) {
                   await player.seek(targetSec);
                 }
               }
@@ -1109,7 +1127,7 @@ class CloudStore {
           } finally {
             setTimeout(() => {
               this.applyingRemote = false;
-            }, 350);
+            }, 500);
           }
         }
       } catch {}
@@ -1129,10 +1147,28 @@ class CloudStore {
   pushJamState() {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.applyingRemote) return;
     if (!this.jamIsHost && !this.jamAllowGuestsControl) return;
+    const t = player.currentTrack;
+    const compactTrack: Track | null = t
+      ? {
+          id: t.id,
+          source: t.source,
+          title: t.title,
+          version: t.version,
+          artists: t.artists.slice(0, 6),
+          album: t.album ? { id: t.album.id, title: t.album.title } : undefined,
+          cover_url: t.cover_url,
+          duration_ms: t.duration_ms,
+          explicit: t.explicit,
+          available: t.available,
+          share_url: t.share_url,
+          fckcensor_applied: !!t.fckcensor_applied,
+        }
+      : null;
+    if (compactTrack) this.jamCurrentTrack = compactTrack;
     this.ws.send(
       JSON.stringify({
         type: 'sync_state',
-        track: player.currentTrack,
+        track: compactTrack,
         isPlaying: player.isPlaying,
         positionSec: player.telemetry.position_sec,
       })
