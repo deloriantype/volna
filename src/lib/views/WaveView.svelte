@@ -1027,7 +1027,8 @@
     display: flex;
     gap: 14px;
     overflow-x: auto;
-    padding: 4px 2px 8px;
+    padding: 10px 6px 26px;
+    margin: -6px -4px -18px;
   }
 
   .sq-card {
@@ -1041,7 +1042,7 @@
     color: #fff;
     font-family: inherit;
     cursor: pointer;
-    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease, background-color 0.2s ease;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease, background-color 0.2s ease, border-color 0.22s ease;
   }
 
   .sq-card.recent {
@@ -1049,9 +1050,10 @@
   }
 
   .sq-card:hover {
-    transform: translateY(-5px) rotate(-0.5deg);
+    transform: translateY(-4px);
     background: rgba(255, 255, 255, 0.09);
-    box-shadow: 0 20px 34px -14px rgba(var(--dw-a), 0.6);
+    border-color: rgba(var(--dw-a), 0.45);
+    box-shadow: 0 12px 24px -10px rgba(var(--dw-a), 0.45), 0 0 0 1px rgba(var(--dw-a), 0.16);
   }
 
   .sq-cov {
