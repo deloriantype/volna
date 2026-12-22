@@ -926,6 +926,135 @@ pub async fn get_artist_detail(
         .and_then(|v| v.as_u64())
         .map(|n| n as u32);
 
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let mut featured_releases: Vec<crate::models::ArtistReleaseCard> = Vec::new();
+    let mut seen_rel = std::collections::HashSet::new();
+
+    let parse_ym_release = |al: &Value, force_upcoming: bool| -> Option<crate::models::ArtistReleaseCard> {
+        let id = al
+            .get("id")
+            .and_then(|i| {
+                i.as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| i.as_str().map(|s| s.to_string()))
+            })
+            .unwrap_or_default();
+        if id.is_empty() {
+            return None;
+        }
+        let title = al.get("title").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
+        if title.is_empty() {
+            return None;
+        }
+        let rdate = al
+            .get("releaseDate")
+            .and_then(|d| d.as_str())
+            .map(|s| s.chars().take(10).collect::<String>())
+            .or_else(|| al.get("year").and_then(|y| y.as_i64()).map(|y| y.to_string()));
+        let upcoming = force_upcoming
+            || rdate
+                .as_deref()
+                .map(|d| d.len() >= 10 && d > today.as_str())
+                .unwrap_or(false);
+        let rtype = match al.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+            "single" => "Сингл",
+            "podcast" => "Подкаст",
+            _ => "Альбом",
+        }
+        .to_string();
+        let cover_url = format_cover(al.get("coverUri").and_then(|u| u.as_str()));
+        Some(crate::models::ArtistReleaseCard {
+            id,
+            source: TrackSource::Yandex,
+            title,
+            artist_name: name.clone(),
+            cover_url,
+            release_type: rtype,
+            release_date: rdate,
+            upcoming,
+            track: None,
+        })
+    };
+
+    if let Some(up) = res.get("upcomingAlbum") {
+        if let Some(card) = parse_ym_release(up, true) {
+            if seen_rel.insert(card.id.clone()) {
+                featured_releases.push(card);
+            }
+        }
+    }
+    if let Some(arr) = res.get("upcomingReleases").and_then(|v| v.as_array()) {
+        for up in arr {
+            if let Some(card) = parse_ym_release(up, true) {
+                if seen_rel.insert(card.id.clone()) {
+                    featured_releases.push(card);
+                }
+            }
+        }
+    }
+
+    let mut ym_candidates: Vec<crate::models::ArtistReleaseCard> = Vec::new();
+    for al in &albums {
+        let rdate = al
+            .release_date
+            .as_deref()
+            .map(|s| s.chars().take(10).collect::<String>())
+            .or_else(|| al.year.map(|y| y.to_string()));
+        let upcoming = rdate
+            .as_deref()
+            .map(|d| d.len() >= 10 && d > today.as_str())
+            .unwrap_or(false);
+        ym_candidates.push(crate::models::ArtistReleaseCard {
+            id: al.id.clone(),
+            source: TrackSource::Yandex,
+            title: al.title.clone(),
+            artist_name: al.artist_name.clone().unwrap_or_else(|| name.clone()),
+            cover_url: al.cover_url.clone(),
+            release_type: "Альбом".to_string(),
+            release_date: rdate,
+            upcoming,
+            track: None,
+        });
+    }
+    ym_candidates.sort_by(|a, b| {
+        b.upcoming
+            .cmp(&a.upcoming)
+            .then_with(|| b.release_date.cmp(&a.release_date))
+    });
+    for card in ym_candidates {
+        if featured_releases.len() >= 4 {
+            break;
+        }
+        if seen_rel.insert(card.id.clone()) {
+            featured_releases.push(card);
+        }
+    }
+
+    let mut similar_artists: Vec<Artist> = Vec::new();
+    if let Some(arr) = res.get("similarArtists").and_then(|v| v.as_array()) {
+        for sa in arr.iter().take(6) {
+            let sid = sa
+                .get("id")
+                .and_then(|i| i.as_i64().map(|n| n.to_string()).or_else(|| i.as_str().map(|s| s.to_string())))
+                .unwrap_or_default();
+            let sname = sa.get("name").and_then(|n| n.as_str()).unwrap_or("").trim().to_string();
+            if sid.is_empty() || sname.is_empty() {
+                continue;
+            }
+            let scov = format_cover(
+                sa.get("cover")
+                    .and_then(|c| c.get("uri"))
+                    .and_then(|u| u.as_str())
+                    .or_else(|| sa.get("ogImage").and_then(|u| u.as_str())),
+            );
+            similar_artists.push(Artist {
+                id: sid,
+                name: sname,
+                cover_url: scov,
+            });
+        }
+    }
+
     Ok(ArtistDetail {
         id: artist_id.to_string(),
         source: TrackSource::Yandex,
@@ -940,6 +1069,8 @@ pub async fn get_artist_detail(
         tracks_count,
         top_tracks,
         albums,
+        featured_releases,
+        similar_artists,
     })
 }
 

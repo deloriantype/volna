@@ -937,9 +937,34 @@ pub async fn get_artist_detail(
     let followers = u_json.get("followers_count").and_then(|v| v.as_u64());
 
     let mut top_tracks = Vec::new();
+    let mut featured_releases = Vec::new();
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     if let Some(arr) = t_json.get("collection").and_then(|c| c.as_array()) {
         for item in arr {
             if let Some(t) = parse_sc_track(item) {
+                if featured_releases.len() < 3 {
+                    let rdate = item
+                        .get("release_date")
+                        .or_else(|| item.get("display_date"))
+                        .or_else(|| item.get("created_at"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.chars().take(10).collect::<String>());
+                    let upcoming = rdate
+                        .as_deref()
+                        .map(|d| d.len() >= 10 && d > today.as_str())
+                        .unwrap_or(false);
+                    featured_releases.push(crate::models::ArtistReleaseCard {
+                        id: t.id.clone(),
+                        source: TrackSource::Soundcloud,
+                        title: t.title.clone(),
+                        artist_name: name.clone(),
+                        cover_url: t.cover_url.clone(),
+                        release_type: "Трек".to_string(),
+                        release_date: rdate,
+                        upcoming,
+                        track: Some(t.clone()),
+                    });
+                }
                 top_tracks.push(t);
             }
         }
@@ -966,6 +991,8 @@ pub async fn get_artist_detail(
         tracks_count,
         top_tracks,
         albums: vec![],
+        featured_releases,
+        similar_artists: vec![],
     })
 }
 

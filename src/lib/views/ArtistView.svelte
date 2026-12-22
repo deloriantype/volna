@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { ArrowLeft, Play, Loader2, Heart, Check } from 'lucide-svelte';
+  import { ArrowLeft, Play, Loader2, Heart, Check, ChevronRight } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { player, type ArtistDetail } from '../stores/player.svelte';
+  import { player, type ArtistDetail, type ArtistReleaseCard } from '../stores/player.svelte';
   import TrackRow from '../components/TrackRow.svelte';
 
   type Platform = 'spotify' | 'yandex' | 'soundcloud';
@@ -22,7 +22,54 @@
   let followBusy = $state(false);
   let showAllTracks = $state(false);
   let albumSort = $state<'popular' | 'date_desc' | 'date_asc'>('popular');
+  let releaseIdx = $state(0);
   const bi = $derived(player.addons.betterinfo);
+
+  const featuredReleases = $derived(detail?.featured_releases ?? []);
+  const activeRelease = $derived(featuredReleases[releaseIdx] ?? featuredReleases[0] ?? null);
+  const similarArtists = $derived(detail?.similar_artists ?? []);
+
+  function formatReleaseDate(raw?: string): string {
+    if (!raw) return '';
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return raw;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (Number.isNaN(d.getTime())) return raw;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diffDays = Math.round((d.getTime() - today.getTime()) / 86_400_000);
+    if (diffDays === 0) return 'Сегодня';
+    if (diffDays === -1) return 'Вчера';
+    if (diffDays === 1) return 'Завтра';
+    return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function nextRelease() {
+    if (featuredReleases.length <= 1) return;
+    releaseIdx = (releaseIdx + 1) % featuredReleases.length;
+  }
+
+  function playFeaturedRelease(rel: ArtistReleaseCard) {
+    if (rel.upcoming) return;
+    if (rel.track) {
+      player.playTrack(rel.track, [rel.track], 0);
+      return;
+    }
+    if (rel.source === 'yandex') {
+      player.openAlbum(rel.id);
+      return;
+    }
+    const matchingTrack = detail?.top_tracks.find(
+      (t) =>
+        t.album?.id === rel.id ||
+        t.title.toLowerCase() === rel.title.toLowerCase()
+    );
+    if (matchingTrack) {
+      player.playTrack(matchingTrack, detail?.top_tracks ?? [matchingTrack], 0);
+    } else {
+      player.openAlbum(rel.id);
+    }
+  }
 
   const sortedAlbums = $derived.by(() => {
     const list = detail?.albums ?? [];
@@ -86,6 +133,7 @@
     switchLoading = false;
     unavailable = {};
     showAllTracks = false;
+    releaseIdx = 0;
 
     const cacheKey = `${sel.source}:${sel.id}:${sel.source}`;
     const cached = platformCache.get(cacheKey);
@@ -126,6 +174,7 @@
     activePlatform = p;
     switchError = null;
     showAllTracks = false;
+    releaseIdx = 0;
 
     const cacheKey = `${sel.source}:${sel.id}:${p}`;
     const cached = platformCache.get(cacheKey);
@@ -185,6 +234,8 @@
   {#if loading}
     <div class="loading">Загрузка профиля артиста...</div>
   {:else if detail}
+    <div class="artist-layout" class:has-rail={featuredReleases.length > 0 || similarArtists.length > 0}>
+      <div class="artist-main">
     <div class="art-hero liquid-glass" class:is-switching={switchLoading}>
       <div class="cov">
         {#if detail.cover_url}
@@ -373,6 +424,103 @@
         </div>
       </section>
     {/if}
+      </div>
+
+      {#if featuredReleases.length > 0 || similarArtists.length > 0}
+        <aside class="artist-rail">
+          {#if activeRelease}
+            <div class="rail-card release-card liquid-glass">
+              <div class="rail-head">
+                <span class="rail-title">{activeRelease.upcoming ? 'Скоро выйдет' : 'Новый релиз'}</span>
+                {#if featuredReleases.length > 1}
+                  <button type="button" class="rail-next" onclick={nextRelease} title="Следующий релиз">
+                    <ChevronRight size={16} />
+                  </button>
+                {/if}
+              </div>
+
+              <button
+                type="button"
+                class="rel-cov-btn"
+                disabled={activeRelease.upcoming}
+                onclick={() => playFeaturedRelease(activeRelease)}
+              >
+                {#if activeRelease.cover_url}
+                  <img src={activeRelease.cover_url} alt={activeRelease.title} />
+                {:else}
+                  <div class="no-cov">♪</div>
+                {/if}
+                {#if activeRelease.upcoming}
+                  <span class="soon-badge">СКОРО</span>
+                {/if}
+              </button>
+
+              <div class="rel-name" title={activeRelease.title}>{activeRelease.title}</div>
+              <div class="rel-artist">{activeRelease.artist_name}</div>
+              <div class="rel-meta">
+                {activeRelease.release_type}
+                {#if activeRelease.release_date}
+                  • {formatReleaseDate(activeRelease.release_date)}
+                {/if}
+              </div>
+
+              <button
+                type="button"
+                class="rel-play-btn"
+                disabled={activeRelease.upcoming}
+                onclick={() => playFeaturedRelease(activeRelease)}
+              >
+                {#if activeRelease.upcoming}
+                  Скоро выйдет
+                {:else}
+                  <Play size={14} fill="currentColor" /> Слушать
+                {/if}
+              </button>
+
+              {#if featuredReleases.length > 1}
+                <div class="rel-dots">
+                  {#each featuredReleases as _, idx}
+                    <button
+                      type="button"
+                      class="rel-dot"
+                      class:active={idx === releaseIdx}
+                      aria-label={`Релиз ${idx + 1}`}
+                      onclick={() => (releaseIdx = idx)}
+                    ></button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
+
+          {#if similarArtists.length > 0}
+            <div class="rail-card similar-card liquid-glass">
+              <div class="rail-head">
+                <span class="rail-title">Похожие артисты</span>
+              </div>
+              <div class="sim-grid">
+                {#each similarArtists as sa}
+                  <button
+                    type="button"
+                    class="sim-item"
+                    onclick={() => detail && player.openArtist(detail.source, sa.id)}
+                  >
+                    <div class="sim-av">
+                      {#if sa.cover_url}
+                        <img src={sa.cover_url} alt={sa.name} loading="lazy" />
+                      {:else}
+                        <div class="no-cov">♪</div>
+                      {/if}
+                    </div>
+                    <span class="sim-name">{sa.name}</span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+        </aside>
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -526,4 +674,201 @@
   .alb-t { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .alb-s { font-size: 11px; color: rgba(255,255,255,0.5); margin-top: 2px; }
   .loading { padding: 36px; text-align: center; color: rgba(255,255,255,0.55); }
+
+  .artist-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .artist-layout.has-rail {
+    grid-template-columns: minmax(0, 1fr) 268px;
+  }
+  .artist-main {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+  .artist-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    position: sticky;
+    top: 12px;
+  }
+  .rail-card {
+    border-radius: 20px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .rail-title {
+    font-size: 15px;
+    font-weight: 800;
+  }
+  .rail-next {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255,255,255,0.08);
+    color: rgba(255,255,255,0.8);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .rail-next:hover {
+    background: rgba(255,255,255,0.16);
+    color: #fff;
+  }
+  .rel-cov-btn {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 14px;
+    overflow: hidden;
+    border: none;
+    padding: 0;
+    background: rgba(255,255,255,0.06);
+    cursor: pointer;
+  }
+  .rel-cov-btn:disabled { cursor: default; }
+  .rel-cov-btn img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .soon-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    padding: 4px 9px;
+    border-radius: 99px;
+    background: rgba(139, 92, 246, 0.92);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+  }
+  .rel-name {
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rel-artist {
+    font-size: 13px;
+    color: rgba(255,255,255,0.72);
+    margin-top: -4px;
+  }
+  .rel-meta {
+    font-size: 12px;
+    color: rgba(255,255,255,0.52);
+    margin-top: -4px;
+  }
+  .rel-play-btn {
+    margin-top: 4px;
+    width: 100%;
+    height: 40px;
+    border-radius: 99px;
+    border: none;
+    background: #fff;
+    color: #0b0b12;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+  }
+  .rel-play-btn:disabled {
+    background: rgba(255,255,255,0.14);
+    color: rgba(255,255,255,0.65);
+    cursor: not-allowed;
+  }
+  .rel-dots {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .rel-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 99px;
+    border: none;
+    padding: 0;
+    background: rgba(255,255,255,0.25);
+    cursor: pointer;
+    transition: width 0.16s ease, background-color 0.16s ease;
+  }
+  .rel-dot.active {
+    width: 18px;
+    background: #fff;
+  }
+  .sim-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .sim-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+    border: none;
+    padding: 4px 2px;
+    color: #fff;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .sim-av {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: rgba(255,255,255,0.08);
+  }
+  .sim-av img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .sim-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.82);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 1080px) {
+    .artist-layout.has-rail {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .artist-rail {
+      position: static;
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+    .rail-card {
+      flex: 1 1 260px;
+    }
+  }
 </style>

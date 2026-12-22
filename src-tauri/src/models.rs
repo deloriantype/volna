@@ -49,6 +49,19 @@ pub struct AlbumDetail {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArtistReleaseCard {
+    pub id: String,
+    pub source: TrackSource,
+    pub title: String,
+    pub artist_name: String,
+    pub cover_url: Option<String>,
+    pub release_type: String,
+    pub release_date: Option<String>,
+    pub upcoming: bool,
+    pub track: Option<Track>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtistDetail {
     pub id: String,
     pub source: TrackSource,
@@ -65,6 +78,10 @@ pub struct ArtistDetail {
     pub tracks_count: Option<u32>,
     pub top_tracks: Vec<Track>,
     pub albums: Vec<Album>,
+    #[serde(default)]
+    pub featured_releases: Vec<ArtistReleaseCard>,
+    #[serde(default)]
+    pub similar_artists: Vec<Artist>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

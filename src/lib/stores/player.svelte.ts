@@ -37,6 +37,18 @@ export interface AlbumDetail {
   tracks: Track[];
 }
 
+export interface ArtistReleaseCard {
+  id: string;
+  source: 'yandex' | 'soundcloud' | 'spotify';
+  title: string;
+  artist_name: string;
+  cover_url?: string;
+  release_type: string;
+  release_date?: string;
+  upcoming: boolean;
+  track?: Track | null;
+}
+
 export interface ArtistDetail {
   id: string;
   source: 'yandex' | 'soundcloud' | 'spotify';
@@ -51,6 +63,8 @@ export interface ArtistDetail {
   tracks_count?: number;
   top_tracks: Track[];
   albums: Album[];
+  featured_releases?: ArtistReleaseCard[];
+  similar_artists?: Artist[];
 }
 
 export interface CustomPlaylist {

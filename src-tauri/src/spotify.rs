@@ -1214,6 +1214,157 @@ pub async fn get_artist_detail(
         None
     };
 
+    let mut featured_releases: Vec<crate::models::ArtistReleaseCard> = Vec::new();
+    let mut seen_rel = std::collections::HashSet::new();
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+
+    if let Some(pre) = a.pointer("/preRelease") {
+        let pre_content = pre.get("preReleaseContent").unwrap_or(pre);
+        let uri = pre
+            .get("uri")
+            .or_else(|| pre_content.get("uri"))
+            .and_then(|u| u.as_str())
+            .unwrap_or("");
+        let pre_id = uri
+            .strip_prefix("spotify:prerelease:")
+            .or_else(|| uri.strip_prefix("spotify:album:"))
+            .unwrap_or(uri)
+            .to_string();
+        let pre_title = pre_content
+            .get("name")
+            .and_then(|n| n.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+        if let Some(title) = pre_title {
+            let cov = cover_from_sources(pre_content.pointer("/coverArt/sources"));
+            let rdate = pre
+                .pointer("/releaseDate/isoString")
+                .and_then(|d| d.as_str())
+                .map(|s| s.chars().take(10).collect::<String>());
+            let rtype = match pre_content.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+                "SINGLE" => "Сингл",
+                "EP" => "EP",
+                _ => "Релиз",
+            }
+            .to_string();
+            let id_key = if pre_id.is_empty() { title.clone() } else { format!("sp:{pre_id}") };
+            if seen_rel.insert(id_key.clone()) {
+                featured_releases.push(crate::models::ArtistReleaseCard {
+                    id: id_key,
+                    source: TrackSource::Spotify,
+                    title,
+                    artist_name: name.clone(),
+                    cover_url: cov,
+                    release_type: rtype,
+                    release_date: rdate,
+                    upcoming: true,
+                    track: None,
+                });
+            }
+        }
+    }
+
+    let parse_sp_release = |it: &Value| -> Option<crate::models::ArtistReleaseCard> {
+        let uri = it.get("uri").and_then(|u| u.as_str()).unwrap_or("");
+        let id = uri.strip_prefix("spotify:album:").unwrap_or("").to_string();
+        if id.is_empty() {
+            return None;
+        }
+        let title = it.get("name").and_then(|n| n.as_str()).unwrap_or("").trim().to_string();
+        if title.is_empty() {
+            return None;
+        }
+        let cov = cover_from_sources(it.pointer("/coverArt/sources"));
+        let rdate = it
+            .pointer("/date/isoString")
+            .and_then(|d| d.as_str())
+            .map(|s| s.chars().take(10).collect::<String>())
+            .or_else(|| it.pointer("/date/year").and_then(|y| y.as_i64()).map(|y| y.to_string()));
+        let upcoming = rdate
+            .as_deref()
+            .map(|d| d.len() >= 10 && d > today.as_str())
+            .unwrap_or(false);
+        let rtype = match it.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+            "SINGLE" => "Сингл",
+            "EP" => "EP",
+            _ => "Альбом",
+        }
+        .to_string();
+        Some(crate::models::ArtistReleaseCard {
+            id: format!("sp:{id}"),
+            source: TrackSource::Spotify,
+            title,
+            artist_name: name.clone(),
+            cover_url: cov,
+            release_type: rtype,
+            release_date: rdate,
+            upcoming,
+            track: None,
+        })
+    };
+
+    if let Some(latest) = a.pointer("/discography/latest") {
+        if let Some(card) = parse_sp_release(latest) {
+            if seen_rel.insert(card.id.clone()) {
+                featured_releases.push(card);
+            }
+        }
+    }
+
+    let mut sp_candidates: Vec<crate::models::ArtistReleaseCard> = Vec::new();
+    for path in ["/discography/singles/items", "/discography/albums/items", "/discography/popularReleasesAlbums/items"] {
+        if let Some(items) = a.pointer(path).and_then(|i| i.as_array()) {
+            for it in items {
+                let node = it
+                    .pointer("/releases/items/0")
+                    .unwrap_or(it);
+                if let Some(card) = parse_sp_release(node) {
+                    sp_candidates.push(card);
+                }
+            }
+        }
+    }
+    sp_candidates.sort_by(|a, b| {
+        b.upcoming
+            .cmp(&a.upcoming)
+            .then_with(|| b.release_date.cmp(&a.release_date))
+    });
+    for card in sp_candidates {
+        if featured_releases.len() >= 4 {
+            break;
+        }
+        if seen_rel.insert(card.id.clone()) {
+            featured_releases.push(card);
+        }
+    }
+
+    let mut similar_artists: Vec<Artist> = Vec::new();
+    if let Some(items) = a
+        .pointer("/relatedContent/relatedArtists/items")
+        .and_then(|i| i.as_array())
+    {
+        for it in items.iter().take(6) {
+            let uri = it.get("uri").and_then(|u| u.as_str()).unwrap_or("");
+            let sid = uri.strip_prefix("spotify:artist:").unwrap_or("").to_string();
+            let sname = it
+                .pointer("/profile/name")
+                .and_then(|n| n.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if sid.is_empty() || sname.is_empty() {
+                continue;
+            }
+            let scov = cover_from_sources(it.pointer("/visuals/avatarImage/sources"));
+            similar_artists.push(Artist {
+                id: sid,
+                name: sname,
+                cover_url: scov,
+            });
+        }
+    }
+
     Ok(ArtistDetail {
         id: clean_id.to_string(),
         source: TrackSource::Spotify,
@@ -1228,6 +1379,8 @@ pub async fn get_artist_detail(
         tracks_count: None,
         top_tracks,
         albums,
+        featured_releases,
+        similar_artists,
     })
 }
 
