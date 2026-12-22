@@ -190,6 +190,14 @@ class AchievementsStore {
     }
   }
 
+  private syncMetric(metric: string, value: number) {
+    for (const a of ACHIEVEMENTS) {
+      if (a.metric === metric) {
+        this.setProgress(a.id, value);
+      }
+    }
+  }
+
   private incCounter(key: string, delta = 1): number {
     const next = (this.counters[key] ?? 0) + delta;
     this.counters = { ...this.counters, [key]: next };
@@ -207,6 +215,7 @@ class AchievementsStore {
         this.setProgress('jam_first', n);
         this.setProgress('party_dj', n);
         this.setProgress('jam_king_25', n);
+        this.syncMetric('jam_sessions', n);
         break;
       }
       case 'jam_host': {
@@ -256,10 +265,12 @@ class AchievementsStore {
         this.setProgress('bipolar_skips_25', n);
         this.setProgress('skip_machine_200', n);
         this.setProgress('skip_god_1000', n);
+        this.syncMetric('skips', n);
         if (typeof value === 'number' && value > 0 && value < 5) {
           const fast = this.incCounter('fast_skips');
           this.setProgress('vibe_killer_10', fast);
           this.setProgress('vibe_killer_50', fast);
+          this.syncMetric('fast_skips', fast);
         }
         break;
       }
@@ -267,28 +278,33 @@ class AchievementsStore {
         const n = this.incCounter('pauses');
         this.setProgress('pause_master_50', n);
         this.setProgress('pause_master_300', n);
+        this.syncMetric('pauses', n);
         break;
       }
       case 'volume_max': {
         const n = this.incCounter('vol_max');
         this.setProgress('neighbors_hate_1', n);
         this.setProgress('neighbors_hate_15', n);
+        this.syncMetric('vol_max', n);
         break;
       }
       case 'volume_mute': {
         const n = this.incCounter('vol_mute');
         this.setProgress('mute_ninja_10', n);
         this.setProgress('mute_ninja_50', n);
+        this.syncMetric('vol_mute', n);
         break;
       }
       case 'shuffle_toggle': {
         const n = this.incCounter('shuffles');
         this.setProgress('shuffle_dj_10', n);
+        this.syncMetric('shuffles', n);
         break;
       }
       case 'repeat_toggle': {
         const n = this.incCounter('repeats');
         this.setProgress('repeat_lover_10', n);
+        this.syncMetric('repeats', n);
         break;
       }
       case 'eq_open':
@@ -336,6 +352,7 @@ class AchievementsStore {
         const n = this.incCounter('wave_starts');
         this.setProgress('wave_rider_1', n);
         this.setProgress('wave_rider_20', n);
+        this.syncMetric('wave_starts', n);
         break;
       }
       case 'album_open': {
@@ -363,6 +380,7 @@ class AchievementsStore {
         const n = this.incCounter('searches');
         this.setProgress('search_detective_10', n);
         this.setProgress('search_detective_100', n);
+        this.syncMetric('searches', n);
         break;
       }
       case 'zen_open':
@@ -371,6 +389,51 @@ class AchievementsStore {
       case 'skin_change':
         this.setProgress('style_changer', 1);
         break;
+      case 'bug_report': {
+        const n = this.incCounter('bug_reports');
+        this.syncMetric('bug_reports', n);
+        break;
+      }
+      case 'ticket_message': {
+        const n = this.incCounter('ticket_msgs');
+        this.syncMetric('ticket_msgs', n);
+        break;
+      }
+      case 'ticket_close': {
+        const n = this.incCounter('ticket_closes');
+        this.syncMetric('ticket_closes', n);
+        break;
+      }
+      case 'jam_chat': {
+        const n = this.incCounter('jam_chat');
+        this.syncMetric('jam_chat', n);
+        break;
+      }
+      case 'jam_kick': {
+        const n = this.incCounter('jam_kicks');
+        this.syncMetric('jam_kicks', n);
+        break;
+      }
+      case 'jam_kicked': {
+        const n = this.incCounter('jam_kicked');
+        this.syncMetric('jam_kicked', n);
+        break;
+      }
+      case 'friend_add': {
+        const n = this.incCounter('friends_added');
+        this.syncMetric('friends_added', n);
+        break;
+      }
+      case 'profile_view': {
+        const n = this.incCounter('profiles_viewed');
+        this.syncMetric('profiles_viewed', n);
+        break;
+      }
+      case 'troll_received': {
+        const n = this.incCounter('troll_hits');
+        this.syncMetric('troll_hits', n);
+        break;
+      }
     }
   }
 
@@ -407,15 +470,19 @@ class AchievementsStore {
     this.setProgress('headphones_legend', opts.totalSeconds);
     this.setProgress('ears_of_steel_500h', opts.totalSeconds);
     this.setProgress('sound_god_1000h', opts.totalSeconds);
+    this.syncMetric('total_sec', opts.totalSeconds);
 
     this.setProgress('night_shift', this.nightSeconds);
     this.setProgress('night_owl_5h', this.nightSeconds);
     this.setProgress('night_watch', this.nightSeconds);
     this.setProgress('dead_inside_50h', this.nightSeconds);
+    this.syncMetric('night_sec', this.nightSeconds);
 
     this.setProgress('early_bird_1h', this.morningSeconds);
     this.setProgress('coffee_vibes_10h', this.morningSeconds);
+    this.syncMetric('morning_sec', this.morningSeconds);
     this.setProgress('weekend_warrior_5h', this.weekendSeconds);
+    this.syncMetric('weekend_sec', this.weekendSeconds);
 
     this.setProgress('multiverse', opts.platformsCount);
 
@@ -426,6 +493,7 @@ class AchievementsStore {
     this.setProgress('collector_1000', opts.likedCount);
     this.setProgress('archivist_2000', opts.likedCount);
     this.setProgress('collector_5000', opts.likedCount);
+    this.syncMetric('likes', opts.likedCount);
 
     this.setProgress('first_playlist', opts.customPlaylistsCount);
     this.setProgress('curator_playlists', opts.customPlaylistsCount);
@@ -450,11 +518,13 @@ class AchievementsStore {
     this.setProgress('stuck_record', this.repeatStreak);
     this.setProgress('officially_dolboeb', this.repeatStreak);
     this.setProgress('repeat_maniac_50', this.repeatStreak);
+    this.syncMetric('repeat_streak', this.repeatStreak);
 
     const totalTracks = this.incCounter('tracks_played');
     this.setProgress('tracks_10', totalTracks);
     this.setProgress('tracks_100', totalTracks);
     this.setProgress('tracks_1000', totalTracks);
+    this.syncMetric('tracks_played', totalTracks);
 
     if (meta?.source === 'yandex') {
       const ym = this.incCounter('ym_tracks');

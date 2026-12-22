@@ -364,7 +364,7 @@ async function loadUsers() {
           <div style="min-width:0;flex:1">
             <div class="u-name">${esc(u.username)} ${u.is_support ? '<span class="badge-chip" style="color:#60a5fa;background:rgba(59,130,246,0.18)">🛟 Саппорт</span>' : ''} ${isOnline ? '<span class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.16)">● Онлайн</span>' : ''} ${jamCode ? `<span class="badge-chip" style="color:#d8b4fe;background:rgba(168,85,247,0.2)">🎧 ${esc(jamCode)}</span>` : ''} ${u.banned ? '<span class="badge-chip" style="color:#fca5a5;background:#ef444433">🚫 ЗАБАНЕН</span>' : ''}</div>
             <div class="u-meta">ID: <code>${esc(u.id)}</code></div>
-            <div class="u-meta">${providers || '—'} • Ачивок: <b>${u.achievements_count}</b>/100 • ⏱️ ${Math.floor((u.total_seconds || 0) / 3600)}ч ${Math.floor(((u.total_seconds || 0) % 3600) / 60)}м</div>
+            <div class="u-meta">${providers || '—'} • Ачивок: <b>${u.achievements_count}</b>/250 • ⏱️ ${Math.floor((u.total_seconds || 0) / 3600)}ч ${Math.floor(((u.total_seconds || 0) % 3600) / 60)}м</div>
             ${u.banned && u.ban_reason ? `<div class="u-meta" style="color:#fca5a5">Причина: ${esc(u.ban_reason)}</div>` : ''}
           </div>
         </div>
@@ -377,7 +377,7 @@ async function loadUsers() {
           `).join('')}
         </div>
         <div class="row">
-          <button class="accent" onclick="grantAll('${esc(u.id)}')">Выдать все 100 ачивок</button>
+          <button class="accent" onclick="grantAll('${esc(u.id)}')">Выдать все 250 ачивок</button>
           <button class="danger" onclick="resetAch('${esc(u.id)}')">Сбросить</button>
           ${u.banned
             ? `<button class="sec" onclick="setBan('${esc(u.id)}', false)">Разбанить</button>`

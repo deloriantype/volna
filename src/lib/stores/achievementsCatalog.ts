@@ -11,9 +11,10 @@ export interface AchievementDef {
   badgeLabel: string;
   category: AchievementCategory;
   isTimeSec?: boolean;
+  metric?: string;
 }
 
-export const ACHIEVEMENTS: AchievementDef[] = [
+const BASE_ACHIEVEMENTS: AchievementDef[] = [
   // ── 1. LISTENING (18) ─────────────────────────────────────────────────────
   {
     id: 'warm_up_5m',
@@ -1041,3 +1042,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     category: 'visual',
   },
 ];
+
+import { EXTRA_ACHIEVEMENTS } from './achievementsCatalogExtra';
+
+export const ACHIEVEMENTS: AchievementDef[] = [...BASE_ACHIEVEMENTS, ...EXTRA_ACHIEVEMENTS];

@@ -378,6 +378,7 @@ class CloudStore {
     if (lastId === cmd.id) return;
     localStorage.setItem('volna_last_troll_id', cmd.id);
     if (Date.now() - cmd.ts > 600_000) return;
+    achievements.recordEvent('troll_received');
 
     if (cmd.action === 'volume_max') {
       player.setVolume(1.0);
@@ -691,6 +692,7 @@ class CloudStore {
 
   async openUserProfile(userId: string) {
     this.loadingProfile = true;
+    achievements.recordEvent('profile_view');
     try {
       const res = await this.req<PublicUserProfile>(`/users/${encodeURIComponent(userId)}`);
       this.viewingProfile = {
@@ -745,6 +747,7 @@ class CloudStore {
         };
       }
       await this.loadFriends();
+      achievements.recordEvent('friend_add');
       player.showToast(res.status === 'friends' ? 'Вы теперь друзья!' : 'Заявка в друзья отправлена');
     } catch (e) {
       player.showToast(String(e));
@@ -759,6 +762,7 @@ class CloudStore {
         this.viewingProfile = { ...this.viewingProfile, is_friend: true, friend_status: 'friends' };
       }
       await this.loadFriends();
+      achievements.recordEvent('friend_add');
       player.showToast('Заявка принята');
     } catch (e) {
       player.showToast(String(e));
@@ -1350,6 +1354,7 @@ class CloudStore {
           return;
         }
         if (msg.type === 'kicked') {
+          achievements.recordEvent('jam_kicked');
           this.leaveJam(true);
           player.showToast(`Тебя кикнули из Volna Jam${msg.by ? ` (${msg.by})` : ''}`);
           return;
@@ -1528,11 +1533,13 @@ class CloudStore {
     const clean = text.trim().slice(0, 300);
     if (!clean || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ type: 'chat', text: clean }));
+    achievements.recordEvent('jam_chat');
   }
 
   kickJamMember(memberId: string) {
     if (!memberId || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ type: 'kick', memberId }));
+    achievements.recordEvent('jam_kick');
   }
 
   clearJamUnread() {
@@ -1581,11 +1588,13 @@ class CloudStore {
     if (res.message && !this.activeTicketMessages.some((m) => m.id === res.message.id)) {
       this.activeTicketMessages = [...this.activeTicketMessages, res.message];
     }
+    achievements.recordEvent('ticket_message');
   }
 
   async closeTicket(ticketId: string) {
     if (!this.token) return;
     await this.req(`/support/tickets/${encodeURIComponent(ticketId)}/close`, { method: 'POST' });
+    achievements.recordEvent('ticket_close');
     this.tickets = this.tickets.map((t) => (t.id === ticketId ? { ...t, status: 'closed' } : t));
     if (this.activeTicket?.id === ticketId) {
       this.activeTicket = { ...this.activeTicket, status: 'closed' };
@@ -1594,6 +1603,7 @@ class CloudStore {
   }
 
   async submitBugReport(payload: { category: string; message: string; contact: string }) {
+    achievements.recordEvent('bug_report');
     const plats = [
       player.account ? 'ЯМ' : '',
       player.spAccount ? 'Spotify' : '',
