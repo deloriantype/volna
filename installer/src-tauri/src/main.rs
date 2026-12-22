@@ -76,7 +76,7 @@ fn get_install_status() -> InstallStatus {
     InstallStatus {
         installed,
         install_dir: def.to_string_lossy().to_string(),
-        installed_version: if installed { Some("0.2.13".to_string()) } else { None },
+        installed_version: if installed { Some("0.2.17".to_string()) } else { None },
     }
 }
 
@@ -118,6 +118,24 @@ fn write_registry(dir_str: &str, exe_str: &str, setup_str: &str, version: &str) 
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();
         }
+
+        let proto_key = r"HKCU\Software\Classes\volna";
+        let _ = Command::new("reg")
+            .args(["add", proto_key, "/ve", "/t", "REG_SZ", "/d", "URL:Volna Music Protocol", "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let _ = Command::new("reg")
+            .args(["add", proto_key, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let _ = Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\volna\DefaultIcon", "/ve", "/t", "REG_SZ", "/d", &format!("\"{exe_str}\",0"), "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let _ = Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\volna\shell\open\command", "/ve", "/t", "REG_SZ", "/d", &format!("\"{exe_str}\" \"%1\""), "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
     }
 }
 
@@ -169,7 +187,7 @@ async fn run_install(
             }
         }
 
-        write_registry(&dir_str, &exe_str, &setup_str, "0.2.13");
+        write_registry(&dir_str, &exe_str, &setup_str, "0.2.17");
 
         // Сброс кэша иконок Windows, чтобы ярлыки и панель задач сразу показали новую иконку
         let _ = Command::new("ie4uinit.exe")
@@ -197,13 +215,13 @@ async fn update_from_github(
     let setup_copy = dir.join("Volna-Setup.exe");
 
     let client = reqwest::Client::builder()
-        .user_agent("Volna-Setup/0.2.13")
+        .user_agent("Volna-Setup/0.2.17")
         .build()
         .map_err(|e| e.to_string())?;
 
     let mut remote_bytes: Option<Vec<u8>> = None;
     let mut remote_is_setup = false;
-    let mut remote_tag = String::from("0.2.13");
+    let mut remote_tag = String::from("0.2.17");
 
     if let Ok(resp) = client.get(GITHUB_RELEASE_API).send().await {
         if resp.status().is_success() {

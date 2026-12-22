@@ -24,6 +24,7 @@
     PictureInPicture2,
     MoreHorizontal,
     Share2,
+    RefreshCw,
   } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
   import { thumbCover } from '../utils/covers';
@@ -452,6 +453,11 @@
               <button class="pb-mi" onclick={() => { moreOpen = false; player.shareTrack(track); }}>
                 <Share2 size={14} /> Поделиться ссылкой
               </button>
+              {#if track.source === 'spotify' || track.source === 'soundcloud'}
+                <button class="pb-mi" onclick={() => { moreOpen = false; player.switchAudioSource(); }}>
+                  <RefreshCw size={14} /> Другой источник аудио
+                </button>
+              {/if}
               <button class="pb-mi" onclick={() => { moreOpen = false; player.fullscreenOpen = true; }}>
                 <Maximize2 size={14} /> Полноэкранный плеер
               </button>

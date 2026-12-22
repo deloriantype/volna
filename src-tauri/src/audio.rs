@@ -5,7 +5,6 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::HeapRb;
 use rustfft::{num_complex::Complex, FftPlanner};
-use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -247,15 +246,67 @@ fn is_non_audio_payload(bytes: &[u8]) -> bool {
         || t.starts_with("#extm3u")
 }
 
+struct SharedBytesSource {
+    data: Arc<[u8]>,
+    pos: usize,
+}
+
+impl SharedBytesSource {
+    fn new(data: Arc<[u8]>) -> Self {
+        Self { data, pos: 0 }
+    }
+}
+
+impl std::io::Read for SharedBytesSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let avail = self.data.len().saturating_sub(self.pos);
+        let n = buf.len().min(avail);
+        if n > 0 {
+            buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            self.pos += n;
+        }
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for SharedBytesSource {
+    fn seek(&mut self, style: std::io::SeekFrom) -> std::io::Result<u64> {
+        let len = self.data.len() as i64;
+        let next = match style {
+            std::io::SeekFrom::Start(off) => off as i64,
+            std::io::SeekFrom::End(off) => len + off,
+            std::io::SeekFrom::Current(off) => self.pos as i64 + off,
+        };
+        if next < 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid seek to a negative position",
+            ));
+        }
+        self.pos = (next as usize).min(self.data.len());
+        Ok(self.pos as u64)
+    }
+}
+
+impl symphonia::core::io::MediaSource for SharedBytesSource {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.data.len() as u64)
+    }
+}
+
 fn open_probed_format(
-    bytes: &[u8],
+    bytes: Arc<[u8]>,
     codec_hint: Option<&str>,
 ) -> Result<symphonia::core::probe::ProbeResult> {
-    if is_non_audio_payload(bytes) {
+    if is_non_audio_payload(&bytes) {
         return Err(anyhow!("Payload is not an audio stream"));
     }
 
-    let sniffed = sniff_audio_ext(bytes);
+    let sniffed = sniff_audio_ext(&bytes);
     let mapped_hint = sniffed.or_else(|| {
         codec_hint.map(|ext| match ext {
             "aac" | "he-aac" => "m4a",
@@ -266,7 +317,7 @@ fn open_probed_format(
     if let Some(ext) = mapped_hint {
         let mut hint = Hint::new();
         hint.with_extension(ext);
-        let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes.to_vec())), Default::default());
+        let mss = MediaSourceStream::new(Box::new(SharedBytesSource::new(bytes.clone())), Default::default());
         if let Ok(probed) = symphonia::default::get_probe().format(
             &hint,
             mss,
@@ -277,7 +328,7 @@ fn open_probed_format(
         }
     }
 
-    let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes.to_vec())), Default::default());
+    let mss = MediaSourceStream::new(Box::new(SharedBytesSource::new(bytes)), Default::default());
     symphonia::default::get_probe()
         .format(
             &Hint::new(),
@@ -289,7 +340,7 @@ fn open_probed_format(
 }
 
 pub fn probe_playable(bytes: &[u8], codec_hint: Option<&str>) -> bool {
-    let Ok(mut probed) = open_probed_format(bytes, codec_hint) else {
+    let Ok(mut probed) = open_probed_format(Arc::from(bytes), codec_hint) else {
         return false;
     };
     let Some(track) = probed.format.default_track() else {
@@ -320,7 +371,7 @@ pub fn probe_playable(bytes: &[u8], codec_hint: Option<&str>) -> bool {
 }
 
 pub fn estimate_audio_duration_ms(bytes: &[u8], codec_hint: Option<&str>) -> Option<u64> {
-    let probed = open_probed_format(bytes, codec_hint).ok()?;
+    let probed = open_probed_format(Arc::from(bytes), codec_hint).ok()?;
     let track = probed.format.default_track()?;
     if let (Some(n_frames), Some(sr)) = (track.codec_params.n_frames, track.codec_params.sample_rate) {
         if sr > 0 && n_frames > 0 {
@@ -424,7 +475,7 @@ impl AudioEngine {
 
     pub fn play_bytes(
         &self,
-        bytes: Vec<u8>,
+        bytes: Arc<[u8]>,
         duration_hint_ms: u64,
         codec_hint: Option<String>,
     ) -> Result<()> {
@@ -482,7 +533,7 @@ impl AudioEngine {
 
 #[allow(clippy::too_many_arguments)]
 fn run_playback_thread(
-    bytes: Vec<u8>,
+    bytes: Arc<[u8]>,
     codec_hint: Option<String>,
     my_gen: u64,
     app: AppHandle,
@@ -499,7 +550,7 @@ fn run_playback_thread(
     duration_ms: Arc<AtomicU64>,
     generation: Arc<AtomicU64>,
 ) -> Result<()> {
-    let probed = open_probed_format(&bytes, codec_hint.as_deref())?;
+    let probed = open_probed_format(bytes, codec_hint.as_deref())?;
 
     let mut format = probed.format;
     let track = format
@@ -547,6 +598,7 @@ fn run_playback_thread(
     let mut reverb = StereoReverb::new(out_sr);
     let mut local_eq_ver = 0u64;
     let mut played_frac = 0.0f64;
+    let mut mono_samples = Vec::with_capacity(4096);
 
     let stream = device.build_output_stream(
         &config,
@@ -575,7 +627,10 @@ fn run_playback_thread(
             let sp_cb = f64::from_bits(speed_bits_cb.load(Ordering::Relaxed)).clamp(0.70, 1.35);
             let frame_count = data.len() / out_ch;
             last_cb_frames_cb.store(frame_count as u64, Ordering::Relaxed);
-            let mut mono_samples = Vec::with_capacity(frame_count);
+            mono_samples.clear();
+            if mono_samples.capacity() < frame_count {
+                mono_samples.reserve(frame_count - mono_samples.capacity());
+            }
             let mut actual_popped: u64 = 0;
             for chunk in data.chunks_mut(out_ch) {
                 let (mut l, mut r) = match cons.try_pop() {
@@ -659,13 +714,24 @@ fn run_playback_thread(
             if let Ok(seeked) = format.seek(symphonia::core::formats::SeekMode::Accurate, seek_to) {
                 decoder.reset();
                 flush_ring.store(true, Ordering::SeqCst);
+                if stream_started && is_playing.load(Ordering::Relaxed) {
+                    let wait_t = Instant::now();
+                    while flush_ring.load(Ordering::SeqCst)
+                        && wait_t.elapsed() < Duration::from_millis(45)
+                        && generation.load(Ordering::SeqCst) == my_gen
+                    {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                } else {
+                    flush_ring.store(false, Ordering::SeqCst);
+                }
                 let actual_sec = if let Some(tb) = codec_params.time_base {
                     let t = tb.calc_time(seeked.actual_ts);
                     t.seconds as f64 + t.frac
                 } else {
                     secs
                 };
-                let target_frame = ((actual_sec * out_sr as f64) as u64).max(0);
+                let target_frame = (actual_sec.max(0.0) * out_sr as f64) as u64;
                 played_frames.store(target_frame, Ordering::SeqCst);
                 position_ms.store((actual_sec * 1000.0) as u64, Ordering::SeqCst);
                 resample_pos = 0.0;

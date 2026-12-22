@@ -202,6 +202,9 @@ impl DpiProxy {
             if let Ok(ips) = self.query_doh(host).await {
                 if !ips.is_empty() {
                     let mut cache = self.dns_cache.lock().await;
+                    if cache.len() >= 512 {
+                        cache.clear();
+                    }
                     cache.insert(host.to_string(), (ips.clone(), Instant::now()));
                     return Ok(ips.into_iter().map(|ip| SocketAddr::new(ip, port)).collect());
                 }
@@ -293,18 +296,25 @@ impl DpiProxy {
     }
 
     async fn handle_socks5(&self, mut client: TcpStream) -> Result<()> {
+        let hs_timeout = Duration::from_secs(10);
         let mut nmethods_buf = [0u8; 1];
-        client.read_exact(&mut nmethods_buf).await?;
+        tokio::time::timeout(hs_timeout, client.read_exact(&mut nmethods_buf))
+            .await
+            .map_err(|_| anyhow!("SOCKS5 handshake timeout"))??;
         let nmethods = nmethods_buf[0] as usize;
         if nmethods > 0 {
             let mut methods = vec![0u8; nmethods];
-            client.read_exact(&mut methods).await?;
+            tokio::time::timeout(hs_timeout, client.read_exact(&mut methods))
+                .await
+                .map_err(|_| anyhow!("SOCKS5 methods timeout"))??;
         }
         // No authentication
         client.write_all(&[0x05, 0x00]).await?;
 
         let mut req_head = [0u8; 4];
-        client.read_exact(&mut req_head).await?;
+        tokio::time::timeout(hs_timeout, client.read_exact(&mut req_head))
+            .await
+            .map_err(|_| anyhow!("SOCKS5 request timeout"))??;
         if req_head[0] != 0x05 || req_head[1] != 0x01 {
             let _ = client
                 .write_all(&[0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
@@ -315,19 +325,27 @@ impl DpiProxy {
         let host = match req_head[3] {
             0x01 => {
                 let mut ip = [0u8; 4];
-                client.read_exact(&mut ip).await?;
+                tokio::time::timeout(hs_timeout, client.read_exact(&mut ip))
+                    .await
+                    .map_err(|_| anyhow!("SOCKS5 ipv4 timeout"))??;
                 std::net::Ipv4Addr::from(ip).to_string()
             }
             0x03 => {
                 let mut len_b = [0u8; 1];
-                client.read_exact(&mut len_b).await?;
+                tokio::time::timeout(hs_timeout, client.read_exact(&mut len_b))
+                    .await
+                    .map_err(|_| anyhow!("SOCKS5 domain len timeout"))??;
                 let mut dom = vec![0u8; len_b[0] as usize];
-                client.read_exact(&mut dom).await?;
+                tokio::time::timeout(hs_timeout, client.read_exact(&mut dom))
+                    .await
+                    .map_err(|_| anyhow!("SOCKS5 domain timeout"))??;
                 String::from_utf8_lossy(&dom).to_string()
             }
             0x04 => {
                 let mut ip = [0u8; 16];
-                client.read_exact(&mut ip).await?;
+                tokio::time::timeout(hs_timeout, client.read_exact(&mut ip))
+                    .await
+                    .map_err(|_| anyhow!("SOCKS5 ipv6 timeout"))??;
                 std::net::Ipv6Addr::from(ip).to_string()
             }
             _ => {
@@ -339,7 +357,9 @@ impl DpiProxy {
         };
 
         let mut port_buf = [0u8; 2];
-        client.read_exact(&mut port_buf).await?;
+        tokio::time::timeout(hs_timeout, client.read_exact(&mut port_buf))
+            .await
+            .map_err(|_| anyhow!("SOCKS5 port timeout"))??;
         let port = u16::from_be_bytes(port_buf);
 
         let cfg = self.config_snapshot();

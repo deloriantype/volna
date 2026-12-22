@@ -1,7 +1,12 @@
 use crate::models::{Artist, ArtistDetail, SoundCloudAccountInfo, Track, TrackSource};
 use anyhow::{anyhow, Result};
+use cbc::cipher::{
+    block_padding::{NoPadding, Pkcs7},
+    BlockDecryptMut, KeyIvInit,
+};
 use regex::Regex;
 use serde_json::Value;
+use std::collections::HashMap;
 
 const SC_API_V2: &str = "https://api-v2.soundcloud.com";
 
@@ -494,6 +499,27 @@ fn demux_mpeg_ts_audio(data: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+fn decrypt_aes128_cbc_segment(mut buf: Vec<u8>, key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>> {
+    if buf.is_empty() {
+        return Ok(buf);
+    }
+    if buf.len() % 16 != 0 {
+        return Err(anyhow!("Invalid AES-128 HLS segment length: {}", buf.len()));
+    }
+    let mut pkcs_buf = buf.clone();
+    if let Ok(decrypted) = cbc::Decryptor::<aes::Aes128>::new_from_slices(key, iv)
+        .map_err(|e| anyhow!("AES-128 init failed: {e}"))?
+        .decrypt_padded_mut::<Pkcs7>(&mut pkcs_buf)
+    {
+        return Ok(decrypted.to_vec());
+    }
+    let decrypted = cbc::Decryptor::<aes::Aes128>::new_from_slices(key, iv)
+        .map_err(|e| anyhow!("AES-128 init failed: {e}"))?
+        .decrypt_padded_mut::<NoPadding>(&mut buf)
+        .map_err(|e| anyhow!("AES-128 decrypt failed: {e}"))?;
+    Ok(decrypted.to_vec())
+}
+
 async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Result<Vec<u8>> {
     let resp = client.get(media_url).send().await?;
     if !resp.status().is_success() {
@@ -523,15 +549,68 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
             }
         }
 
+        #[derive(Clone)]
+        struct HlsKeySpec {
+            uri: String,
+            iv: Option<[u8; 16]>,
+        }
+
+        fn parse_ext_x_key(rest: &str, base: Option<&reqwest::Url>) -> Result<Option<HlsKeySpec>> {
+            let method = rest
+                .split(',')
+                .find_map(|part| part.trim().strip_prefix("METHOD="))
+                .map(|m| m.trim_matches('"').trim())
+                .unwrap_or("");
+            if method.eq_ignore_ascii_case("NONE") || method.is_empty() {
+                return Ok(None);
+            }
+            if !method.eq_ignore_ascii_case("AES-128") {
+                return Err(anyhow!("Поток SoundCloud защищён неподдерживаемым шифрованием"));
+            }
+            let uri_raw = rest
+                .find("URI=\"")
+                .and_then(|start| {
+                    let after = &rest[start + 5..];
+                    after.find('"').map(|end| &after[..end])
+                })
+                .ok_or_else(|| anyhow!("В HLS-потоке SoundCloud отсутствует URI ключа"))?;
+            let uri = resolve_hls_url(base, uri_raw);
+
+            let iv = rest.split(',').find_map(|part| {
+                let val = part.trim().strip_prefix("IV=")?;
+                let hex_str = val.trim().trim_start_matches("0x").trim_start_matches("0X");
+                let padded = format!("{hex_str:0>32}");
+                let decoded = hex::decode(&padded).ok()?;
+                if decoded.len() == 16 {
+                    let mut arr = [0u8; 16];
+                    arr.copy_from_slice(&decoded);
+                    Some(arr)
+                } else {
+                    None
+                }
+            });
+
+            Ok(Some(HlsKeySpec { uri, iv }))
+        }
+
         let base = reqwest::Url::parse(&active_url).ok();
         let mut init_url: Option<String> = None;
-        let mut seg_urls: Vec<String> = Vec::new();
+        let mut media_seq: u64 = 0;
+        let mut current_key: Option<HlsKeySpec> = None;
+        let mut segs: Vec<(String, u64, Option<HlsKeySpec>)> = Vec::new();
         for line in playlist.lines().map(str::trim) {
             if line.is_empty() {
                 continue;
             }
-            if line.starts_with("#EXT-X-KEY:") && !line.contains("METHOD=NONE") {
-                return Err(anyhow!("Encrypted HLS stream unsupported, trying next"));
+            if let Some(seq_str) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
+                if let Ok(parsed) = seq_str.trim().parse::<u64>() {
+                    media_seq = parsed;
+                }
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("#EXT-X-KEY:") {
+                current_key = parse_ext_x_key(rest, base.as_ref())?;
+                continue;
             }
             if let Some(rest) = line.strip_prefix("#EXT-X-MAP:") {
                 if let Some(start) = rest.find("URI=\"") {
@@ -541,12 +620,32 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
                     }
                 }
             } else if !line.starts_with('#') {
-                seg_urls.push(resolve_hls_url(base.as_ref(), line));
+                let seq_num = media_seq + segs.len() as u64;
+                segs.push((resolve_hls_url(base.as_ref(), line), seq_num, current_key.clone()));
             }
         }
 
-        if seg_urls.is_empty() {
+        if segs.is_empty() {
             return Err(anyhow!("Empty SoundCloud HLS playlist"));
+        }
+
+        let mut key_cache: HashMap<String, [u8; 16]> = HashMap::new();
+        for (_, _, key_opt) in &segs {
+            if let Some(spec) = key_opt {
+                if !key_cache.contains_key(&spec.uri) {
+                    let kresp = client.get(&spec.uri).send().await?;
+                    if !kresp.status().is_success() {
+                        return Err(anyhow!("SoundCloud HLS key HTTP {}", kresp.status()));
+                    }
+                    let kbytes = kresp.bytes().await?;
+                    if kbytes.len() != 16 {
+                        return Err(anyhow!("Invalid SoundCloud HLS key length: {}", kbytes.len()));
+                    }
+                    let mut arr = [0u8; 16];
+                    arr.copy_from_slice(&kbytes);
+                    key_cache.insert(spec.uri.clone(), arr);
+                }
+            }
         }
 
         let mut out = Vec::new();
@@ -558,18 +657,30 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
             let b = init_resp.bytes().await?;
             out.extend_from_slice(&b);
         }
-        for chunk in seg_urls.chunks(8) {
+        for chunk in segs.chunks(16) {
             let mut handles = Vec::with_capacity(chunk.len());
-            for seg in chunk {
+            for (seg, seq_num, key_opt) in chunk {
                 let c = client.clone();
                 let u = seg.clone();
+                let seq = *seq_num;
+                let kspec = key_opt.clone().and_then(|s| {
+                    key_cache.get(&s.uri).map(|k| (*k, s.iv))
+                });
                 handles.push(tokio::spawn(async move {
-                    let resp = c.get(&u).send().await?;
+                    let resp = c
+                        .get(&u)
+                        .timeout(std::time::Duration::from_secs(12))
+                        .send()
+                        .await?;
                     if !resp.status().is_success() {
                         return Err(anyhow!("SoundCloud HLS seg HTTP {}", resp.status()));
                     }
-                    let b = resp.bytes().await?;
-                    Ok::<Vec<u8>, anyhow::Error>(b.to_vec())
+                    let mut b = resp.bytes().await?.to_vec();
+                    if let Some((key, iv_opt)) = kspec {
+                        let iv = iv_opt.unwrap_or_else(|| (seq as u128).to_be_bytes());
+                        b = decrypt_aes128_cbc_segment(b, &key, &iv)?;
+                    }
+                    Ok::<Vec<u8>, anyhow::Error>(b)
                 }));
             }
             for h in handles {
@@ -603,6 +714,7 @@ pub async fn fetch_track_audio_bytes_with_fallback(
     let fetch_track = |c: &reqwest::Client, cid_val: &str| {
         let mut r = c
             .get(format!("{SC_API_V2}/tracks/{raw_id}"))
+            .timeout(std::time::Duration::from_secs(7))
             .query(&[("client_id", cid_val)]);
         if !oauth_token.trim().is_empty() {
             r = r.header("Authorization", format!("OAuth {oauth_token}"));
@@ -660,10 +772,15 @@ pub async fn fetch_track_audio_bytes_with_fallback(
                             .and_then(|f| f.get("mime_type"))
                             .and_then(|m| m.as_str())
                             .unwrap_or("");
-                        if u.contains("encrypted") || mime.contains("encrypted") || mime.contains("opus") {
+                        let is_encrypted = u.contains("encrypted") || mime.contains("encrypted");
+                        if mime.contains("opus") {
                             continue;
                         }
-                        let (prio, codec) = if proto == "progressive" && (mime.contains("mpeg") || mime.contains("mp3")) {
+                        let (prio, codec) = if is_encrypted && (mime.contains("mpeg") || mime.contains("mp3")) {
+                            (8, "mp3")
+                        } else if is_encrypted {
+                            (9, "m4a")
+                        } else if proto == "progressive" && (mime.contains("mpeg") || mime.contains("mp3")) {
                             (0, "mp3")
                         } else if proto == "hls" && (mime.contains("mpeg") || mime.contains("mp3")) {
                             (1, "mp3")
@@ -820,9 +937,34 @@ pub async fn get_artist_detail(
     let followers = u_json.get("followers_count").and_then(|v| v.as_u64());
 
     let mut top_tracks = Vec::new();
+    let mut featured_releases = Vec::new();
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     if let Some(arr) = t_json.get("collection").and_then(|c| c.as_array()) {
         for item in arr {
             if let Some(t) = parse_sc_track(item) {
+                if featured_releases.len() < 3 {
+                    let rdate = item
+                        .get("release_date")
+                        .or_else(|| item.get("display_date"))
+                        .or_else(|| item.get("created_at"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.chars().take(10).collect::<String>());
+                    let upcoming = rdate
+                        .as_deref()
+                        .map(|d| d.len() >= 10 && d > today.as_str())
+                        .unwrap_or(false);
+                    featured_releases.push(crate::models::ArtistReleaseCard {
+                        id: t.id.clone(),
+                        source: TrackSource::Soundcloud,
+                        title: t.title.clone(),
+                        artist_name: name.clone(),
+                        cover_url: t.cover_url.clone(),
+                        release_type: "Трек".to_string(),
+                        release_date: rdate,
+                        upcoming,
+                        track: Some(t.clone()),
+                    });
+                }
                 top_tracks.push(t);
             }
         }
@@ -849,6 +991,8 @@ pub async fn get_artist_detail(
         tracks_count,
         top_tracks,
         albums: vec![],
+        featured_releases,
+        similar_artists: vec![],
     })
 }
 
@@ -1111,6 +1255,55 @@ pub async fn set_artist_follow(
     Err(last_err)
 }
 
+pub async fn resolve_url(
+    client: &reqwest::Client,
+    alt_client: Option<&reqwest::Client>,
+    client_id: &str,
+    oauth_token: &str,
+    url: &str,
+) -> Result<Value> {
+    let mut active_cid = client_id.to_string();
+    if active_cid.trim().is_empty() {
+        if let Ok(found) = discover_client_id(client).await {
+            active_cid = found;
+        } else if let Some(alt) = alt_client {
+            if let Ok(found) = discover_client_id(alt).await {
+                active_cid = found;
+            }
+        }
+    }
+
+    let send_req = |c: &reqwest::Client, cid_val: &str| {
+        let mut r = c
+            .get(format!("{SC_API_V2}/resolve"))
+            .query(&[("url", url), ("client_id", cid_val)]);
+        if !oauth_token.trim().is_empty() {
+            r = r.header("Authorization", format!("OAuth {oauth_token}"));
+        }
+        r
+    };
+
+    let mut api_client = client;
+    let mut resp_res = send_req(api_client, &active_cid).send().await;
+    if resp_res.is_err() {
+        if let Some(alt) = alt_client {
+            api_client = alt;
+            resp_res = send_req(api_client, &active_cid).send().await;
+        }
+    }
+    let mut resp = resp_res?;
+    if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 {
+        if let Ok(fresh_cid) = discover_client_id(api_client).await {
+            active_cid = fresh_cid;
+            resp = send_req(api_client, &active_cid).send().await?;
+        }
+    }
+    if !resp.status().is_success() {
+        return Err(anyhow!("SoundCloud resolve HTTP {}", resp.status()));
+    }
+    Ok(resp.json::<Value>().await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1149,5 +1342,25 @@ mod tests {
         assert_eq!(es[0], 0xFF);
         assert_eq!(es[1], 0xFB);
         assert_eq!(es.len(), (188 - 13) + (188 - 4));
+    }
+
+    #[test]
+    fn aes128_hls_decrypt_roundtrip() {
+        use cbc::cipher::BlockEncryptMut;
+        let key: [u8; 16] = *b"0123456789abcdef";
+        let seq: u64 = 42;
+        let iv: [u8; 16] = (seq as u128).to_be_bytes();
+        let plain = b"Hello SoundCloud AES-128 HLS audio segment!";
+        let mut buf = vec![0u8; plain.len() + 16];
+        buf[..plain.len()].copy_from_slice(plain);
+        let enc_len = cbc::Encryptor::<aes::Aes128>::new_from_slices(&key, &iv)
+            .unwrap()
+            .encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len())
+            .unwrap()
+            .len();
+        buf.truncate(enc_len);
+
+        let dec = decrypt_aes128_cbc_segment(buf, &key, &iv).expect("decrypt should succeed");
+        assert_eq!(dec, plain);
     }
 }

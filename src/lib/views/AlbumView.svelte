@@ -6,6 +6,7 @@
 
   let detail = $state<AlbumDetail | null>(null);
   let loading = $state(false);
+  let reqSeq = 0;
   const bi = $derived(player.addons.betterinfo);
   const totalDurSec = $derived(
     detail ? Math.round(detail.tracks.reduce((acc, t) => acc + t.duration_ms, 0) / 1000) : 0
@@ -14,14 +15,17 @@
   $effect(() => {
     const id = player.selectedAlbumId;
     if (!id) return;
+    const seq = ++reqSeq;
     loading = true;
     invoke<AlbumDetail>('get_album_detail', { albumId: id })
       .then((res) => {
-        detail = res;
+        if (seq === reqSeq) detail = res;
       })
-      .catch((e) => player.showToast(`Ошибка загрузки альбома: ${e}`))
+      .catch((e) => {
+        if (seq === reqSeq) player.showToast(`Ошибка загрузки альбома: ${e}`);
+      })
       .finally(() => {
-        loading = false;
+        if (seq === reqSeq) loading = false;
       });
   });
 </script>

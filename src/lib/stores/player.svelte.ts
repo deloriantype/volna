@@ -37,6 +37,18 @@ export interface AlbumDetail {
   tracks: Track[];
 }
 
+export interface ArtistReleaseCard {
+  id: string;
+  source: 'yandex' | 'soundcloud' | 'spotify';
+  title: string;
+  artist_name: string;
+  cover_url?: string;
+  release_type: string;
+  release_date?: string;
+  upcoming: boolean;
+  track?: Track | null;
+}
+
 export interface ArtistDetail {
   id: string;
   source: 'yandex' | 'soundcloud' | 'spotify';
@@ -51,6 +63,8 @@ export interface ArtistDetail {
   tracks_count?: number;
   top_tracks: Track[];
   albums: Album[];
+  featured_releases?: ArtistReleaseCard[];
+  similar_artists?: Artist[];
 }
 
 export interface CustomPlaylist {
@@ -413,7 +427,11 @@ class PlayerStore {
     return this.navIndex < this.navHistory.length - 1;
   }
 
+  private initialized = false;
+
   async init() {
+    if (this.initialized) return;
+    this.initialized = true;
     try {
       const savedSkin = localStorage.getItem('volna-skin') as typeof this.skin | null;
       if (savedSkin && ['apple-dark', 'apple-light', 'persona-dark', 'persona-light'].includes(savedSkin)) {
@@ -468,6 +486,20 @@ class PlayerStore {
     if (s.auto_update !== false) {
       setTimeout(() => this.checkAndAutoUpdate(), 2500);
     }
+
+    await listen<string>('volna-deep-link', (ev) => {
+      if (ev.payload) {
+        this.openExternalUrl(ev.payload);
+      }
+    });
+
+    invoke<string | null>('take_pending_deep_link')
+      .then((pending) => {
+        if (pending) {
+          this.openExternalUrl(pending);
+        }
+      })
+      .catch(() => {});
 
     await listen<AudioTelemetry>('audio-telemetry', (ev) => {
       this.telemetry = ev.payload;
@@ -1346,8 +1378,11 @@ class PlayerStore {
     return this.waveExtendPromise;
   }
 
+  private altSourceIndex = 0;
+
   async playTrack(track: Track, list?: Track[], idx?: number, fromWave?: boolean) {
     const seq = ++this.playSeq;
+    this.altSourceIndex = 0;
     if (list) {
       const sameQueue = list === this.queue;
       this.queue = list;
@@ -1402,7 +1437,13 @@ class PlayerStore {
       if (msg.includes('CANCELLED')) {
         return;
       } else if (msg.includes('SLOPLESS_SKIP')) {
-        this.next();
+        const maxSkips = Math.min(this.queue.length, 10);
+        if (this.consecutiveErrors < maxSkips && this.queue.length > 1) {
+          this.consecutiveErrors += 1;
+          this.next();
+        } else {
+          this.isPlaying = false;
+        }
       } else {
         this.showToast(`Ошибка воспроизведения: ${msg}`);
         if (this.consecutiveErrors < 3 && this.queue.length > 1) {
@@ -1410,8 +1451,36 @@ class PlayerStore {
           setTimeout(() => {
             if (seq === this.playSeq) this.next();
           }, 350);
+        } else {
+          this.isPlaying = false;
         }
       }
+    } finally {
+      if (seq === this.playSeq) {
+        this.isLoadingTrack = false;
+      }
+    }
+  }
+
+  async switchAudioSource() {
+    const track = this.currentTrack;
+    if (!track) return;
+    const seq = ++this.playSeq;
+    this.altSourceIndex += 1;
+    this.isLoadingTrack = true;
+    this.showToast(`Пробую другой источник аудио (#${this.altSourceIndex})...`);
+    try {
+      const updated = await invoke<Track>('play_track', {
+        track,
+        altIndex: this.altSourceIndex,
+      });
+      if (seq !== this.playSeq) return;
+      this.currentTrack = updated;
+      this.isPlaying = true;
+      this.showToast('Источник аудио переключён');
+    } catch (e) {
+      if (seq !== this.playSeq) return;
+      this.showToast(`Другой источник не найден: ${String(e)}`);
     } finally {
       if (seq === this.playSeq) {
         this.isLoadingTrack = false;
@@ -1507,7 +1576,13 @@ class PlayerStore {
     }
     let nextIdx: number;
     if (this.shuffle) {
-      nextIdx = Math.floor(Math.random() * this.queue.length);
+      if (this.queue.length <= 1) {
+        nextIdx = 0;
+      } else {
+        do {
+          nextIdx = Math.floor(Math.random() * this.queue.length);
+        } while (nextIdx === this.queueIndex);
+      }
     } else {
       nextIdx = this.queueIndex + 1;
       if (nextIdx >= this.queue.length) {
@@ -1559,6 +1634,42 @@ class PlayerStore {
     }
     const q = encodeURIComponent(`${track.artists[0]?.name ?? ''} ${track.title}`.trim());
     return `https://soundcloud.com/search?q=${q}`;
+  }
+
+  getTrackVolnaUrl(track: Track): string {
+    if (track.source === 'yandex') {
+      const cleanId = track.id.replace(/^ym:/, '');
+      return `volna://track/yandex/${cleanId}`;
+    }
+    if (track.source === 'spotify') {
+      const cleanId = track.id.replace(/^sp:/, '').replace(/^spotify:track:/, '');
+      return `volna://track/spotify/${cleanId}`;
+    }
+    const cleanId = track.id.replace(/^sc:/, '');
+    return `volna://track/soundcloud/${cleanId}`;
+  }
+
+  async openExternalUrl(rawUrl: string) {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return;
+    this.showToast('Открытие ссылки в Volna...');
+    try {
+      const res = await invoke<
+        | { kind: 'track'; track: Track }
+        | { kind: 'album'; album_id: string }
+        | { kind: 'artist'; source: 'yandex' | 'soundcloud' | 'spotify'; artist_id: string }
+      >('resolve_external_url', { url: trimmed });
+
+      if (res.kind === 'track') {
+        await this.playTrack(res.track, [res.track], 0, false);
+      } else if (res.kind === 'album') {
+        this.openAlbum(res.album_id);
+      } else if (res.kind === 'artist') {
+        this.openArtist(res.source, res.artist_id);
+      }
+    } catch (e) {
+      this.showToast(`Не удалось открыть ссылку: ${String(e)}`);
+    }
   }
 
   async shareTrack(track: Track) {
@@ -1685,6 +1796,7 @@ class PlayerStore {
       this.likedIds = rollback;
       this.updateLikedListCache(track, was);
       this.showToast(`Ошибка лайка: ${e}`);
+      return was;
     }
     return !was;
   }

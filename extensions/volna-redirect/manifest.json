@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Volna Direct Redirect",
+  "version": "0.2.17",
+  "description": "Мгновенно перенаправляет ссылки Spotify, Яндекс Музыки и SoundCloud в приложение Volna и закрывает лишнюю вкладку.",
+  "icons": {
+    "32": "icons/32x32.png",
+    "128": "icons/128x128.png"
+  },
+  "permissions": ["storage"],
+  "action": {
+    "default_icon": {
+      "32": "icons/32x32.png",
+      "128": "icons/128x128.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "Volna Direct Redirect"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "redirect@volna.music",
+      "strict_min_version": "109.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://open.spotify.com/track/*",
+        "*://open.spotify.com/intl-*/track/*",
+        "*://open.spotify.com/artist/*",
+        "*://open.spotify.com/intl-*/artist/*",
+        "*://music.yandex.ru/track/*",
+        "*://music.yandex.ru/album/*/track/*",
+        "*://music.yandex.ru/album/*",
+        "*://music.yandex.ru/artist/*",
+        "*://soundcloud.com/*/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

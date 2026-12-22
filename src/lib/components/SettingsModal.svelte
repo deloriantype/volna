@@ -248,6 +248,26 @@
     }
   }
 
+  let extBusy = $state(false);
+  let extPath = $state('');
+
+  async function exportExtension() {
+    if (extBusy) return;
+    extBusy = true;
+    try {
+      const dir = await invoke<string>('export_browser_extension');
+      extPath = dir;
+      try {
+        await navigator.clipboard.writeText(dir);
+      } catch {}
+      player.showToast('Папка расширения открыта и путь скопирован');
+    } catch (e) {
+      player.showToast(`Ошибка экспорта расширения: ${e}`);
+    } finally {
+      extBusy = false;
+    }
+  }
+
   async function testDpi() {
     if (!draft || dpiTesting || dpiAutoSelecting) return;
     dpiTesting = true;
@@ -1018,7 +1038,7 @@
         {:else if tab === 'updates'}
           <div class="mod-box">
             <p class="hint">
-              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.13'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
+              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.17'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
             </p>
             <label class="chk" style="margin: 2px 0 6px;">
               <input
@@ -1049,6 +1069,27 @@
             {#if updateInfo?.has_update && updateInfo.notes}
               <pre class="hint" style="white-space:pre-wrap; font-family:inherit; opacity:0.85;">{updateInfo.notes}</pre>
             {/if}
+          </div>
+
+          <div class="mod-box" style="margin-top:12px;">
+            <p class="hint" style="margin-bottom:8px;">
+              <b>Расширение для браузера</b> — автоматически открывает ссылки Spotify, Яндекс Музыки и SoundCloud (из Telegram, Discord и др.) сразу в Volna и закрывает вкладку. В самом расширении есть переключатель Вкл/Выкл.
+            </p>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button class="sec-btn" onclick={exportExtension} disabled={extBusy}>
+                {extBusy ? 'Подготовка...' : 'Установить расширение (открыть папку)'}
+              </button>
+            </div>
+            {#if extPath}
+              <p class="hint" style="margin-top:8px; word-break:break-all;">
+                Папка: <code>{extPath}</code>
+              </p>
+            {/if}
+            <p class="hint" style="margin-top:6px; opacity:0.85;">
+              1. Нажми кнопку выше (откроется папка и скопируется путь).<br />
+              2. Открой <code>chrome://extensions</code> (или <code>edge://extensions</code>) и включи «Режим разработчика».<br />
+              3. Нажми «Загрузить распакованное расширение» и выбери открывшуюся папку.
+            </p>
           </div>
         {/if}
       </div>

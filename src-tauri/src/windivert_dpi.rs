@@ -15,9 +15,23 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[cfg(target_os = "windows")]
-const ZAPRET_RAW_BASE: &str = "https://github.com/bol-van/zapret-win-bundle/raw/master/zapret-winws";
+const ZAPRET_RAW_BASE: &str = "https://github.com/bol-van/zapret-win-bundle/raw/12ca9245f2bac518ad412268e1387698f12e89d5/zapret-winws";
 #[cfg(target_os = "windows")]
-const REQUIRED_FILES: [&str; 4] = ["winws.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll"];
+const REQUIRED_FILES: [(&str, &str); 4] = [
+    ("winws.exe", "2da71e80878dc270ac83f5893ecbb841f9752a57f1da8ff9325636b4346bc632"),
+    ("WinDivert.dll", "16abd6a029e65557c6a309bea7b13bf81fff4e193567582e1cddbf6719f323e0"),
+    ("WinDivert64.sys", "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2"),
+    ("cygwin1.dll", "103104a52e5293ce418944725df19e2bf81ad9269b9a120d71d39028e821499b"),
+];
+
+#[cfg(target_os = "windows")]
+fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let actual = hex::encode(hasher.finalize());
+    actual.eq_ignore_ascii_case(expected_hex)
+}
 
 #[cfg(target_os = "windows")]
 const MUSIC_HOSTS: &str = "\
@@ -69,7 +83,7 @@ pub fn is_installed() -> bool {
     #[cfg(target_os = "windows")]
     {
         let dir = zapret_dir();
-        return REQUIRED_FILES.iter().all(|f| dir.join(f).exists());
+        return REQUIRED_FILES.iter().all(|(f, _)| dir.join(f).exists());
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -125,10 +139,14 @@ pub async fn download_binaries(client: &reqwest::Client) -> Result<()> {
             .build()
             .unwrap_or_else(|_| client.clone());
 
-        for file in REQUIRED_FILES {
+        for (file, expected_hash) in REQUIRED_FILES {
             let dst = dir.join(file);
             if dst.exists() {
-                continue;
+                if let Ok(existing) = std::fs::read(&dst) {
+                    if verify_sha256(&existing, expected_hash) {
+                        continue;
+                    }
+                }
             }
             let url = format!("{ZAPRET_RAW_BASE}/{file}");
             let resp = dl_client
@@ -147,6 +165,9 @@ pub async fn download_binaries(client: &reqwest::Client) -> Result<()> {
                 && !bytes.starts_with(b"MZ")
             {
                 return Err(anyhow!("Файл {file} не является валидным PE-бинарником"));
+            }
+            if !verify_sha256(&bytes, expected_hash) {
+                return Err(anyhow!("Ошибка проверки SHA-256 файла {file}"));
             }
             std::fs::write(&dst, &bytes)?;
         }
@@ -199,10 +220,16 @@ pub fn start(preset: &str) -> Result<()> {
         if !is_installed() {
             return Err(anyhow!("Компоненты WinDivert не скачаны"));
         }
+        let dir = zapret_dir();
+        for (file, expected_hash) in REQUIRED_FILES {
+            let bytes = std::fs::read(dir.join(file))
+                .map_err(|_| anyhow!("Не удалось прочитать {file} для проверки SHA-256"))?;
+            if !verify_sha256(&bytes, expected_hash) {
+                return Err(anyhow!("Несовпадение SHA-256 для {file} — переустановите WinDivert"));
+            }
+        }
         let hostlist = ensure_hostlist()?;
         stop()?;
-
-        let dir = zapret_dir();
         let winws = dir.join("winws.exe");
         let args = preset_args(preset, &hostlist.to_string_lossy());
         let ps_args = args
@@ -252,23 +279,24 @@ pub fn stop() -> Result<()> {
         let ps_stop = format!(
             "Get-CimInstance Win32_Process -Filter \"Name='winws.exe'\" | Where-Object {{ $_.ExecutablePath -eq '{target_exe}' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
         );
+        let encode_ps = |script: &str| -> String {
+            use base64::Engine;
+            let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+            base64::engine::general_purpose::STANDARD.encode(utf16)
+        };
+        let encoded_stop = encode_ps(&ps_stop);
         let _ = Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_stop])
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", &encoded_stop])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         std::thread::sleep(std::time::Duration::from_millis(200));
         if is_running() {
             let ps_elevated = format!(
-                "Start-Process powershell -ArgumentList '-NoProfile','-WindowStyle','Hidden','-Command',\"Get-CimInstance Win32_Process -Filter \\\"Name='winws.exe'\\\" | Where-Object {{ `$_.ExecutablePath -eq '{target_exe}' }} | ForEach-Object {{ Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }}\" -Verb RunAs -WindowStyle Hidden -Wait"
+                "Start-Process powershell -ArgumentList '-NoProfile','-WindowStyle','Hidden','-EncodedCommand','{encoded_stop}' -Verb RunAs -WindowStyle Hidden -Wait"
             );
+            let encoded_elevated = encode_ps(&ps_elevated);
             let _ = Command::new("powershell")
-                .args([
-                    "-NoProfile",
-                    "-WindowStyle",
-                    "Hidden",
-                    "-Command",
-                    &ps_elevated,
-                ])
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", &encoded_elevated])
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();
         }

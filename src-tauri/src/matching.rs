@@ -118,6 +118,14 @@ const VARIANT_TOKENS: &[(&str, u32)] = &[
     ("trailer", 65536),
     ("concert", 64),
     ("lesson", 8192),
+    ("gameplay", 131072),
+    ("cutscene", 131072),
+    ("walkthrough", 131072),
+    ("playthrough", 131072),
+    ("gamerip", 131072),
+    ("sfx", 131072),
+    ("amv", 131072),
+    ("pv", 131072),
 ];
 
 const VARIANT_PHRASES: &[(&str, u32)] = &[
@@ -129,6 +137,12 @@ const VARIANT_PHRASES: &[(&str, u32)] = &[
     ("type beat", 8192),
     ("1 hour", 128),
     ("slowed + reverb", 128),
+    ("game rip", 131072),
+    ("game version", 131072),
+    ("sound effects", 131072),
+    ("with sfx", 131072),
+    ("in-game", 131072),
+    ("in game", 131072),
 ];
 
 fn variant_flags(s: &str) -> u32 {
@@ -200,34 +214,47 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
         let union = ta.union(&tb).count() as f32;
         0.65 * (inter / union.max(1.0)) + 0.35 * (inter / ta.len() as f32)
     };
-    let mut title_sim = calc_title_sim(&q_title, &c_title);
-    for sep in [" - ", " — "] {
-        if let Some((left, right)) = title.split_once(sep) {
-            let nl = normalize_text(left);
-            let nr = normalize_text(right);
-            if !nl.is_empty() {
-                title_sim = title_sim.max(calc_title_sim(&nl, &c_title));
-            }
-            if !nr.is_empty() {
-                title_sim = title_sim.max(calc_title_sim(&nr, &c_title));
+
+    let collect_variants = |raw: &str, base_norm: &str| -> Vec<String> {
+        let mut vars = Vec::new();
+        if !base_norm.is_empty() {
+            vars.push(base_norm.to_string());
+        }
+        for sep in [" - ", " — "] {
+            if let Some((left, right)) = raw.split_once(sep) {
+                let nl = normalize_text(left);
+                if !nl.is_empty() && !vars.contains(&nl) {
+                    vars.push(nl);
+                }
+                if variant_flags(right) == 0 {
+                    let nr = normalize_text(right);
+                    if !nr.is_empty() && !vars.contains(&nr) {
+                        vars.push(nr);
+                    }
+                }
             }
         }
-    }
-    if !q_artist.is_empty() && !q_title.is_empty() {
-        let art_toks = tokens(&q_artist);
-        let title_toks = tokens(&q_title);
-        let stripped: Vec<&str> = c_title
-            .split_whitespace()
-            .filter(|w| !art_toks.contains(w) || title_toks.contains(w))
-            .collect();
-        if !stripped.is_empty() && stripped.len() < c_title.split_whitespace().count() {
-            let ta = title_toks;
-            let tb: HashSet<&str> = stripped.into_iter().collect();
-            let inter = ta.intersection(&tb).count() as f32;
-            let union = ta.union(&tb).count() as f32;
-            let sim2 = 0.65 * (inter / union.max(1.0)) + 0.35 * (inter / ta.len() as f32);
-            if sim2 > title_sim {
-                title_sim = sim2;
+        vars
+    };
+
+    let q_variants = collect_variants(title, &q_title);
+    let c_variants = collect_variants(&candidate.title, &c_title);
+
+    let mut title_sim = 0.0f32;
+    let art_toks = tokens(&q_artist);
+    for qv in &q_variants {
+        let q_toks = tokens(qv);
+        for cv in &c_variants {
+            title_sim = title_sim.max(calc_title_sim(qv, cv));
+            if !art_toks.is_empty() {
+                let stripped: Vec<&str> = cv
+                    .split_whitespace()
+                    .filter(|w| !art_toks.contains(w) || q_toks.contains(w))
+                    .collect();
+                if !stripped.is_empty() && stripped.len() < cv.split_whitespace().count() {
+                    let stripped_str = stripped.join(" ");
+                    title_sim = title_sim.max(calc_title_sim(qv, &stripped_str));
+                }
             }
         }
     }
@@ -269,7 +296,61 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
         0.5
     };
 
-    0.55 * title_sim + 0.33 * artist_sim + 0.12 * dur_sim
+    let mut score = 0.55 * title_sim + 0.33 * artist_sim + 0.12 * dur_sim;
+    let q_lower = title.to_lowercase();
+    let cand_lower = candidate.title.to_lowercase();
+    let cand_art_lower = cand_artists.to_lowercase();
+    let is_mv = ["music video", "official video", "official mv", "video clip", "(mv)", "[mv]"]
+        .iter()
+        .any(|m| cand_lower.contains(m) && !q_lower.contains(m));
+    if is_mv {
+        score -= 0.22;
+    }
+    let is_fan_lyrics = [
+        "(lyrics)",
+        "[lyrics]",
+        "lyric video",
+        "lyrics video",
+        "sub español",
+        "theme song",
+        "リリックビデオ",
+        "歌詞",
+    ]
+    .iter()
+    .any(|m| cand_lower.contains(m) && !q_lower.contains(m));
+    if is_fan_lyrics {
+        score -= 0.16;
+    }
+    if cand_art_lower.contains("- topic") {
+        score += 0.15;
+    } else if cand_lower.contains("official audio") {
+        score += 0.10;
+    }
+    score.max(0.0)
+}
+
+/// Returns indices of all matching available candidates (score >= 0.62) sorted best-first.
+pub fn rank_matches(
+    candidates: &[Track],
+    title: &str,
+    artist: &str,
+    duration_ms: u64,
+) -> Vec<usize> {
+    let mut scored: Vec<(usize, f32)> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.available)
+        .filter_map(|(i, c)| {
+            let score = candidate_score(c, title, artist, duration_ms);
+            if score >= 0.62 {
+                Some((i, score))
+            } else {
+                None
+            }
+        })
+        .collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    scored.into_iter().map(|(i, _)| i).collect()
 }
 
 /// Returns the index of the best matching available candidate, if any is good enough.
@@ -279,20 +360,7 @@ pub fn pick_best_match(
     artist: &str,
     duration_ms: u64,
 ) -> Option<usize> {
-    let mut best: Option<(usize, f32)> = None;
-    for (i, c) in candidates.iter().enumerate() {
-        if !c.available {
-            continue;
-        }
-        let score = candidate_score(c, title, artist, duration_ms);
-        if score <= 0.0 {
-            continue;
-        }
-        if best.map_or(true, |(_, bs)| score > bs) {
-            best = Some((i, score));
-        }
-    }
-    best.filter(|(_, s)| *s >= 0.62).map(|(i, _)| i)
+    rank_matches(candidates, title, artist, duration_ms).into_iter().next()
 }
 
 #[cfg(test)]
@@ -452,5 +520,58 @@ mod tests {
     fn rejects_short_title_inside_different_song() {
         let candidates = vec![track("Run This Town", "Artist", 200_000)];
         assert_eq!(pick_best_match(&candidates, "Run", "Artist", 200_000), None);
+    }
+
+    #[test]
+    fn spotify_remix_matches_soundcloud_artist_prefixed_remix() {
+        let candidates = vec![track(
+            "Black Coast - TRNDSTTR (Lucian Remix) [feat. M. Maggie]",
+            "Lucian",
+            179_000,
+        )];
+        assert_eq!(
+            pick_best_match(
+                &candidates,
+                "Trndsttr (feat. M. Maggie) - Lucian Remix",
+                "Black Coast, M. Maggie, Lucian",
+                179_000,
+            ),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn prefers_official_audio_over_music_video_and_rejects_gameplay() {
+        let candidates = vec![
+            track("STRANGER THAN HEAVEN (Gameplay Trailer)", "RGG Studio", 231_000),
+            track("STRANGER THAN HEAVEN (Official Music Video)", "Snoop Dogg, Tori Kelly, Satoshi Fujihara, Ado", 231_000),
+            track("STRANGER THAN HEAVEN", "Snoop Dogg - Topic", 231_000),
+        ];
+        assert_eq!(
+            pick_best_match(
+                &candidates,
+                "STRANGER THAN HEAVEN",
+                "Snoop Dogg, Tori Kelly, Satoshi Fujihara, Ado",
+                231_000,
+            ),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn prefers_topic_over_fan_lyrics_upload() {
+        let candidates = vec![
+            track("STRANGER THAN HEAVEN - Theme Song by Snoop Dogg (Lyrics)", "FanChannel", 231_000),
+            track("STRANGER THAN HEAVEN", "Snoop Dogg - Topic", 231_000),
+        ];
+        assert_eq!(
+            pick_best_match(
+                &candidates,
+                "STRANGER THAN HEAVEN",
+                "Snoop Dogg, Tori Kelly, Satoshi Fujihara, Ado",
+                231_000,
+            ),
+            Some(1)
+        );
     }
 }

@@ -5,6 +5,147 @@ use rusqlite::{params, Connection};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(target_os = "windows")]
+mod dpapi {
+    use base64::Engine;
+    use std::ffi::c_void;
+    use std::ptr;
+
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+
+    const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+
+    #[link(name = "crypt32")]
+    extern "system" {
+        fn CryptProtectData(
+            p_data_in: *const DataBlob,
+            sz_data_descr: *const u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut c_void,
+            p_prompt_struct: *mut c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+
+        fn CryptUnprotectData(
+            p_data_in: *const DataBlob,
+            ppsz_data_descr: *mut *mut u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut c_void,
+            p_prompt_struct: *mut c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LocalFree(hmem: *mut c_void) -> *mut c_void;
+    }
+
+    pub fn encrypt(plain: &str) -> String {
+        if plain.is_empty() {
+            return String::new();
+        }
+        let mut input = plain.as_bytes().to_vec();
+        let in_blob = DataBlob {
+            cb_data: input.len() as u32,
+            pb_data: input.as_mut_ptr(),
+        };
+        let mut out_blob = DataBlob {
+            cb_data: 0,
+            pb_data: ptr::null_mut(),
+        };
+        let ok = unsafe {
+            CryptProtectData(
+                &in_blob,
+                ptr::null(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out_blob,
+            )
+        };
+        if ok == 0 || out_blob.pb_data.is_null() {
+            return plain.to_string();
+        }
+        let enc_slice = unsafe {
+            std::slice::from_raw_parts(out_blob.pb_data, out_blob.cb_data as usize)
+        };
+        let b64 = base64::engine::general_purpose::STANDARD.encode(enc_slice);
+        unsafe {
+            LocalFree(out_blob.pb_data as *mut c_void);
+        }
+        format!("dpapi:{b64}")
+    }
+
+    pub fn decrypt(stored: &str) -> String {
+        let Some(b64) = stored.strip_prefix("dpapi:") else {
+            return stored.to_string();
+        };
+        let Ok(mut raw) = base64::engine::general_purpose::STANDARD.decode(b64) else {
+            return String::new();
+        };
+        let in_blob = DataBlob {
+            cb_data: raw.len() as u32,
+            pb_data: raw.as_mut_ptr(),
+        };
+        let mut out_blob = DataBlob {
+            cb_data: 0,
+            pb_data: ptr::null_mut(),
+        };
+        let ok = unsafe {
+            CryptUnprotectData(
+                &in_blob,
+                ptr::null_mut(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out_blob,
+            )
+        };
+        if ok == 0 || out_blob.pb_data.is_null() {
+            return String::new();
+        }
+        let dec_slice = unsafe {
+            std::slice::from_raw_parts(out_blob.pb_data, out_blob.cb_data as usize)
+        };
+        let out = String::from_utf8_lossy(dec_slice).to_string();
+        unsafe {
+            LocalFree(out_blob.pb_data as *mut c_void);
+        }
+        out
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod dpapi {
+    pub fn encrypt(plain: &str) -> String {
+        plain.to_string()
+    }
+    pub fn decrypt(stored: &str) -> String {
+        stored.to_string()
+    }
+}
+
+fn transform_secret_fields(s: &mut AppSettings, encrypt: bool) {
+    let f = if encrypt { dpapi::encrypt } else { dpapi::decrypt };
+    s.yandex_token = f(&s.yandex_token);
+    s.soundcloud_oauth_token = f(&s.soundcloud_oauth_token);
+    s.soundcloud_cookies = f(&s.soundcloud_cookies);
+    s.spotify_access_token = f(&s.spotify_access_token);
+    s.spotify_refresh_token = f(&s.spotify_refresh_token);
+    s.spotify_sp_dc = f(&s.spotify_sp_dc);
+    s.spotify_web_cookies = f(&s.spotify_web_cookies);
+    s.spotify_client_secret = f(&s.spotify_client_secret);
+}
+
 pub struct Database {
     conn: Mutex<Connection>,
 }
@@ -86,13 +227,19 @@ impl Database {
             |row| row.get(0),
         );
         match res {
-            Ok(json) => serde_json::from_str(&json).unwrap_or_default(),
+            Ok(json) => {
+                let mut s: AppSettings = serde_json::from_str(&json).unwrap_or_default();
+                transform_secret_fields(&mut s, false);
+                s
+            }
             Err(_) => AppSettings::default(),
         }
     }
 
     pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
-        let json = serde_json::to_string(settings)?;
+        let mut protected = settings.clone();
+        transform_secret_fields(&mut protected, true);
+        let json = serde_json::to_string(&protected)?;
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO settings (key, value) VALUES ('app_settings', ?1)
@@ -513,5 +660,21 @@ impl Database {
             .flatten()
             .filter_map(|r| r.ok())
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dpapi_roundtrip_and_plaintext_compat() {
+        let secret = "y0_AgAAAAB_test_token_12345";
+        let enc = dpapi::encrypt(secret);
+        #[cfg(target_os = "windows")]
+        assert!(enc.starts_with("dpapi:"), "expected dpapi prefix, got {enc}");
+        assert_eq!(dpapi::decrypt(&enc), secret);
+        assert_eq!(dpapi::decrypt("legacy_plaintext_token"), "legacy_plaintext_token");
+        assert_eq!(dpapi::encrypt(""), "");
     }
 }
