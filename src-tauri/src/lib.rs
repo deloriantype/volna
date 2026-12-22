@@ -1,6 +1,7 @@
 mod audio;
 mod cover;
 mod db;
+mod discord_rpc;
 mod dpi_proxy;
 mod fckcensor;
 mod matching;
@@ -134,6 +135,7 @@ pub struct AppState {
     pub dpi_proxy: Arc<dpi_proxy::DpiProxy>,
     pub fckcensor: Arc<FckCensorEngine>,
     pub audio: AudioEngine,
+    pub discord_rpc: Arc<discord_rpc::DiscordRpc>,
     pub uid: Mutex<Option<i64>>,
     pub sc_user_id: Mutex<Option<u64>>,
     pub prev_window_size: Mutex<Option<(u32, u32)>>,
@@ -267,6 +269,9 @@ async fn save_settings(
         Some(settings.playback_speed),
         Some(settings.reverb_mix),
     );
+    state
+        .discord_rpc
+        .update_config(discord_rpc::RpcConfig::from_addons(&settings.addons_config));
 
     let net_changed = settings.dpi_bypass_enabled != prev.dpi_bypass_enabled
         || settings.dpi_strategy != prev.dpi_strategy
@@ -1639,6 +1644,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
         .map_err(|e| e.to_string())?;
 
     state.db.record_recent_track(&track);
+    state.discord_rpc.set_track(&track, 0.0, true);
 
     if let Some(tray) = app.tray_by_id("volna-tray") {
         let artist = track
@@ -1848,18 +1854,21 @@ async fn set_mini_player(
 #[tauri::command]
 async fn audio_pause(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.pause();
+    state.discord_rpc.set_paused(true);
     Ok(())
 }
 
 #[tauri::command]
 async fn audio_resume(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.resume();
+    state.discord_rpc.set_paused(false);
     Ok(())
 }
 
 #[tauri::command]
 async fn audio_seek(state: State<'_, AppState>, position_ms: u64) -> Result<(), String> {
     state.audio.seek(position_ms);
+    state.discord_rpc.seek(position_ms as f64 / 1000.0);
     Ok(())
 }
 
@@ -5548,6 +5557,9 @@ pub fn run() {
             let initial_hotkeys = settings.hotkeys.clone();
             let need_sc_cid = settings.soundcloud_client_id.is_empty();
             let sc_bg_client = sc_client.clone();
+            let discord_rpc = Arc::new(discord_rpc::DiscordRpc::new(
+                discord_rpc::RpcConfig::from_addons(&settings.addons_config),
+            ));
 
             app.manage(AppState {
                 db,
@@ -5559,6 +5571,7 @@ pub fn run() {
                 dpi_proxy,
                 fckcensor,
                 audio,
+                discord_rpc,
                 uid: Mutex::new(None),
                 sc_user_id: Mutex::new(None),
                 prev_window_size: Mutex::new(None),
@@ -5722,6 +5735,7 @@ pub fn run() {
                         #[cfg(target_os = "windows")]
                         win_round::trim_working_set();
                     } else {
+                        window.app_handle().state::<AppState>().discord_rpc.clear();
                         let _ = windivert_dpi::stop();
                         let h = window.app_handle();
                         for lbl in ["yandex-auth", "soundcloud-auth", "spotify-auth"] {

@@ -7,7 +7,8 @@ export type AddonId =
   | 'ym_time'
   | 'cover_downloader'
   | 'copy_track_name'
-  | 'hide_titlebar';
+  | 'hide_titlebar'
+  | 'discord_rpc';
 
 export interface AddonSettingDef {
   id: string;
@@ -49,6 +50,7 @@ export interface AddonsConfig {
   cover_downloader: Record<string, any>;
   copy_track_name: Record<string, any>;
   hide_titlebar: Record<string, any>;
+  discord_rpc: Record<string, any>;
 }
 
 export const DEFAULT_ADDONS_CONFIG: AddonsConfig = {
@@ -189,6 +191,11 @@ export const DEFAULT_ADDONS_CONFIG: AddonsConfig = {
   },
   hide_titlebar: {
     enabled: true,
+  },
+  discord_rpc: {
+    enabled: true,
+    showButton: true,
+    hideOnPause: true,
   },
 };
 
@@ -662,6 +669,37 @@ export const ADDONS_META: AddonMeta[] = [
     iconBg: 'linear-gradient(135deg, #475569, #1e293b)',
     iconLabel: '—',
     sections: [],
+  },
+  {
+    id: 'discord_rpc',
+    name: 'Discord Rich Presence',
+    version: '1.0.0',
+    author: 'Volna Studio',
+    description: 'Показывает текущий трек, обложку, таймер и кнопку «Открыть трек» в профиле Discord («Слушает Volna»).',
+    tags: ['Social', 'Discord', 'RPC'],
+    accent: '#5865f2',
+    iconBg: 'linear-gradient(135deg, #5865f2, #4752c4)',
+    iconLabel: 'DC',
+    sections: [
+      {
+        num: 1,
+        title: 'Отображение статуса',
+        items: [
+          {
+            id: 'showButton',
+            name: 'Показывать кнопку ссылки',
+            description: 'Кнопка «Открыть трек» со ссылкой на Яндекс Музыку, Spotify или SoundCloud',
+            type: 'boolean',
+          },
+          {
+            id: 'hideOnPause',
+            name: 'Скрывать статус на паузе',
+            description: 'Очищать активность в Discord, пока воспроизведение поставлено на паузу',
+            type: 'boolean',
+          },
+        ],
+      },
+    ],
   },
 ];
 
