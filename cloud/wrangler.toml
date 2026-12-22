@@ -9,7 +9,7 @@ DISCORD_CLIENT_ID = "1584795713475317862"
 [[d1_databases]]
 binding = "DB"
 database_name = "volna-cloud-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "b44f2107-a04c-485e-b392-ad2e134062a0"
 
 [[durable_objects.bindings]]
 name = "JAM_ROOM"

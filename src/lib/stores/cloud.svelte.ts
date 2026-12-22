@@ -35,7 +35,7 @@ export interface JamMember {
 
 const API_URL_KEY = 'volna_cloud_api_url';
 const TOKEN_KEY = 'volna_cloud_token';
-const DEFAULT_API_URL = 'https://volna-cloud.workers.dev';
+const DEFAULT_API_URL = 'https://volna-cloud.kyuispanec.workers.dev';
 
 class CloudStore {
   apiUrl = $state<string>(localStorage.getItem(API_URL_KEY) || DEFAULT_API_URL);
