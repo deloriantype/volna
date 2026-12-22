@@ -657,7 +657,7 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
             let b = init_resp.bytes().await?;
             out.extend_from_slice(&b);
         }
-        for chunk in segs.chunks(8) {
+        for chunk in segs.chunks(16) {
             let mut handles = Vec::with_capacity(chunk.len());
             for (seg, seq_num, key_opt) in chunk {
                 let c = client.clone();
@@ -667,7 +667,11 @@ async fn download_media_or_hls(client: &reqwest::Client, media_url: &str) -> Res
                     key_cache.get(&s.uri).map(|k| (*k, s.iv))
                 });
                 handles.push(tokio::spawn(async move {
-                    let resp = c.get(&u).send().await?;
+                    let resp = c
+                        .get(&u)
+                        .timeout(std::time::Duration::from_secs(12))
+                        .send()
+                        .await?;
                     if !resp.status().is_success() {
                         return Err(anyhow!("SoundCloud HLS seg HTTP {}", resp.status()));
                     }
@@ -710,6 +714,7 @@ pub async fn fetch_track_audio_bytes_with_fallback(
     let fetch_track = |c: &reqwest::Client, cid_val: &str| {
         let mut r = c
             .get(format!("{SC_API_V2}/tracks/{raw_id}"))
+            .timeout(std::time::Duration::from_secs(7))
             .query(&[("client_id", cid_val)]);
         if !oauth_token.trim().is_empty() {
             r = r.header("Authorization", format!("OAuth {oauth_token}"));

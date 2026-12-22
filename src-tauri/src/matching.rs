@@ -118,6 +118,14 @@ const VARIANT_TOKENS: &[(&str, u32)] = &[
     ("trailer", 65536),
     ("concert", 64),
     ("lesson", 8192),
+    ("gameplay", 131072),
+    ("cutscene", 131072),
+    ("walkthrough", 131072),
+    ("playthrough", 131072),
+    ("gamerip", 131072),
+    ("sfx", 131072),
+    ("amv", 131072),
+    ("pv", 131072),
 ];
 
 const VARIANT_PHRASES: &[(&str, u32)] = &[
@@ -129,6 +137,12 @@ const VARIANT_PHRASES: &[(&str, u32)] = &[
     ("type beat", 8192),
     ("1 hour", 128),
     ("slowed + reverb", 128),
+    ("game rip", 131072),
+    ("game version", 131072),
+    ("sound effects", 131072),
+    ("with sfx", 131072),
+    ("in-game", 131072),
+    ("in game", 131072),
 ];
 
 fn variant_flags(s: &str) -> u32 {
@@ -282,7 +296,20 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
         0.5
     };
 
-    0.55 * title_sim + 0.33 * artist_sim + 0.12 * dur_sim
+    let mut score = 0.55 * title_sim + 0.33 * artist_sim + 0.12 * dur_sim;
+    let q_lower = title.to_lowercase();
+    let cand_lower = candidate.title.to_lowercase();
+    let cand_art_lower = cand_artists.to_lowercase();
+    let is_mv = ["music video", "official video", "official mv", "video clip", "(mv)", "[mv]"]
+        .iter()
+        .any(|m| cand_lower.contains(m) && !q_lower.contains(m));
+    if is_mv {
+        score -= 0.22;
+    }
+    if cand_art_lower.contains("- topic") || cand_lower.contains("official audio") {
+        score += 0.10;
+    }
+    score.max(0.0)
 }
 
 /// Returns indices of all matching available candidates (score >= 0.62) sorted best-first.
@@ -493,6 +520,24 @@ mod tests {
                 179_000,
             ),
             Some(0)
+        );
+    }
+
+    #[test]
+    fn prefers_official_audio_over_music_video_and_rejects_gameplay() {
+        let candidates = vec![
+            track("STRANGER THAN HEAVEN (Gameplay Trailer)", "RGG Studio", 231_000),
+            track("STRANGER THAN HEAVEN (Official Music Video)", "Snoop Dogg, Tori Kelly, Satoshi Fujihara, Ado", 231_000),
+            track("STRANGER THAN HEAVEN", "Snoop Dogg - Topic", 231_000),
+        ];
+        assert_eq!(
+            pick_best_match(
+                &candidates,
+                "STRANGER THAN HEAVEN",
+                "Snoop Dogg, Tori Kelly, Satoshi Fujihara, Ado",
+                231_000,
+            ),
+            Some(2)
         );
     }
 }

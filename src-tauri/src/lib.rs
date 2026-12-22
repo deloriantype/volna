@@ -1537,8 +1537,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                             }
                             fb_bytes
                         } else {
-                            track.codec = Some(sc_codec);
-                            sc_bytes
+                            return Err("В SoundCloud доступно только 30с-превью, полная версия не найдена".into());
                         }
                     } else {
                         track.codec = Some(sc_codec);
@@ -4527,6 +4526,7 @@ async fn resolve_soundcloud_fallback_audio(
                     return Ok((aud_b, aud_codec, Some(320)));
                 }
             }
+            break;
         }
     }
 
@@ -4542,6 +4542,7 @@ async fn resolve_soundcloud_fallback_audio(
                     return Ok((yt_b, yt_codec, Some(160)));
                 }
             }
+            break;
         }
     }
 
@@ -4578,6 +4579,13 @@ async fn resolve_spotify_audio_bytes(
     let q = format!("{artist_first} {}", track.title).trim().to_string();
     let clean_title = matching::normalize_text(&track.title);
     let q_clean = format!("{artist_first} {clean_title}").trim().to_string();
+    let q_pair = if track.artists.len() > 1 {
+        let second = track.artists[1].name.trim();
+        let base_t = if clean_title.is_empty() { track.title.as_str() } else { clean_title.as_str() };
+        format!("{artist_first} {second} {base_t}").trim().to_string()
+    } else {
+        String::new()
+    };
     if q.is_empty() {
         return Err("Не удалось определить название трека Spotify".into());
     }
@@ -4588,6 +4596,9 @@ async fn resolve_spotify_audio_bytes(
         let mut ym_queries = vec![q.as_str()];
         if !q_clean.is_empty() && q_clean != q {
             ym_queries.push(q_clean.as_str());
+        }
+        if !q_pair.is_empty() && q_pair != q && q_pair != q_clean {
+            ym_queries.push(q_pair.as_str());
         }
         'ym_loop: for yq in ym_queries {
             if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, yq).await {
@@ -4648,6 +4659,9 @@ async fn resolve_spotify_audio_bytes(
             let mut sc_queries = vec![q.clone()];
             if !q_clean.is_empty() && q_clean != q {
                 sc_queries.push(q_clean.clone());
+            }
+            if !q_pair.is_empty() && !sc_queries.contains(&q_pair) {
+                sc_queries.push(q_pair.clone());
             }
             if track.title.contains(" - ") && track.artists.len() > 1 {
                 if let Some(last_artist) = track.artists.last().map(|a| a.name.trim()).filter(|s| !s.is_empty()) {
@@ -4715,6 +4729,7 @@ async fn resolve_spotify_audio_bytes(
             aud_queries.push(q_clean.as_str());
         }
         for aq in aud_queries {
+            check_cancelled()?;
             for aud_client in [&sc_c, &sc_alt] {
                 if let Ok(found) = audius::search_tracks(aud_client, aq).await {
                     for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
@@ -4728,12 +4743,13 @@ async fn resolve_spotify_audio_bytes(
                             return Ok(aud_b);
                         }
                     }
+                    break;
                 }
             }
         }
     }
 
-    // 4) YouTube Audio fallback (full track for labels/remixes/missing YM+SC releases).
+    // 4) YouTube Audio fallback (Topic / official audio first to avoid gameplay/MV audio).
     check_cancelled()?;
     {
         let (sc_c, sc_alt) = sc_clients(state);
@@ -4742,11 +4758,15 @@ async fn resolve_spotify_audio_bytes(
         } else {
             q.clone()
         };
-        let mut yt_queries = vec![q_yt.as_str()];
-        if q_yt != q {
-            yt_queries.push(q.as_str());
+        let q_topic = format!("{q_yt} Topic").trim().to_string();
+        let q_official = format!("{q_yt} official audio").trim().to_string();
+        let q_third = if !q_pair.is_empty() { q_pair.clone() } else { q_yt.clone() };
+        let mut yt_queries: Vec<String> = vec![q_topic, q_official];
+        if !yt_queries.contains(&q_third) {
+            yt_queries.push(q_third);
         }
-        for yq in yt_queries {
+        for yq in &yt_queries {
+            check_cancelled()?;
             for yt_client in [&sc_c, &sc_alt] {
                 if let Ok(found) = youtube::search_tracks(yt_client, yq).await {
                     for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
@@ -4760,72 +4780,14 @@ async fn resolve_spotify_audio_bytes(
                             return Ok(yt_b);
                         }
                     }
+                    break;
                 }
             }
         }
     }
 
-    if let Some((b, sc_codec, bg_vid)) = sc_preview_fallback {
-        track.bitrate = Some(128);
-        track.codec = Some(sc_codec);
-        if track.background_video_url.is_none() {
-            track.background_video_url = bg_vid;
-        }
-        return Ok(b);
-    }
-
-    if let Some((b, bitrate, codec)) = ym_preview_fallback {
-        track.bitrate = Some(bitrate);
-        track.codec = Some(codec);
-        return Ok(b);
-    }
-
-    // 4) Yandex anonymous (30s preview) — better than failing when the track is
-    //    missing on SoundCloud/YouTube and no Yandex account is linked.
-    check_cancelled()?;
-    if settings.yandex_token.is_empty() {
-        if let Ok(found) = yandex::search(&state.ym_client, "", &q).await {
-            if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                .and_then(|i| found.get(i))
-            {
-                if let Ok((url, _, codec)) =
-                    yandex::get_stream_url(&state.ym_client, "", &best.id, "normal").await
-                {
-                    eprintln!(
-                        "[spotify-resolve] '{}' -> yandex-anon(pool) '{}' by {:?}",
-                        track.title,
-                        best.title,
-                        best.artists.iter().map(|a| a.name.clone()).collect::<Vec<_>>()
-                    );
-                    if let Ok(resp) = state.ym_client.get(&url).send().await {
-                        if resp.status().is_success() {
-                            if let Ok(b) = resp.bytes().await {
-                                track.bitrate = Some(128);
-                                track.codec = Some(codec);
-                                eprintln!("[spotify-resolve] yandex-anon bytes={} (preview 30s)", b.len());
-                                return Ok(b.to_vec());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 5) Spotify's own preview URL, if present.
-    if let Some(preview_url) = &track.stream_url {
-        let sp_c = state.sp_client.lock().unwrap().clone();
-        track.codec = Some("mp3".to_string());
-        let resp = sp_c
-            .get(preview_url)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        if !resp.status().is_success() {
-            return Err(format!("HTTP {} при загрузке preview Spotify", resp.status()));
-        }
-        let b = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
-        return Ok(b);
+    if sc_preview_fallback.is_some() || ym_preview_fallback.is_some() {
+        return Err("Полная версия трека не найдена (доступно только 30с-превью)".into());
     }
 
     Err("Не удалось найти аудиопоток для этого трека Spotify: нет подходящего совпадения в Яндекс Музыке, SoundCloud и YouTube.".into())
@@ -5783,6 +5745,46 @@ fn parse_deep_link_url(raw: &str) -> Option<ParsedDeepLink> {
 }
 
 #[tauri::command]
+fn export_browser_extension() -> Result<String, String> {
+    let mut dir = dirs::data_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+    dir.push("Volna");
+    dir.push("browser-extension");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Не удалось создать папку расширения: {e}"))?;
+
+    let files: [(&str, &str); 5] = [
+        ("manifest.json", include_str!("../../extensions/volna-redirect/manifest.json")),
+        ("content.js", include_str!("../../extensions/volna-redirect/content.js")),
+        ("background.js", include_str!("../../extensions/volna-redirect/background.js")),
+        ("popup.html", include_str!("../../extensions/volna-redirect/popup.html")),
+        ("popup.js", include_str!("../../extensions/volna-redirect/popup.js")),
+    ];
+    for (name, content) in files {
+        std::fs::write(dir.join(name), content)
+            .map_err(|e| format!("Не удалось записать {name}: {e}"))?;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(&dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&dir).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
+    }
+
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 fn take_pending_deep_link(state: State<'_, AppState>) -> Option<String> {
     state.pending_deep_link.lock().unwrap().take()
 }
@@ -6281,6 +6283,7 @@ pub fn run() {
             install_github_update,
             take_pending_deep_link,
             resolve_external_url,
+            export_browser_extension,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Volna");

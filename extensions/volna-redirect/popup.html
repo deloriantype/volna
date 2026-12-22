@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 260px;
+      padding: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #101218;
+      color: #f4f4f7;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .title { font-size: 14px; font-weight: 700; }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 0;
+      font-size: 13px;
+      color: rgba(244,244,247,0.85);
+    }
+    .row.sub { padding-left: 4px; font-size: 12px; color: rgba(244,244,247,0.68); }
+    input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: #8b5cf6;
+      cursor: pointer;
+    }
+    .note {
+      margin-top: 10px;
+      font-size: 11px;
+      color: rgba(244,244,247,0.5);
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <span class="title">Volna Redirect</span>
+    <input type="checkbox" id="enabled" />
+  </div>
+  <div class="row sub"><span>Spotify</span><input type="checkbox" id="spotify" /></div>
+  <div class="row sub"><span>Яндекс Музыка</span><input type="checkbox" id="yandex" /></div>
+  <div class="row sub"><span>SoundCloud</span><input type="checkbox" id="soundcloud" /></div>
+  <p class="note">С галочкой ссылки автоматически открываются в приложении Volna.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

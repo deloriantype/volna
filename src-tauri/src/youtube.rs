@@ -106,6 +106,12 @@ fn collect_video_renderers(val: &Value, out: &mut Vec<Track>) {
 }
 
 pub async fn search_tracks(client: &reqwest::Client, query: &str) -> Result<Vec<Track>> {
+    let ql = query.to_ascii_lowercase();
+    let final_query = if ql.contains("audio") || ql.contains("topic") {
+        query.to_string()
+    } else {
+        format!("{query} audio")
+    };
     let body = json!({
         "context": {
             "client": {
@@ -115,7 +121,7 @@ pub async fn search_tracks(client: &reqwest::Client, query: &str) -> Result<Vec<
                 "gl": "US"
             }
         },
-        "query": format!("{query} audio")
+        "query": final_query
     });
 
     let resp = client
