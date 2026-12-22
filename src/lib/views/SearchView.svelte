@@ -22,6 +22,7 @@
   let searchHistory = $state<string[]>([]);
   let loading = $state(false);
   let hasSearched = $state(false);
+  let searchSeq = 0;
 
   onMount(() => {
     try {
@@ -83,11 +84,13 @@
     const lower = q.toLowerCase();
     if (
       lower.startsWith('volna://') ||
-      /^https?:\/\/(open\.spotify\.com|music\.yandex\.(ru|com)|([^/]+\.)?soundcloud\.com)\//i.test(q)
+      /^https?:\/\/(open\.spotify\.com|music\.yandex\.(ru|com)|([^/]+\.)?soundcloud\.com)\//i.test(q) ||
+      /^https?:\/\/deloriantype\.github\.io\/volna\/open\.html(\?|$)/i.test(q)
     ) {
       await player.openExternalUrl(q);
       return;
     }
+    const seq = ++searchSeq;
     loading = true;
     hasSearched = true;
     pushHistory(q);
@@ -104,6 +107,7 @@
       }>('search_all', {
         query: q,
       });
+      if (seq !== searchSeq) return;
       ymTracks = res.yandex_tracks;
       scTracks = res.soundcloud_tracks;
       spTracks = res.spotify_tracks ?? [];
@@ -112,7 +116,9 @@
       spArtists = (res.spotify_artists ?? []).map((a) => ({ ...a, source: 'spotify' as const }));
       spError = res.spotify_error ?? null;
     } finally {
-      loading = false;
+      if (seq === searchSeq) {
+        loading = false;
+      }
     }
   }
 

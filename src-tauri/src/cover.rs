@@ -83,7 +83,11 @@ pub async fn download_cover_to_downloads(
         .replace("/400x400", "/1000x1000")
         .replace("-large.", "-t500x500.");
 
-    let bytes = client.get(&high_res).send().await?.bytes().await?;
+    let resp = client.get(&high_res).send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow::anyhow!("Не удалось скачать обложку: HTTP {}", resp.status()));
+    }
+    let bytes = resp.bytes().await?;
     let downloads_dir = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
     let safe_name: String = file_stem
         .chars()

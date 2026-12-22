@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Volna — Мультистриминговый музыкальный клиент</title>
+  <meta name="description" content="Volna — быстрый нативный клиент для Яндекс Музыки, SoundCloud и Spotify. Моя волна, синхронная лирика Stage, 10-полосный EQ, обход DPI и Discord RPC." />
+  <style>
+    :root {
+      --bg: #08090d;
+      --surface: rgba(255, 255, 255, 0.05);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f4f4f7;
+      --muted: rgba(244, 244, 247, 0.65);
+      --accent: #a855f7;
+      --accent-2: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.55;
+    }
+    .bg-orbs {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(110px);
+      opacity: 0.38;
+    }
+    .orb-1 { width: 520px; height: 520px; background: #7c3aed; top: -140px; left: -100px; }
+    .orb-2 { width: 460px; height: 460px; background: #0284c7; bottom: -140px; right: -80px; }
+    .orb-3 { width: 340px; height: 340px; background: #ec4899; top: 45%; left: 55%; opacity: 0.2; }
+
+    .container {
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 36px 24px 80px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 64px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+    .brand-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #8b5cf6, #38bdf8);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      box-shadow: 0 8px 24px rgba(139, 92, 246, 0.4);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .nav-link {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      transition: all 0.2s;
+    }
+    .nav-link:hover {
+      color: var(--text);
+      background: var(--surface);
+      border-color: var(--border);
+    }
+
+    .hero {
+      text-align: center;
+      max-width: 760px;
+      margin: 0 auto 64px;
+    }
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 22px;
+      backdrop-filter: blur(16px);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 10px #22c55e;
+    }
+    h1 {
+      font-size: clamp(36px, 6vw, 60px);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+      margin-bottom: 18px;
+      background: linear-gradient(180deg, #ffffff 0%, #c4c7d4 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle {
+      font-size: 18px;
+      color: var(--muted);
+      margin-bottom: 34px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 14px 26px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: transform 0.16s, box-shadow 0.2s, background 0.2s;
+      cursor: pointer;
+    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #8b5cf6, #6366f1);
+      color: #fff;
+      box-shadow: 0 12px 32px rgba(99, 102, 241, 0.35);
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+    }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.09); }
+    .meta-note {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 18px;
+      margin-top: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+      backdrop-filter: blur(18px);
+    }
+    .card h3 {
+      font-size: 17px;
+      margin-bottom: 8px;
+      font-weight: 650;
+    }
+    .card p {
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .platforms {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 48px;
+    }
+    .chip {
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .chip.ym { color: #ffdb4d; }
+    .chip.sc { color: #fb923c; }
+    .chip.sp { color: #1db954; }
+    footer {
+      text-align: center;
+      margin-top: 64px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    footer a { color: var(--text); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="bg-orbs">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-badge">V</div>
+        <span>Volna</span>
+      </div>
+      <nav class="nav-links">
+        <a class="nav-link" href="https://github.com/deloriantype/volna/releases" target="_blank" rel="noopener">Релизы</a>
+        <a class="nav-link" href="https://github.com/deloriantype/volna" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div class="version-pill">
+        <span class="dot"></span>
+        <span id="ver-label">Загрузка актуальной версии...</span>
+      </div>
+      <h1>Вся музыка в одном стеклянном окне</h1>
+      <p class="subtitle">
+        Быстрый нативный клиент на Rust + Tauri для Яндекс Музыки, SoundCloud и Spotify.
+        Единая Моя волна, синхронная лирика Stage, 10-полосный EQ, обход DPI и Discord RPC.
+      </p>
+
+      <div class="platforms">
+        <span class="chip ym">Яндекс Музыка</span>
+        <span class="chip sc">SoundCloud</span>
+        <span class="chip sp">Spotify</span>
+      </div>
+
+      <div class="cta-row">
+        <a id="primary-dl" class="btn btn-primary" href="https://github.com/deloriantype/volna/releases/latest">
+          Скачать для Windows (.exe)
+        </a>
+        <a id="secondary-dl" class="btn btn-secondary" href="https://github.com/deloriantype/volna/releases/latest">
+          Скачать для macOS (.dmg)
+        </a>
+      </div>
+      <div class="meta-note" id="dl-note">Windows 10/11 (x64) • macOS Universal (Apple Silicon + Intel)</div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Единая Моя волна</h3>
+        <p>Бесконечный поток из Яндекс Музыки, SoundCloud и Spotify с гибким переключением площадок, настроений и фильтрами.</p>
+      </div>
+      <div class="card">
+        <h3>Синхронная лирика и Stage</h3>
+        <p>Полноэкранный режим с плавным блюром как в Apple Music, кинетический режим Stage и автоподбор текста из LRCLIB / Genius.</p>
+      </div>
+      <div class="card">
+        <h3>Студийный звук и Slowed + Reverb</h3>
+        <p>Нативный аудиодвижок на Symphonia + CPAL, 10-полосный эквалайзер с пресетами, регулировка скорости и реверберации.</p>
+      </div>
+      <div class="card">
+        <h3>Встроенный обход DPI</h3>
+        <p>Собственный локальный DPI-прокси и поддержка WinDivert на Windows — SoundCloud, Genius и обложки работают стабильно.</p>
+      </div>
+      <div class="card">
+        <h3>Прямые ссылки и Discord RPC</h3>
+        <p>Поделитесь треком обычной ссылкой — у друзей с Volna она откроется прямо в плеере. Встроенный Discord Rich Presence.</p>
+      </div>
+      <div class="card">
+        <h3>Открытый исходный код</h3>
+        <p>Никакой телеметрии и скрытых подписок. Автообновление прямо из GitHub Releases в один клик.</p>
+      </div>
+    </section>
+
+    <footer>
+      <p>Volna • <a href="https://github.com/deloriantype/volna" target="_blank" rel="noopener">github.com/deloriantype/volna</a></p>
+    </footer>
+  </div>
+
+  <script>
+    (async function () {
+      const verLabel = document.getElementById('ver-label');
+      const primary = document.getElementById('primary-dl');
+      const secondary = document.getElementById('secondary-dl');
+      const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
+      try {
+        const res = await fetch('https://api.github.com/repos/deloriantype/volna/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' }
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const tag = data.tag_name || 'latest';
+        verLabel.textContent = 'Актуальный релиз: ' + tag;
+
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const winAsset = assets.find((a) => /volna-setup\.exe$/i.test(a.name));
+        const macAsset = assets.find((a) => /\.dmg$/i.test(a.name));
+
+        const winUrl = winAsset ? winAsset.browser_download_url : data.html_url;
+        const macUrl = macAsset ? macAsset.browser_download_url : data.html_url;
+
+        if (isMac) {
+          primary.href = macUrl;
+          primary.textContent = 'Скачать для macOS (' + tag + ')';
+          secondary.href = winUrl;
+          secondary.textContent = 'Скачать для Windows (.exe)';
+        } else {
+          primary.href = winUrl;
+          primary.textContent = 'Скачать для Windows (' + tag + ')';
+          secondary.href = macUrl;
+          secondary.textContent = 'Скачать для macOS (.dmg)';
+        }
+      } catch (_) {
+        verLabel.textContent = 'Последний релиз на GitHub';
+      }
+    })();
+  </script>
+</body>
+</html>

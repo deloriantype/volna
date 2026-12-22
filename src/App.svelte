@@ -98,7 +98,8 @@
       const lower = text.toLowerCase();
       if (
         lower.startsWith('volna://') ||
-        /^https?:\/\/(open\.spotify\.com|music\.yandex\.(ru|com)|([^/]+\.)?soundcloud\.com)\//i.test(text)
+        /^https?:\/\/(open\.spotify\.com|music\.yandex\.(ru|com)|([^/]+\.)?soundcloud\.com|deloriantype\.github\.io\/volna\/open\.html)\//i.test(text) ||
+        /^https?:\/\/deloriantype\.github\.io\/volna\/open\.html(\?|$)/i.test(text)
       ) {
         e.preventDefault();
         player.openExternalUrl(text);

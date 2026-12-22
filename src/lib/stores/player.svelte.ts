@@ -413,7 +413,11 @@ class PlayerStore {
     return this.navIndex < this.navHistory.length - 1;
   }
 
+  private initialized = false;
+
   async init() {
+    if (this.initialized) return;
+    this.initialized = true;
     try {
       const savedSkin = localStorage.getItem('volna-skin') as typeof this.skin | null;
       if (savedSkin && ['apple-dark', 'apple-light', 'persona-dark', 'persona-light'].includes(savedSkin)) {
@@ -1416,7 +1420,13 @@ class PlayerStore {
       if (msg.includes('CANCELLED')) {
         return;
       } else if (msg.includes('SLOPLESS_SKIP')) {
-        this.next();
+        const maxSkips = Math.min(this.queue.length, 10);
+        if (this.consecutiveErrors < maxSkips && this.queue.length > 1) {
+          this.consecutiveErrors += 1;
+          this.next();
+        } else {
+          this.isPlaying = false;
+        }
       } else {
         this.showToast(`Ошибка воспроизведения: ${msg}`);
         if (this.consecutiveErrors < 3 && this.queue.length > 1) {
@@ -1424,6 +1434,8 @@ class PlayerStore {
           setTimeout(() => {
             if (seq === this.playSeq) this.next();
           }, 350);
+        } else {
+          this.isPlaying = false;
         }
       }
     } finally {
@@ -1521,7 +1533,13 @@ class PlayerStore {
     }
     let nextIdx: number;
     if (this.shuffle) {
-      nextIdx = Math.floor(Math.random() * this.queue.length);
+      if (this.queue.length <= 1) {
+        nextIdx = 0;
+      } else {
+        do {
+          nextIdx = Math.floor(Math.random() * this.queue.length);
+        } while (nextIdx === this.queueIndex);
+      }
     } else {
       nextIdx = this.queueIndex + 1;
       if (nextIdx >= this.queue.length) {
@@ -1611,8 +1629,27 @@ class PlayerStore {
     }
   }
 
+  getTrackRedirectUrl(track: Track): string {
+    if (track.source === 'yandex') {
+      const cleanId = track.id.replace(/^ym:/, '');
+      return `https://deloriantype.github.io/volna/open.html?s=yandex&id=${encodeURIComponent(cleanId)}`;
+    }
+    if (track.source === 'spotify') {
+      const cleanId = track.id.replace(/^sp:/, '').replace(/^spotify:track:/, '');
+      return `https://deloriantype.github.io/volna/open.html?s=spotify&id=${encodeURIComponent(cleanId)}`;
+    }
+    const cleanId = track.id.replace(/^sc:/, '');
+    if (/^\d+$/.test(cleanId)) {
+      return `https://deloriantype.github.io/volna/open.html?s=soundcloud&id=${encodeURIComponent(cleanId)}`;
+    }
+    if (track.share_url && track.share_url.trim().length > 0) {
+      return `https://deloriantype.github.io/volna/open.html?url=${encodeURIComponent(track.share_url.trim())}`;
+    }
+    return `https://deloriantype.github.io/volna/open.html?s=soundcloud&id=${encodeURIComponent(cleanId)}`;
+  }
+
   async shareTrack(track: Track) {
-    const url = this.getTrackVolnaUrl(track);
+    const url = this.getTrackRedirectUrl(track);
     try {
       await writeText(url);
     } catch {
@@ -1620,7 +1657,7 @@ class PlayerStore {
         await navigator.clipboard.writeText(url);
       } catch {}
     }
-    this.showToast('Ссылка volna:// скопирована');
+    this.showToast('Ссылка скопирована');
   }
 
   async downloadCurrentCover() {
@@ -1735,6 +1772,7 @@ class PlayerStore {
       this.likedIds = rollback;
       this.updateLikedListCache(track, was);
       this.showToast(`Ошибка лайка: ${e}`);
+      return was;
     }
     return !was;
   }

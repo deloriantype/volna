@@ -252,23 +252,24 @@ pub fn stop() -> Result<()> {
         let ps_stop = format!(
             "Get-CimInstance Win32_Process -Filter \"Name='winws.exe'\" | Where-Object {{ $_.ExecutablePath -eq '{target_exe}' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
         );
+        let encode_ps = |script: &str| -> String {
+            use base64::Engine;
+            let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+            base64::engine::general_purpose::STANDARD.encode(utf16)
+        };
+        let encoded_stop = encode_ps(&ps_stop);
         let _ = Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_stop])
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", &encoded_stop])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         std::thread::sleep(std::time::Duration::from_millis(200));
         if is_running() {
             let ps_elevated = format!(
-                "Start-Process powershell -ArgumentList '-NoProfile','-WindowStyle','Hidden','-Command',\"Get-CimInstance Win32_Process -Filter \\\"Name='winws.exe'\\\" | Where-Object {{ `$_.ExecutablePath -eq '{target_exe}' }} | ForEach-Object {{ Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }}\" -Verb RunAs -WindowStyle Hidden -Wait"
+                "Start-Process powershell -ArgumentList '-NoProfile','-WindowStyle','Hidden','-EncodedCommand','{encoded_stop}' -Verb RunAs -WindowStyle Hidden -Wait"
             );
+            let encoded_elevated = encode_ps(&ps_elevated);
             let _ = Command::new("powershell")
-                .args([
-                    "-NoProfile",
-                    "-WindowStyle",
-                    "Hidden",
-                    "-Command",
-                    &ps_elevated,
-                ])
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", &encoded_elevated])
                 .creation_flags(CREATE_NO_WINDOW)
                 .output();
         }

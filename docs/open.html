@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Открыть в Volna</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 20%, rgba(124, 58, 237, 0.28), transparent 45%),
+                  radial-gradient(circle at 80% 80%, rgba(2, 132, 199, 0.25), transparent 45%),
+                  #08090d;
+      color: #f4f4f7;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 22px;
+      padding: 32px 26px;
+      text-align: center;
+      backdrop-filter: blur(20px);
+    }
+    .logo {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 18px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #8b5cf6, #38bdf8);
+      display: grid;
+      place-items: center;
+      font-size: 26px;
+      font-weight: 800;
+      box-shadow: 0 10px 28px rgba(139, 92, 246, 0.4);
+    }
+    h1 { font-size: 22px; margin-bottom: 10px; }
+    p { font-size: 14px; color: rgba(244, 244, 247, 0.68); margin-bottom: 24px; }
+    .actions { display: flex; flex-direction: column; gap: 10px; }
+    .btn {
+      display: block;
+      padding: 13px 18px;
+      border-radius: 12px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+      transition: transform 0.15s, background 0.15s;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #8b5cf6, #6366f1);
+      color: #fff;
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #f4f4f7;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">V</div>
+    <h1>Открытие в Volna</h1>
+    <p id="desc">Запускаем приложение Volna и включаем трек...</p>
+    <div class="actions">
+      <a id="open-app" class="btn btn-primary" href="./">Открыть в Volna</a>
+      <a id="open-web" class="btn btn-secondary" href="https://github.com/deloriantype/volna" style="display:none">Открыть на площадке</a>
+      <a class="btn btn-secondary" href="./">Скачать Volna</a>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const source = (params.get('s') || '').toLowerCase();
+      const id = params.get('id') || '';
+      const kind = (params.get('type') || 'track').toLowerCase();
+      const rawUrl = params.get('url') || '';
+
+      let deepLink = '';
+      let webUrl = '';
+
+      if (rawUrl) {
+        deepLink = 'volna://open?url=' + encodeURIComponent(rawUrl);
+        webUrl = rawUrl;
+      } else if (kind === 'album' && id) {
+        deepLink = 'volna://album/' + encodeURIComponent(id);
+        webUrl = 'https://music.yandex.ru/album/' + encodeURIComponent(id);
+      } else if (kind === 'artist' && source && id) {
+        deepLink = 'volna://artist/' + encodeURIComponent(source) + '/' + encodeURIComponent(id);
+        if (source === 'spotify') webUrl = 'https://open.spotify.com/artist/' + encodeURIComponent(id);
+        else if (source === 'yandex') webUrl = 'https://music.yandex.ru/artist/' + encodeURIComponent(id);
+      } else if (source && id) {
+        deepLink = 'volna://track/' + encodeURIComponent(source) + '/' + encodeURIComponent(id);
+        if (source === 'spotify') webUrl = 'https://open.spotify.com/track/' + encodeURIComponent(id);
+        else if (source === 'yandex') webUrl = 'https://music.yandex.ru/track/' + encodeURIComponent(id);
+      }
+
+      const openBtn = document.getElementById('open-app');
+      const webBtn = document.getElementById('open-web');
+      const desc = document.getElementById('desc');
+
+      if (deepLink) {
+        openBtn.href = deepLink;
+        window.location.href = deepLink;
+      } else {
+        desc.textContent = 'Ссылка не распознана. Вы можете скачать Volna на главной странице.';
+        openBtn.textContent = 'На главную';
+      }
+
+      if (webUrl) {
+        webBtn.href = webUrl;
+        webBtn.style.display = 'block';
+      }
+    })();
+  </script>
+</body>
+</html>
