@@ -10,6 +10,7 @@ mod models;
 mod slopless;
 mod soundcloud;
 mod spotify;
+mod taskbar_controls;
 mod web_token;
 mod windivert_dpi;
 mod yandex;
@@ -1673,6 +1674,7 @@ async fn play_track(
 
     state.db.record_recent_track(&track);
     state.discord_rpc.set_track(&track, 0.0, true);
+    taskbar_controls::set_playing(true);
 
     if let Some(tray) = app.tray_by_id("volna-tray") {
         let artist = track
@@ -1897,6 +1899,7 @@ async fn set_mini_player(
 async fn audio_pause(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.pause();
     state.discord_rpc.set_paused(true);
+    taskbar_controls::set_playing(false);
     Ok(())
 }
 
@@ -1904,6 +1907,7 @@ async fn audio_pause(state: State<'_, AppState>) -> Result<(), String> {
 async fn audio_resume(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.resume();
     state.discord_rpc.set_paused(false);
+    taskbar_controls::set_playing(true);
     Ok(())
 }
 
@@ -6192,6 +6196,7 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             if let Some(w) = app.get_webview_window("main") {
                 win_round::apply_rounded_corners(&w, w.is_maximized().unwrap_or(false), 14.0);
+                taskbar_controls::init(&w);
             }
 
             Ok(())
