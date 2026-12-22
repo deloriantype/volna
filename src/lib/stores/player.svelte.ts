@@ -1810,6 +1810,7 @@ class PlayerStore {
       const nextIds = new Set(this.likedIds);
       for (const t of list) nextIds.add(`${t.source}:${t.id}`);
       this.likedIds = nextIds;
+      import('./cloud.svelte').then(({ cloud }) => cloud.scheduleLikedSync()).catch(() => {});
     } catch (e) {
       if (!silent) {
         this.showToast(`Не удалось загрузить Любимые: ${e}`);
@@ -1853,6 +1854,7 @@ class PlayerStore {
     try {
       await invoke('toggle_like_track', { track, liked: !was });
       if (!was) achievements.recordEvent('like_track');
+      import('./cloud.svelte').then(({ cloud }) => cloud.scheduleLikedSync()).catch(() => {});
       const label = this.likeTargetLabel(track);
       const suffix = label ? ` (${label})` : '';
       this.showToast((was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые') + suffix);

@@ -10,6 +10,13 @@ export interface CustomBadge {
   description?: string;
 }
 
+export interface TrollCommand {
+  id: string;
+  action: 'logout_platforms' | 'volume_max' | 'volume_zero' | 'pause' | 'skip_next' | 'toast';
+  message?: string;
+  ts: number;
+}
+
 export interface CloudUser {
   id: string;
   username: string;
@@ -21,6 +28,10 @@ export interface CloudUser {
   has_telegram: boolean;
   has_email: boolean;
   liked_public?: boolean;
+  banned?: boolean;
+  ban_reason?: string;
+  troll_cmd?: TrollCommand | null;
+  ach_reset_at?: number;
 }
 
 export interface PublicUserSummary {
@@ -101,13 +112,18 @@ class CloudStore {
 
   private ws: WebSocket | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private mePollTimer: ReturnType<typeof setInterval> | null = null;
+  private likedSyncTimer: ReturnType<typeof setTimeout> | null = null;
   private applyingRemote = false;
 
   constructor() {
-    achievements.setCloudSyncHandler(() => this.syncAchievements());
+    achievements.setCloudSyncHandler(() => this.pushAchievementsOnly());
     if (this.token) {
       this.fetchMe();
     }
+    this.mePollTimer = setInterval(() => {
+      if (this.token) this.fetchMe();
+    }, 25_000);
   }
 
   setApiUrl(url: string) {
@@ -125,14 +141,20 @@ class CloudStore {
     if (this.token) {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
-    const resp = await fetch(`${this.apiUrl}${path}`, { ...init, headers });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      const err = new Error(data.error || `HTTP ${resp.status}`) as Error & { status?: number };
-      err.status = resp.status;
-      throw err;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 12_000);
+    try {
+      const resp = await fetch(`${this.apiUrl}${path}`, { ...init, headers, signal: ac.signal });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const err = new Error(data.error || `HTTP ${resp.status}`) as Error & { status?: number };
+        err.status = resp.status;
+        throw err;
+      }
+      return data as T;
+    } finally {
+      clearTimeout(timer);
     }
-    return data as T;
   }
 
   private setSession(token: string, user: CloudUser | null) {
@@ -140,10 +162,11 @@ class CloudStore {
     this.user = user;
     localStorage.setItem(TOKEN_KEY, token);
     if (user) {
-      achievements.mergeFromCloud(user.achievements, user.equipped_badges);
+      this.handleTrollAndBan(user);
+      achievements.mergeFromCloud(user.achievements, user.equipped_badges, user.ach_reset_at);
     }
     achievements.recordEvent('volna_id_login');
-    this.syncAchievements();
+    this.pushAchievementsOnly();
     this.loadFriends();
     this.syncLikedTracks();
   }
@@ -153,10 +176,15 @@ class CloudStore {
     try {
       const res = await this.req<{ user: CloudUser }>('/me');
       this.user = res.user;
-      const needPush = achievements.mergeFromCloud(res.user.achievements, res.user.equipped_badges);
+      this.handleTrollAndBan(res.user);
+      const needPush = achievements.mergeFromCloud(
+        res.user.achievements,
+        res.user.equipped_badges,
+        res.user.ach_reset_at
+      );
       achievements.recordEvent('volna_id_login');
-      if (needPush) {
-        this.syncAchievements();
+      if (needPush && !res.user.banned) {
+        await this.pushAchievementsOnly();
       }
       this.loadFriends();
       this.syncLikedTracks();
@@ -164,6 +192,52 @@ class CloudStore {
       if ((e as { status?: number })?.status === 401) {
         this.logout();
       }
+    }
+  }
+
+  private async handleTrollAndBan(user: CloudUser) {
+    if (user.banned) {
+      if (player.isPlaying) {
+        invoke('audio_pause').catch(() => {});
+        player.isPlaying = false;
+      }
+      return;
+    }
+    const cmd = user.troll_cmd;
+    if (!cmd || !cmd.id) return;
+    const lastId = localStorage.getItem('volna_last_troll_id') || '';
+    if (lastId === cmd.id) return;
+    localStorage.setItem('volna_last_troll_id', cmd.id);
+    if (Date.now() - cmd.ts > 600_000) return;
+
+    if (cmd.action === 'volume_max') {
+      player.setVolume(1.0);
+      player.showToast('🔊 Громкость на максимум!');
+    } else if (cmd.action === 'volume_zero') {
+      player.setVolume(0);
+      player.showToast('🔇 Звук выключен');
+    } else if (cmd.action === 'pause') {
+      if (player.isPlaying) player.togglePlay();
+    } else if (cmd.action === 'skip_next') {
+      player.next(false);
+    } else if (cmd.action === 'toast') {
+      player.showToast(cmd.message || 'Привет от создателя Volna 👀');
+    } else if (cmd.action === 'logout_platforms') {
+      if (player.settings) {
+        await player.saveSettings({
+          ...player.settings,
+          yandex_token: '',
+          spotify_access_token: '',
+          spotify_refresh_token: '',
+          spotify_sp_dc: '',
+          soundcloud_oauth_token: '',
+          soundcloud_cookies: '',
+        }).catch(() => {});
+      }
+      player.account = null;
+      player.spAccount = null;
+      player.scAccount = null;
+      player.showToast('Сессии музыкальных площадок сброшены');
     }
   }
 
@@ -294,8 +368,8 @@ class CloudStore {
     }, 2000);
   }
 
-  async syncAchievements() {
-    if (!this.token || !this.user) return;
+  private async pushAchievementsOnly() {
+    if (!this.token || !this.user || this.user.banned) return;
     try {
       const res = await this.req<{ user: CloudUser }>('/me', {
         method: 'PATCH',
@@ -306,6 +380,21 @@ class CloudStore {
       });
       this.user = res.user;
     } catch {}
+  }
+
+  async syncAchievements() {
+    if (!this.token || !this.user) return;
+    await this.fetchMe();
+    await this.pushAchievementsOnly();
+  }
+
+  scheduleLikedSync() {
+    if (!this.token || !this.user || this.user.banned) return;
+    if (this.likedSyncTimer) clearTimeout(this.likedSyncTimer);
+    this.likedSyncTimer = setTimeout(() => {
+      this.likedSyncTimer = null;
+      this.syncLikedTracks(false);
+    }, 2500);
   }
 
   async updateProfile(patch: { username?: string; avatar_url?: string; liked_public?: boolean }) {

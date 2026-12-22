@@ -202,9 +202,10 @@ async function loadUsers() {
         <div class="u-head">
           <div class="av">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" />` : esc((u.username || '?')[0].toUpperCase())}</div>
           <div style="min-width:0;flex:1">
-            <div class="u-name">${esc(u.username)}</div>
+            <div class="u-name">${esc(u.username)} ${u.banned ? '<span class="badge-chip" style="color:#fca5a5;background:#ef444433">🚫 ЗАБАНЕН</span>' : ''}</div>
             <div class="u-meta">ID: <code>${esc(u.id)}</code></div>
             <div class="u-meta">${providers || '—'} • Ачивок: <b>${u.achievements_count}</b>/100</div>
+            ${u.banned && u.ban_reason ? `<div class="u-meta" style="color:#fca5a5">Причина: ${esc(u.ban_reason)}</div>` : ''}
           </div>
         </div>
         <div class="row">
@@ -218,6 +219,17 @@ async function loadUsers() {
         <div class="row">
           <button class="accent" onclick="grantAll('${esc(u.id)}')">Выдать все 100 ачивок</button>
           <button class="danger" onclick="resetAch('${esc(u.id)}')">Сбросить</button>
+          ${u.banned
+            ? `<button class="sec" onclick="setBan('${esc(u.id)}', false)">Разбанить</button>`
+            : `<button class="danger" onclick="setBan('${esc(u.id)}', true)">🚫 Забанить</button>`}
+        </div>
+        <div class="row">
+          <button class="sec" onclick="troll('${esc(u.id)}','logout_platforms')" title="Выкинуть из ЯМ/Spotify/SC">🚪 Выкинуть</button>
+          <button class="sec" onclick="troll('${esc(u.id)}','volume_max')">🔊 100%</button>
+          <button class="sec" onclick="troll('${esc(u.id)}','volume_zero')">🔇 Mute</button>
+          <button class="sec" onclick="troll('${esc(u.id)}','pause')">⏸️ Пауза</button>
+          <button class="sec" onclick="troll('${esc(u.id)}','skip_next')">⏭️ Скип</button>
+          <button class="sec" onclick="trollToast('${esc(u.id)}')">💬 Тост</button>
         </div>
       </div>
     `;
@@ -251,6 +263,34 @@ async function resetAch(uid) {
     toast('Ачивки сброшены');
     await loadUsers();
   } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function setBan(uid, banned) {
+  const reason = banned ? (prompt('Причина бана:', 'Нарушение правил Volna') || 'Нарушение правил Volna') : '';
+  if (banned && reason === null) return;
+  try {
+    await api('/admin/users/' + encodeURIComponent(uid) + '/ban', {
+      method: 'POST',
+      body: JSON.stringify({ banned, reason }),
+    });
+    toast(banned ? 'Пользователь забанен' : 'Пользователь разбанен');
+    await loadUsers();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function troll(uid, action, message) {
+  try {
+    await api('/admin/users/' + encodeURIComponent(uid) + '/troll', {
+      method: 'POST',
+      body: JSON.stringify({ action, message }),
+    });
+    toast('Троллинг отправлен: ' + action + ' (сработает до 25с)');
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+function trollToast(uid) {
+  const msg = prompt('Текст тоста для юзера:', 'Привет от создателя Volna 👀');
+  if (msg) troll(uid, 'toast', msg);
 }
 
 async function saveBadge() {

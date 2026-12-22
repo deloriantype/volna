@@ -349,7 +349,9 @@
             {/if}
           </div>
           <div style="flex:1;min-width:180px">
-            <h1>{cloud.user.username}</h1>
+            <button type="button" class="prof-name-btn" onclick={() => cloud.user && cloud.openUserProfile(cloud.user.id)} title="Открыть мой публичный профиль">
+              <h1>{cloud.user.username}</h1>
+            </button>
             <div class="u-sub">Volna ID подключён • синхронизация ачивок, лайков и плейлистов</div>
             {#if (cloud.user.custom_badges?.length ?? 0) > 0}
               <div class="badges-row">
@@ -512,6 +514,13 @@
                 </div>
                 <div class="uc-info">
                   <div class="uc-name">{u.username}</div>
+                  {#if (u.custom_badges?.length ?? 0) > 0}
+                    <div class="uc-badges">
+                      {#each u.custom_badges ?? [] as cb}
+                        <span class="cbadge sm" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66">{cb.icon} {cb.label}</span>
+                      {/each}
+                    </div>
+                  {/if}
                   <div class="uc-sub">♥ {u.liked_count} лайков</div>
                 </div>
               </button>
@@ -572,12 +581,14 @@
                   {/if}
                 </div>
                 <div class="uc-info">
-                  <div class="uc-name">
-                    {u.username}
-                    {#each u.custom_badges ?? [] as cb}
-                      <span title={cb.label}>{cb.icon}</span>
-                    {/each}
-                  </div>
+                  <div class="uc-name">{u.username}</div>
+                  {#if (u.custom_badges?.length ?? 0) > 0}
+                    <div class="uc-badges">
+                      {#each u.custom_badges ?? [] as cb}
+                        <span class="cbadge sm" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66">{cb.icon} {cb.label}</span>
+                      {/each}
+                    </div>
+                  {/if}
                   <div class="uc-sub">♥ {u.liked_count} лайков</div>
                 </div>
               </button>
@@ -832,6 +843,12 @@
     display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700;
     padding: 2px 9px; border-radius: 999px; border: 1px solid;
   }
+  .cbadge.sm { font-size: 10px; padding: 1px 6px; }
+  .uc-badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+  .prof-name-btn {
+    background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left;
+  }
+  .prof-name-btn:hover h1 { text-decoration: underline; }
 
   .prof-view { display: flex; flex-direction: column; gap: 16px; }
   .back-btn { width: fit-content; }

@@ -286,6 +286,19 @@
       </span>
     </button>
 
+    {#if cloud.user}
+      <button class="cloud-mini-card" onclick={() => { cloud.openUserProfile(cloud.user!.id); player.navigate('community'); }} title="Открыть мой профиль Volna ID">
+        <span class="cmc-name">{cloud.user.username}</span>
+        {#if (cloud.user.custom_badges?.length ?? 0) > 0}
+          <span class="cmc-badges">
+            {#each cloud.user.custom_badges ?? [] as cb}
+              <span class="cmc-b" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}55" title={cb.label}>{cb.icon} {cb.label}</span>
+            {/each}
+          </span>
+        {/if}
+      </button>
+    {/if}
+
     <button class="account-pill" onclick={() => player.openSettings('accounts')}>
       {#if player.account}
         <span class="acc-name">{player.account.display_name}</span>
@@ -772,5 +785,42 @@
 
   .dpi-switch.on i {
     transform: translateX(12px);
+  }
+
+  .cloud-mini-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.05);
+    color: #fff;
+    text-align: left;
+    cursor: pointer;
+    margin-bottom: 6px;
+  }
+  .cloud-mini-card:hover {
+    background: rgba(255, 255, 255, 0.09);
+  }
+  .cmc-name {
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cmc-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .cmc-b {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid;
   }
 </style>

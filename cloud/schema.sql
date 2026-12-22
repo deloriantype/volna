@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS users (
   achievements_json TEXT DEFAULT '{}',
   liked_tracks_json TEXT DEFAULT '[]',
   liked_public INTEGER DEFAULT 1,
+  banned INTEGER DEFAULT 0,
+  ban_reason TEXT DEFAULT '',
+  troll_cmd_json TEXT DEFAULT '',
+  ach_reset_at INTEGER DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 

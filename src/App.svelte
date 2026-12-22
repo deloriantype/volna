@@ -26,11 +26,13 @@
   import { achievements } from './lib/stores/achievements.svelte';
   import CommunityView from './lib/views/CommunityView.svelte';
   import JamDrawer from './lib/components/JamDrawer.svelte';
+  import { cloud } from './lib/stores/cloud.svelte';
 
   onMount(() => {
     player.init();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (cloud.user?.banned) return;
       const tg = e.target as HTMLElement | null;
       const inInput = !!(tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)));
 
@@ -287,6 +289,20 @@
 {#if player.eqOpen}<EqModal />{/if}
 {/if}
 
+{#if cloud.user?.banned}
+  <div class="ban-overlay" role="alertdialog" aria-modal="true">
+    <div class="ban-card liquid-glass">
+      <div class="ban-ico">🚫</div>
+      <h1>Доступ к Volna заблокирован</h1>
+      <p class="ban-reason">{cloud.user.ban_reason || 'Нарушение правил сообщества'}</p>
+      <div class="ban-actions">
+        <button type="button" class="ban-btn" onclick={() => cloud.fetchMe()}>Проверить статус</button>
+        <button type="button" class="ban-btn sec" onclick={() => cloud.logout()}>Выйти из Volna ID</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if dw.enabled && dw.showButton && player.currentTrack && !player.stageOpen && !player.fullscreenOpen}
   <button
     class="dw-float-btn"
@@ -512,5 +528,40 @@
   :global(html.volna-hidden) *::after {
     animation-play-state: paused !important;
     transition: none !important;
+  }
+
+  .ban-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 999999;
+    background: rgba(6, 8, 14, 0.96);
+    backdrop-filter: blur(22px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .ban-card {
+    max-width: 440px;
+    width: 100%;
+    padding: 32px 28px;
+    border-radius: 22px;
+    text-align: center;
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .ban-ico { font-size: 46px; }
+  .ban-card h1 { margin: 0; font-size: 22px; color: #fca5a5; }
+  .ban-reason { margin: 0; font-size: 14px; color: rgba(255, 255, 255, 0.8); }
+  .ban-actions { display: flex; gap: 10px; margin-top: 8px; }
+  .ban-btn {
+    padding: 9px 16px; border-radius: 999px; border: none; background: #fff; color: #111;
+    font-weight: 700; font-size: 13px; cursor: pointer;
+  }
+  .ban-btn.sec {
+    background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.18);
   }
 </style>

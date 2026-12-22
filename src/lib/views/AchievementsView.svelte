@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { Trophy, Pin, Lock, Cloud, Search } from 'lucide-svelte';
   import {
     ACHIEVEMENTS,
@@ -12,6 +13,12 @@
   let categoryFilter = $state<'all' | AchievementCategory>('all');
   let searchQuery = $state('');
   let syncing = $state(false);
+
+  onMount(() => {
+    if (cloud.token) {
+      cloud.fetchMe();
+    }
+  });
 
   const rarityLabel: Record<AchievementRarity, string> = {
     common: 'Обычное',
@@ -82,8 +89,13 @@
       <div class="ach-sub">
         Открыто {achievements.unlockedCount} из {ACHIEVEMENTS.length} • можно закрепить до 3 бейджей в сайдбаре
       </div>
-      {#if equippedDefs.length > 0}
+      {#if (cloud.user?.custom_badges?.length ?? 0) > 0 || equippedDefs.length > 0}
         <div class="equipped-row">
+          {#each cloud.user?.custom_badges ?? [] as cb}
+            <span class="eq-badge" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66" title={cb.description || cb.label}>
+              {cb.icon} {cb.label}
+            </span>
+          {/each}
           {#each equippedDefs as eq}
             <span class="eq-badge rarity-{eq.rarity}">{eq.icon} {eq.badgeLabel}</span>
           {/each}

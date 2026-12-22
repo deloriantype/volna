@@ -43,6 +43,10 @@ interface UserRow {
   achievements_json: string;
   liked_tracks_json?: string;
   liked_public?: number;
+  banned?: number;
+  ban_reason?: string;
+  troll_cmd_json?: string;
+  ach_reset_at?: number;
   created_at: number;
 }
 
@@ -212,8 +216,10 @@ function countAchievements(rawJson: string | undefined): number {
 function publicUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
   let badges: string[] = [];
   let achievements: Record<string, unknown> = {};
+  let trollCmd: unknown = null;
   try { badges = JSON.parse(u.equipped_badges || '[]'); } catch {}
   try { achievements = JSON.parse(u.achievements_json || '{}'); } catch {}
+  try { if (u.troll_cmd_json) trollCmd = JSON.parse(u.troll_cmd_json); } catch {}
   return {
     id: u.id,
     username: u.username,
@@ -225,6 +231,10 @@ function publicUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
     has_telegram: !!u.telegram_id,
     has_email: !!u.email,
     liked_public: (u.liked_public ?? 1) !== 0,
+    banned: !!(u.banned),
+    ban_reason: u.ban_reason || '',
+    troll_cmd: trollCmd,
+    ach_reset_at: u.ach_reset_at || 0,
   };
 }
 
@@ -522,6 +532,7 @@ export default {
       if (path === '/me' && req.method === 'PATCH') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
         const body = (await req.json()) as {
           username?: string;
           avatar_url?: string;
@@ -579,6 +590,7 @@ export default {
       if (path === '/me/liked' && req.method === 'PUT') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
         const body = (await req.json()) as { tracks?: unknown[] };
         const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 300) : [];
         const serialized = JSON.stringify(tracks);
@@ -705,6 +717,7 @@ export default {
       if (friendMatch && req.method === 'POST') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
         const fid = friendMatch[1];
         if (fid === user.id) return json({ error: 'Нельзя добавить себя в друзья' }, 400);
         const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(fid).first();
@@ -764,6 +777,8 @@ export default {
             has_discord: !!u.discord_id,
             custom_badges: resolveCustomBadges(u.custom_badges_json, badgeMap),
             achievements_count: countAchievements(u.achievements_json),
+            banned: !!(u.banned),
+            ban_reason: u.ban_reason || '',
             created_at: u.created_at,
           })),
         });
@@ -818,9 +833,38 @@ export default {
       const admResetAch = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/reset-achievements$/);
       if (admResetAch && req.method === 'POST') {
         if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
-        await env.DB.prepare("UPDATE users SET achievements_json = '{}' WHERE id = ?")
-          .bind(admResetAch[1]).run();
+        await env.DB.prepare("UPDATE users SET achievements_json = '{}', ach_reset_at = ? WHERE id = ?")
+          .bind(Date.now(), admResetAch[1]).run();
         return json({ ok: true });
+      }
+
+      const admBan = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/ban$/);
+      if (admBan && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json()) as { banned?: boolean; reason?: string };
+        const isBan = body.banned ? 1 : 0;
+        const reason = isBan ? (body.reason || 'Нарушение правил').trim().slice(0, 200) : '';
+        await env.DB.prepare('UPDATE users SET banned = ?, ban_reason = ? WHERE id = ?')
+          .bind(isBan, reason, admBan[1]).run();
+        return json({ ok: true, banned: !!isBan });
+      }
+
+      const admTroll = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/troll$/);
+      if (admTroll && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json()) as { action?: string; message?: string };
+        const action = (body.action || '').trim();
+        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'skip_next', 'toast'];
+        if (!allowed.includes(action)) return json({ error: 'Unknown troll action' }, 400);
+        const cmd = {
+          id: crypto.randomUUID(),
+          action,
+          message: (body.message || '').trim().slice(0, 140),
+          ts: Date.now(),
+        };
+        await env.DB.prepare('UPDATE users SET troll_cmd_json = ? WHERE id = ?')
+          .bind(JSON.stringify(cmd), admTroll[1]).run();
+        return json({ ok: true, cmd });
       }
 
       // ── Community Playlists ──
@@ -867,6 +911,7 @@ export default {
       if (path === '/playlists' && req.method === 'POST') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Войдите в Volna ID, чтобы публиковать плейлисты' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
         const body = (await req.json()) as {
           title?: string;
           description?: string;

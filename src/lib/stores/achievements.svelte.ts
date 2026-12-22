@@ -83,6 +83,7 @@ class AchievementsStore {
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private syncHandler: (() => void) | null = null;
   private syncDebounce: ReturnType<typeof setTimeout> | null = null;
+  private lastAchResetAt = Number(localStorage.getItem('volna_ach_reset_at') || 0);
 
   constructor() {
     const s = loadSaved();
@@ -508,7 +509,16 @@ class AchievementsStore {
     };
   }
 
-  mergeFromCloud(raw: unknown, cloudEquipped?: string[]): boolean {
+  mergeFromCloud(raw: unknown, cloudEquipped?: string[], achResetAt?: number): boolean {
+    if (typeof achResetAt === 'number' && achResetAt > this.lastAchResetAt) {
+      this.lastAchResetAt = achResetAt;
+      try { localStorage.setItem('volna_ach_reset_at', String(achResetAt)); } catch {}
+      this.unlocked = {};
+      this.progress = {};
+      this.counters = {};
+      this.equipped = [];
+      this.persist();
+    }
     if (!raw || typeof raw !== 'object') return false;
     const obj = raw as Record<string, unknown>;
     const remoteUnlocked: Record<string, number> =
@@ -543,6 +553,12 @@ class AchievementsStore {
     for (const [id, val] of Object.entries(remoteProgress)) {
       if (typeof val === 'number' && val > (nextProgress[id] ?? 0)) {
         nextProgress[id] = Math.floor(val);
+      }
+    }
+    for (const id of Object.keys(nextUnlocked)) {
+      const def = ACHIEVEMENTS.find((a) => a.id === id);
+      if (def && (nextProgress[id] ?? 0) < def.target) {
+        nextProgress[id] = def.target;
       }
     }
     for (const [id, val] of Object.entries(this.progress)) {
