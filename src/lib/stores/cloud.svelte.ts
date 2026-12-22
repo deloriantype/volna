@@ -55,6 +55,9 @@ export interface PublicUserProfile {
   };
   playlists: CommunityPlaylistSummary[];
   liked_tracks: Track[];
+  liked_total?: number;
+  liked_has_more?: boolean;
+  liked_next_chunk?: number;
   is_friend: boolean;
   friend_status: 'none' | 'friends' | 'outgoing' | 'incoming';
 }
@@ -100,11 +103,14 @@ class CloudStore {
   loadingPeople = $state<boolean>(false);
   viewingProfile = $state<PublicUserProfile | null>(null);
   loadingProfile = $state<boolean>(false);
+  syncingLikes = $state<boolean>(false);
+  loadingMoreLikes = $state<boolean>(false);
 
   // Volna Jam state
   jamCode = $state<string | null>(null);
   jamIsHost = $state<boolean>(false);
   jamConnected = $state<boolean>(false);
+  jamError = $state<string>('');
   jamDrawerOpen = $state<boolean>(false);
   jamAllowGuestsControl = $state<boolean>(false);
   jamMembers = $state<JamMember[]>([]);
@@ -114,6 +120,8 @@ class CloudStore {
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private mePollTimer: ReturnType<typeof setInterval> | null = null;
   private likedSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private jamConnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private jamPingTimer: ReturnType<typeof setInterval> | null = null;
   private applyingRemote = false;
 
   constructor() {
@@ -408,41 +416,75 @@ class CloudStore {
   }
 
   async syncLikedTracks(manual = false) {
-    if (!this.token || !this.user) return;
-    const raw = [...player.likedYm, ...player.likedSp, ...player.likedSc];
-    const seen = new Set<string>();
-    const compact: Track[] = [];
-    for (const t of raw) {
-      const k = `${t.source}:${t.id}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      compact.push({
-        id: t.id,
-        source: t.source,
-        title: t.title,
-        version: t.version,
-        artists: t.artists.slice(0, 4),
-        album: t.album ? { id: t.album.id, title: t.album.title } : undefined,
-        cover_url: t.cover_url,
-        duration_ms: t.duration_ms,
-        explicit: t.explicit,
-        available: t.available,
-        share_url: t.share_url,
-        fckcensor_applied: !!t.fckcensor_applied,
-      });
-      if (compact.length >= 250) break;
-    }
-    if (compact.length === 0 && !manual) return;
+    if (!this.token || !this.user || this.syncingLikes) return;
+    this.syncingLikes = true;
     try {
-      await this.req('/me/liked', {
-        method: 'PUT',
-        body: JSON.stringify({ tracks: compact }),
-      });
+      if (manual) {
+        const loaders: Promise<void>[] = [];
+        if (player.account && (!player.likedLoaded.yandex || player.likedYm.length === 0)) {
+          loaders.push(player.loadLikedTracks('yandex', true));
+        }
+        if (player.spAccount && (!player.likedLoaded.spotify || player.likedSp.length === 0)) {
+          loaders.push(player.loadLikedTracks('spotify', true));
+        }
+        if (player.scAccount && (!player.likedLoaded.soundcloud || player.likedSc.length === 0)) {
+          loaders.push(player.loadLikedTracks('soundcloud', true));
+        }
+        if (loaders.length > 0) {
+          player.showToast('Загружаем лайки с площадок...');
+          await Promise.all(loaders);
+        }
+      }
+
+      const raw = [...player.likedYm, ...player.likedSp, ...player.likedSc];
+      const seen = new Set<string>();
+      const compact: Track[] = [];
+      for (const t of raw) {
+        const k = `${t.source}:${t.id}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        compact.push({
+          id: t.id,
+          source: t.source,
+          title: t.title,
+          version: t.version,
+          artists: t.artists.slice(0, 4),
+          album: t.album ? { id: t.album.id, title: t.album.title } : undefined,
+          cover_url: t.cover_url,
+          duration_ms: t.duration_ms,
+          explicit: t.explicit,
+          available: t.available,
+          share_url: t.share_url,
+          fckcensor_applied: !!t.fckcensor_applied,
+        });
+        if (compact.length >= 15000) break;
+      }
+      if (compact.length === 0 && !manual) return;
+
+      const chunkSize = 250;
+      const totalChunks = Math.max(1, Math.ceil(compact.length / chunkSize));
+      if (manual && totalChunks > 1) {
+        player.showToast(`Синхронизация ${compact.length} лайков (${totalChunks} частей)...`);
+      }
+      for (let i = 0; i < totalChunks; i++) {
+        const slice = compact.slice(i * chunkSize, (i + 1) * chunkSize);
+        await this.req('/me/liked', {
+          method: 'PUT',
+          body: JSON.stringify({
+            tracks: slice,
+            chunk_index: i,
+            total_chunks: totalChunks,
+            total_count: compact.length,
+          }),
+        });
+      }
       if (manual) {
         player.showToast(`Синхронизировано лайков: ${compact.length}`);
       }
     } catch (e) {
       if (manual) player.showToast(`Ошибка синхронизации: ${String(e)}`);
+    } finally {
+      this.syncingLikes = false;
     }
   }
 
@@ -483,11 +525,38 @@ class CloudStore {
     this.loadingProfile = true;
     try {
       const res = await this.req<PublicUserProfile>(`/users/${encodeURIComponent(userId)}`);
-      this.viewingProfile = res;
+      this.viewingProfile = {
+        ...res,
+        liked_next_chunk: res.liked_has_more ? 1 : undefined,
+      };
     } catch (e) {
       player.showToast(`Профиль: ${String(e)}`);
     } finally {
       this.loadingProfile = false;
+    }
+  }
+
+  async loadMoreProfileLikes() {
+    const prof = this.viewingProfile;
+    if (!prof || prof.liked_next_chunk === undefined || this.loadingMoreLikes) return;
+    this.loadingMoreLikes = true;
+    try {
+      const chunk = prof.liked_next_chunk;
+      const res = await this.req<{ tracks: Track[]; has_more: boolean }>(
+        `/users/${encodeURIComponent(prof.user.id)}/liked?chunk=${chunk}`
+      );
+      if (this.viewingProfile?.user.id === prof.user.id) {
+        this.viewingProfile = {
+          ...this.viewingProfile,
+          liked_tracks: [...this.viewingProfile.liked_tracks, ...(res.tracks || [])],
+          liked_has_more: res.has_more,
+          liked_next_chunk: res.has_more ? chunk + 1 : undefined,
+        };
+      }
+    } catch (e) {
+      player.showToast(`Загрузка лайков: ${String(e)}`);
+    } finally {
+      this.loadingMoreLikes = false;
     }
   }
 
@@ -696,23 +765,71 @@ class CloudStore {
     achievements.recordEvent('jam_session');
   }
 
+  private clearJamTimers() {
+    if (this.jamConnectTimer) {
+      clearTimeout(this.jamConnectTimer);
+      this.jamConnectTimer = null;
+    }
+    if (this.jamPingTimer) {
+      clearInterval(this.jamPingTimer);
+      this.jamPingTimer = null;
+    }
+  }
+
+  reconnectJam() {
+    if (!this.jamCode) return;
+    this.connectJam(this.jamCode, this.jamIsHost);
+  }
+
   private connectJam(code: string, isHost: boolean) {
     this.leaveJam(true);
     const wsBase = this.apiUrl.replace(/^http/i, 'ws');
     const name = this.user?.username || player.account?.display_name || 'Слушатель';
-    const ws = new WebSocket(
-      `${wsBase}/jam/${encodeURIComponent(code)}/ws?name=${encodeURIComponent(name)}&host=${isHost ? '1' : '0'}`
-    );
-    this.ws = ws;
     this.jamCode = code;
     this.jamIsHost = isHost;
+    this.jamError = '';
     this.jamDrawerOpen = true;
 
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(
+        `${wsBase}/jam/${encodeURIComponent(code)}/ws?name=${encodeURIComponent(name)}&host=${isHost ? '1' : '0'}`
+      );
+    } catch (e) {
+      this.jamError = `Не удалось открыть WebSocket: ${String(e)}`;
+      return;
+    }
+    this.ws = ws;
+
+    this.jamConnectTimer = setTimeout(() => {
+      if (this.ws === ws && !this.jamConnected) {
+        this.jamError = 'Не удалось подключиться к комнате (таймаут)';
+        try { ws.close(); } catch {}
+        player.showToast('Volna Jam: таймаут подключения');
+      }
+    }, 10_000);
+
     ws.onopen = () => {
+      if (this.ws !== ws) return;
+      this.clearJamTimers();
       this.jamConnected = true;
+      this.jamError = '';
+      this.jamPingTimer = setInterval(() => {
+        if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
+          try { ws.send('{"type":"ping"}'); } catch {}
+        }
+      }, 25_000);
       player.showToast(`Volna Jam подключён (${code})`);
       if (isHost && player.currentTrack) {
         this.pushJamState();
+      }
+    };
+
+    ws.onerror = () => {
+      if (this.ws !== ws) return;
+      this.clearJamTimers();
+      if (!this.jamConnected) {
+        this.jamError = 'Ошибка соединения с сервером Jam';
       }
     };
 
@@ -727,6 +844,7 @@ class CloudStore {
           updatedAtMs?: number;
           allowGuestsControl?: boolean;
         };
+        if (msg.type === 'pong') return;
         if (msg.members) {
           this.jamMembers = msg.members;
           achievements.recordEvent('jam_members', msg.members.length);
@@ -766,7 +884,13 @@ class CloudStore {
     };
 
     ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.clearJamTimers();
+      const wasConnected = this.jamConnected;
       this.jamConnected = false;
+      if (!wasConnected && !this.jamError) {
+        this.jamError = 'Соединение с комнатой прервано';
+      }
     };
   }
 
@@ -791,12 +915,14 @@ class CloudStore {
   }
 
   leaveJam(silent = false) {
+    this.clearJamTimers();
     if (this.ws) {
       try { this.ws.close(); } catch {}
       this.ws = null;
     }
     this.jamCode = null;
     this.jamConnected = false;
+    this.jamError = '';
     this.jamIsHost = false;
     this.jamMembers = [];
     this.jamDrawerOpen = false;

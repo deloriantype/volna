@@ -235,7 +235,7 @@
           <div style="flex:1;min-width:180px">
             <h1>{prof.user.username}</h1>
             <div class="u-sub">
-              Ачивок: {prof.user.achievements_count} • Плейлистов: {prof.playlists.length} • Лайков: {prof.liked_tracks.length}
+              Ачивок: {prof.user.achievements_count} • Плейлистов: {prof.playlists.length} • Лайков: {prof.liked_total ?? prof.liked_tracks.length}
             </div>
             {#if (prof.user.custom_badges?.length ?? 0) > 0 || prof.user.equipped_badges.length > 0}
               <div class="badges-row">
@@ -279,7 +279,7 @@
 
       <section class="prof-sec">
         <div class="sec-head">
-          <h2>Лайкнутые треки ({prof.liked_tracks.length})</h2>
+          <h2>Лайкнутые треки ({prof.liked_total ?? prof.liked_tracks.length})</h2>
           {#if prof.liked_tracks.length > 0}
             <button
               type="button"
@@ -300,6 +300,17 @@
               <TrackRow {track} index={i} list={prof.liked_tracks} />
             {/each}
           </div>
+          {#if prof.liked_has_more && prof.liked_next_chunk !== undefined}
+            <button
+              type="button"
+              class="sec-btn"
+              style="align-self:center;margin-top:6px"
+              disabled={cloud.loadingMoreLikes}
+              onclick={() => cloud.loadMoreProfileLikes()}
+            >
+              {cloud.loadingMoreLikes ? 'Загрузка...' : 'Показать ещё'}
+            </button>
+          {/if}
         {/if}
       </section>
 
@@ -367,8 +378,8 @@
             <button type="button" class="sec-btn" onclick={openEditProfile}>
               <Edit3 size={14} /> Профиль
             </button>
-            <button type="button" class="sec-btn" onclick={() => cloud.syncLikedTracks(true)} title="Обновить мои лайки в облаке">
-              <RefreshCw size={14} /> Лайки
+            <button type="button" class="sec-btn" disabled={cloud.syncingLikes} onclick={() => cloud.syncLikedTracks(true)} title="Обновить мои лайки в облаке">
+              <RefreshCw size={14} /> {cloud.syncingLikes ? 'Синхр...' : 'Лайки'}
             </button>
             <button type="button" class="sec-btn" onclick={() => cloud.logout()} title="Выйти">
               <LogOut size={14} />

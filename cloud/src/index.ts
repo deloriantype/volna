@@ -42,6 +42,7 @@ interface UserRow {
   custom_badges_json?: string;
   achievements_json: string;
   liked_tracks_json?: string;
+  liked_count?: number;
   liked_public?: number;
   banned?: number;
   ban_reason?: string;
@@ -240,12 +241,14 @@ function publicUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
 
 function summarizeUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
   let badges: string[] = [];
-  let likedCount = 0;
+  let likedCount = u.liked_count && u.liked_count > 0 ? u.liked_count : 0;
   try { badges = JSON.parse(u.equipped_badges || '[]'); } catch {}
-  try {
-    const arr = JSON.parse(u.liked_tracks_json || '[]');
-    if (Array.isArray(arr)) likedCount = arr.length;
-  } catch {}
+  if (likedCount === 0) {
+    try {
+      const arr = JSON.parse(u.liked_tracks_json || '[]');
+      if (Array.isArray(arr)) likedCount = arr.length;
+    } catch {}
+  }
   return {
     id: u.id,
     username: u.username,
@@ -591,15 +594,35 @@ export default {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
         if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
-        const body = (await req.json()) as { tracks?: unknown[] };
+        const body = (await req.json()) as {
+          tracks?: unknown[];
+          chunk_index?: number;
+          total_chunks?: number;
+          total_count?: number;
+        };
+        const chunkIndex = Math.floor(Number(body.chunk_index ?? 0));
+        const totalChunks = Math.floor(Number(body.total_chunks ?? 1));
+        if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 49 || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 50 || chunkIndex >= totalChunks) {
+          return json({ error: 'Некорректный индекс чанка' }, 400);
+        }
         const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 300) : [];
         const serialized = JSON.stringify(tracks);
-        if (serialized.length > 350_000) {
-          return json({ error: 'Список лайков слишком большой' }, 400);
+        if (serialized.length > 450_000) {
+          return json({ error: 'Чанк лайков слишком большой' }, 400);
         }
-        await env.DB.prepare('UPDATE users SET liked_tracks_json = ? WHERE id = ?')
-          .bind(serialized, user.id).run();
-        return json({ ok: true, count: tracks.length });
+        await env.DB.prepare(
+          'INSERT OR REPLACE INTO user_liked_chunks (user_id, chunk_idx, tracks_json) VALUES (?, ?, ?)'
+        ).bind(user.id, chunkIndex, serialized).run();
+        if (chunkIndex === 0) {
+          await env.DB.prepare('DELETE FROM user_liked_chunks WHERE user_id = ? AND chunk_idx >= ?')
+            .bind(user.id, totalChunks).run();
+        }
+        if (chunkIndex === totalChunks - 1) {
+          const totalCount = Math.max(0, Math.min(15000, Math.floor(Number(body.total_count ?? tracks.length))));
+          await env.DB.prepare("UPDATE users SET liked_count = ?, liked_tracks_json = '[]' WHERE id = ?")
+            .bind(totalCount, user.id).run();
+        }
+        return json({ ok: true, chunk_index: chunkIndex, count: tracks.length });
       }
 
       // ── Users Search, Public Profiles & Friends ──
@@ -641,11 +664,33 @@ export default {
 
         const likedPublic = (target.liked_public ?? 1) !== 0;
         let likedTracks: unknown[] = [];
-        if (likedPublic || viewer?.id === target.id) {
+        let hasMoreLikes = false;
+        let likedTotal = target.liked_count || 0;
+        if (likedTotal === 0) {
           try {
-            const parsed = JSON.parse(target.liked_tracks_json || '[]');
-            if (Array.isArray(parsed)) likedTracks = parsed;
+            const legacy = JSON.parse(target.liked_tracks_json || '[]');
+            if (Array.isArray(legacy)) likedTotal = legacy.length;
           } catch {}
+        }
+        if (likedPublic || viewer?.id === target.id) {
+          const chunk0 = await env.DB.prepare(
+            'SELECT tracks_json FROM user_liked_chunks WHERE user_id = ? AND chunk_idx = 0'
+          ).bind(target.id).first<{ tracks_json: string }>();
+          if (chunk0) {
+            try {
+              const parsed = JSON.parse(chunk0.tracks_json || '[]');
+              if (Array.isArray(parsed)) likedTracks = parsed;
+            } catch {}
+            const nextChunk = await env.DB.prepare(
+              'SELECT 1 FROM user_liked_chunks WHERE user_id = ? AND chunk_idx = 1'
+            ).bind(target.id).first();
+            hasMoreLikes = !!nextChunk;
+          } else {
+            try {
+              const parsed = JSON.parse(target.liked_tracks_json || '[]');
+              if (Array.isArray(parsed)) likedTracks = parsed;
+            } catch {}
+          }
         }
         let badges: string[] = [];
         try { badges = JSON.parse(target.equipped_badges || '[]'); } catch {}
@@ -662,8 +707,43 @@ export default {
           },
           playlists,
           liked_tracks: likedTracks,
+          liked_total: likedTotal || likedTracks.length,
+          liked_has_more: hasMoreLikes,
           is_friend: friendStatus === 'friends',
           friend_status: friendStatus,
+        });
+      }
+
+      const userLikedMatch = path.match(/^\/users\/([a-zA-Z0-9_-]+)\/liked$/);
+      if (userLikedMatch && req.method === 'GET') {
+        const targetId = userLikedMatch[1];
+        const target = await env.DB.prepare('SELECT id, liked_public, liked_count FROM users WHERE id = ?')
+          .bind(targetId).first<{ id: string; liked_public?: number; liked_count?: number }>();
+        if (!target) return json({ error: 'Пользователь не найден' }, 404);
+        const viewer = await requireUser(req, env);
+        const likedPublic = (target.liked_public ?? 1) !== 0;
+        if (!likedPublic && viewer?.id !== target.id) {
+          return json({ error: 'Лайки пользователя скрыты' }, 403);
+        }
+        const chunk = Math.max(0, parseInt(url.searchParams.get('chunk') || '0', 10) || 0);
+        const row = await env.DB.prepare(
+          'SELECT tracks_json FROM user_liked_chunks WHERE user_id = ? AND chunk_idx = ?'
+        ).bind(target.id, chunk).first<{ tracks_json: string }>();
+        let tracks: unknown[] = [];
+        if (row) {
+          try {
+            const parsed = JSON.parse(row.tracks_json || '[]');
+            if (Array.isArray(parsed)) tracks = parsed;
+          } catch {}
+        }
+        const nextRow = await env.DB.prepare(
+          'SELECT 1 FROM user_liked_chunks WHERE user_id = ? AND chunk_idx = ?'
+        ).bind(target.id, chunk + 1).first();
+        return json({
+          tracks,
+          chunk,
+          has_more: !!nextRow,
+          total: target.liked_count || 0,
         });
       }
 
@@ -1069,6 +1149,10 @@ export class JamRoom {
         };
         const meta = this.sessions.get(server);
         if (!meta) return;
+        if (msg.type === 'ping') {
+          try { server.send('{"type":"pong"}'); } catch {}
+          return;
+        }
         const canControl = meta.isHost || this.roomState.allowGuestsControl;
 
         if (msg.type === 'set_guest_control' && meta.isHost) {

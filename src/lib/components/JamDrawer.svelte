@@ -33,8 +33,13 @@
       </button>
     </div>
 
-    <div class="jd-status">
-      {cloud.jamConnected ? 'Подключено • синхронизация активна' : 'Подключение...'}
+    <div class="jd-status" class:err={!!cloud.jamError}>
+      {#if cloud.jamError}
+        <span>{cloud.jamError}</span>
+        <button type="button" class="jd-btn" onclick={() => cloud.reconnectJam()}>Повторить</button>
+      {:else}
+        {cloud.jamConnected ? 'Подключено • синхронизация активна' : 'Подключение...'}
+      {/if}
     </div>
 
     {#if cloud.jamIsHost}
@@ -101,7 +106,8 @@
     border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.1);
     color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer;
   }
-  .jd-status { font-size: 12px; color: #86efac; }
+  .jd-status { font-size: 12px; color: #86efac; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .jd-status.err { color: #fca5a5; }
   .jd-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255,255,255,0.85); cursor: pointer; }
   .jd-sec { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
   .jd-members { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }

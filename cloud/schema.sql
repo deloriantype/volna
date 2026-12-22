@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   custom_badges_json TEXT DEFAULT '[]',
   achievements_json TEXT DEFAULT '{}',
   liked_tracks_json TEXT DEFAULT '[]',
+  liked_count INTEGER DEFAULT 0,
   liked_public INTEGER DEFAULT 1,
   banned INTEGER DEFAULT 0,
   ban_reason TEXT DEFAULT '',
@@ -68,4 +69,11 @@ CREATE TABLE IF NOT EXISTS custom_badges (
   color TEXT NOT NULL DEFAULT '#a855f7',
   description TEXT DEFAULT '',
   created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_liked_chunks (
+  user_id TEXT NOT NULL,
+  chunk_idx INTEGER NOT NULL,
+  tracks_json TEXT NOT NULL,
+  PRIMARY KEY (user_id, chunk_idx)
 );
