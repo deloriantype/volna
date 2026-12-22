@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[path = "../../src-tauri/src/audius.rs"]
+mod audius;
 #[path = "../../src-tauri/src/cover.rs"]
 mod cover;
 #[path = "../../src-tauri/src/db.rs"]
@@ -64,6 +66,7 @@ struct CoreState {
     tracks: Mutex<Vec<Track>>,
     recent_tracks: Mutex<Vec<Track>>,
     artist_albums: Mutex<Vec<Album>>,
+    artist_releases: Mutex<Vec<models::ArtistReleaseCard>>,
     for_you: Mutex<Vec<Playlist>>,
     lyrics: Mutex<Vec<LyricsLine>>,
     liked_ids: Mutex<HashSet<String>>,
@@ -74,6 +77,7 @@ struct CoreState {
     repeat_mode: Mutex<String>,
     shuffle: AtomicBool,
     play_seq: AtomicU64,
+    alt_source_idx: AtomicU64,
     nav_stack: Mutex<Vec<String>>,
 }
 
@@ -365,16 +369,18 @@ async fn resolve_and_play(core: Arc<CoreState>, idx: usize, ui_weak: slint::Weak
         };
         t
     };
-    play_specific_track(core, track, Some(idx), ui_weak).await;
+    play_specific_track(core, track, Some(idx), 0, ui_weak).await;
 }
 
 async fn play_specific_track(
     core: Arc<CoreState>,
     track: Track,
     idx_opt: Option<usize>,
+    alt_index: usize,
     ui_weak: slint::Weak<VolnaApp>,
 ) {
     let seq = core.play_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    core.alt_source_idx.store(alt_index as u64, Ordering::SeqCst);
     *core.current_idx.lock().unwrap() = idx_opt;
     *core.current_track.lock().unwrap() = Some(track.clone());
 
@@ -389,15 +395,21 @@ async fn play_specific_track(
     let key = format!("{}:{}", src_slug(&track.source), track.id);
     let is_liked = core.liked_ids.lock().unwrap().contains(&key);
 
-    let _ = ui_weak.upgrade_in_event_loop(move |ui| {
-        if let Some(i) = idx_opt {
-            ui.set_active_track_index(i as i32);
+    let _ = ui_weak.upgrade_in_event_loop({
+        let c_q = core.clone();
+        move |ui| {
+            if let Some(i) = idx_opt {
+                ui.set_active_track_index(i as i32);
+                ui.set_queue_index(i as i32);
+            }
+            let q_tracks = c_q.tracks.lock().unwrap().clone();
+            ui.set_queue_items(to_slint_tracks(&c_q, &q_tracks));
+            ui.set_current_title(title_s.into());
+            ui.set_current_artist(artist_s.into());
+            ui.set_current_source(src_s.into());
+            ui.set_current_liked(is_liked);
+            ui.set_is_loading(true);
         }
-        ui.set_current_title(title_s.into());
-        ui.set_current_artist(artist_s.into());
-        ui.set_current_source(src_s.into());
-        ui.set_current_liked(is_liked);
-        ui.set_is_loading(true);
     });
 
     // Fetch cover + dominant colors in parallel
@@ -529,14 +541,26 @@ async fn play_specific_track(
                 .first()
                 .map(|a| a.name.clone())
                 .unwrap_or_default();
+            let artist_all = track
+                .artists
+                .iter()
+                .map(|a| a.name.clone())
+                .collect::<Vec<_>>()
+                .join(", ");
             let q = format!("{artist_q} {}", track.title).trim().to_string();
+            let clean_title = matching::normalize_text(&track.title);
+            let q_yt = if !clean_title.is_empty() {
+                format!("{artist_q} {clean_title}").trim().to_string()
+            } else {
+                q.clone()
+            };
             let mut out: Option<(Vec<u8>, Option<String>)> = None;
-            if !settings.yandex_token.is_empty() {
+            if alt_index == 0 && !settings.yandex_token.is_empty() {
                 if let Ok(found) =
                     yandex::search(&core.ym_client, &settings.yandex_token, &q).await
                 {
                     if let Some(best) =
-                        matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms)
+                        matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
                             .and_then(|i| found.get(i))
                     {
                         if let Ok((url, _, codec, false)) = yandex::get_stream_url_ex(
@@ -548,22 +572,51 @@ async fn play_specific_track(
                         .await
                         {
                             if let Ok(r) = core.ym_client.get(&url).send().await {
-                                if let Ok(b) = r.bytes().await {
-                                    out = Some((b.to_vec(), Some(codec)));
+                                if r.status().is_success() {
+                                    if let Ok(b) = r.bytes().await {
+                                        out = Some((b.to_vec(), Some(codec)));
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            if out.is_none() {
-                if let Ok(found) = youtube::search_tracks(&sc_c, &format!("{q} audio")).await {
-                    if let Some(best) =
-                        matching::pick_best_match(&found, &track.title, &artist_q, track.duration_ms)
-                            .and_then(|i| found.get(i))
+            if out.is_none() && (alt_index == 0 || alt_index >= 3) {
+                if let Ok(found) = audius::search_tracks(&sc_c, &q_yt).await {
+                    for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                        .into_iter()
+                        .take(2)
                     {
-                        if let Ok((b, c)) = youtube::fetch_audio_bytes(&sc_c, &best.id).await {
+                        let Some(best) = found.get(idx) else { continue; };
+                        if let Ok((b, c)) = audius::fetch_audio_bytes(&sc_c, &best.id).await {
                             out = Some((b, Some(c)));
+                            break;
+                        }
+                    }
+                }
+            }
+            if out.is_none() {
+                let skip_yt = if alt_index >= 1 { alt_index - 1 } else { 0 };
+                let mut seen_skip = 0usize;
+                for yq in [format!("{q_yt} Topic"), format!("{q_yt} official audio"), q_yt.clone()] {
+                    if let Ok(found) = youtube::search_tracks(&sc_c, &yq).await {
+                        for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                            .into_iter()
+                            .take(3)
+                        {
+                            if seen_skip < skip_yt {
+                                seen_skip += 1;
+                                continue;
+                            }
+                            let Some(best) = found.get(idx) else { continue; };
+                            if let Ok((b, c)) = youtube::fetch_audio_bytes(&sc_c, &best.id).await {
+                                out = Some((b, Some(c)));
+                                break;
+                            }
+                        }
+                        if out.is_some() {
+                            break;
                         }
                     }
                 }
@@ -672,6 +725,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracks: Mutex::new(Vec::new()),
         recent_tracks: Mutex::new(recent.clone()),
         artist_albums: Mutex::new(Vec::new()),
+        artist_releases: Mutex::new(Vec::new()),
         for_you: Mutex::new(Vec::new()),
         lyrics: Mutex::new(Vec::new()),
         liked_ids: Mutex::new(HashSet::new()),
@@ -682,11 +736,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         repeat_mode: Mutex::new("none".into()),
         shuffle: AtomicBool::new(false),
         play_seq: AtomicU64::new(0),
+        alt_source_idx: AtomicU64::new(0),
         nav_stack: Mutex::new(vec!["wave".into()]),
     });
 
+    core.audio.set_eq(
+        settings.eq_enabled,
+        &settings.eq_bands,
+        settings.playback_speed,
+        settings.reverb_mix,
+    );
+
     let ui = VolnaApp::new()?;
     ui.set_volume(settings.volume);
+    ui.set_eq_enabled(settings.eq_enabled);
+    ui.set_eq_bands(ModelRc::from(Rc::new(VecModel::from(settings.eq_bands.clone()))));
+    ui.set_eq_preset(settings.eq_preset.clone().into());
+    ui.set_eq_speed(settings.playback_speed);
+    ui.set_eq_reverb(settings.reverb_mix);
     ui.set_dpi_enabled(settings.dpi_bypass_enabled);
     ui.set_fckcensor_enabled(settings.fckcensor_enabled);
     ui.set_rpc_enabled(rpc_cfg.enabled);
@@ -942,7 +1009,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.on_play_recent(move |idx| {
             let tr = core_c.recent_tracks.lock().unwrap().get(idx as usize).cloned();
             if let Some(t) = tr {
-                handle.spawn(play_specific_track(core_c.clone(), t, None, ui_w.clone()));
+                handle.spawn(play_specific_track(core_c.clone(), t, None, 0, ui_w.clone()));
             }
         });
     }
@@ -1146,13 +1213,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let _ = fetch_cover_rgba(&c2, cov).await;
                         }
                     }
+                    for rel in d.featured_releases.iter().take(4) {
+                        if let Some(ref cov) = rel.cover_url {
+                            let _ = fetch_cover_rgba(&c2, cov).await;
+                        }
+                    }
+                    for sa in d.similar_artists.iter().take(6) {
+                        if let Some(ref cov) = sa.cover_url {
+                            let _ = fetch_cover_rgba(&c2, cov).await;
+                        }
+                    }
                     prefetch_covers_for_tracks(&c2, &d.top_tracks).await;
                     *c2.current_artist_name.lock().unwrap() = d.name.clone();
                     *c2.tracks.lock().unwrap() = d.top_tracks.clone();
                     *c2.artist_albums.lock().unwrap() = d.albums.clone();
+                    *c2.artist_releases.lock().unwrap() = d.featured_releases.clone();
                     let _ = w2.upgrade_in_event_loop(move |u| {
                         u.set_active_tab("artist".into());
-                        u.set_artist_platform(src_s.into());
+                        u.set_artist_platform(src_s.clone().into());
+                        u.set_artist_release_idx(0);
                         u.set_view_title(d.name.into());
                         u.set_view_subtitle(format!("{} треков • {} релизов", d.top_tracks.len(), d.albums.len()).into());
                         let cache = c2.cover_cache.lock().unwrap();
@@ -1163,6 +1242,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             u.set_hero_has_cover(false);
                         }
                         u.set_artist_albums(to_slint_albums(&d.albums, &cache));
+                        let rel_items: Vec<ArtistReleaseItem> = d.featured_releases.iter().map(|r| {
+                            let (cov, has_cov) = r.cover_url.as_deref()
+                                .and_then(|cu| cache.get(cu.trim()))
+                                .map(|(w, h, raw)| (img_from_raw(*w, *h, raw), true))
+                                .unwrap_or_else(|| (Image::default(), false));
+                            let meta = if let Some(ref rd) = r.release_date {
+                                format!("{} • {}", r.release_type, rd)
+                            } else {
+                                r.release_type.clone()
+                            };
+                            ArtistReleaseItem {
+                                id: r.id.clone().into(),
+                                source: src_slug(&r.source).into(),
+                                title: r.title.clone().into(),
+                                artist: r.artist_name.clone().into(),
+                                meta: meta.into(),
+                                cover: cov,
+                                has_cover: has_cov,
+                                upcoming: r.upcoming,
+                            }
+                        }).collect();
+                        u.set_artist_releases(ModelRc::from(Rc::new(VecModel::from(rel_items))));
+                        let sim_items: Vec<SimilarArtistItem> = d.similar_artists.iter().map(|sa| {
+                            let (cov, has_cov) = sa.cover_url.as_deref()
+                                .and_then(|cu| cache.get(cu.trim()))
+                                .map(|(w, h, raw)| (img_from_raw(*w, *h, raw), true))
+                                .unwrap_or_else(|| (Image::default(), false));
+                            SimilarArtistItem {
+                                id: sa.id.clone().into(),
+                                source: src_s.clone().into(),
+                                name: sa.name.clone().into(),
+                                cover: cov,
+                                has_cover: has_cov,
+                            }
+                        }).collect();
+                        u.set_artist_similar(ModelRc::from(Rc::new(VecModel::from(sim_items))));
                         drop(cache);
                         u.set_tracks(to_slint_tracks(&c2, &d.top_tracks));
                     });
@@ -1431,6 +1546,107 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     }
+    {
+        let core_c = core.clone();
+        let ui_w = ui.as_weak();
+        ui.on_apply_eq(move |enabled, bands_model, preset, speed, reverb| {
+            use slint::Model;
+            let bands: Vec<f32> = bands_model.iter().collect();
+            core_c.audio.set_eq(enabled, &bands, speed, reverb);
+            let mut s = core_c.settings.lock().unwrap();
+            s.eq_enabled = enabled;
+            s.eq_bands = bands;
+            s.eq_preset = preset.to_string();
+            s.playback_speed = speed;
+            s.reverb_mix = reverb;
+            let _ = core_c.db.save_settings(&s);
+            let _ = ui_w.upgrade();
+        });
+    }
+    {
+        let core_c = core.clone();
+        let ui_w = ui.as_weak();
+        ui.on_set_eq_preset(move |preset| {
+            let p = preset.to_string();
+            let (bands, speed, rev): (Vec<f32>, f32, f32) = match p.as_str() {
+                "Bass Boost" => (vec![6.0, 5.0, 3.5, 1.5, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0], 1.0, 0.0),
+                "Vocal" => (vec![-2.0, -1.5, 0.0, 2.0, 4.0, 4.5, 3.0, 1.5, 0.5, 0.0], 1.0, 0.0),
+                "Electronic" => (vec![4.5, 3.5, 1.5, 0.0, -1.0, 1.0, 2.5, 3.5, 4.0, 3.5], 1.0, 0.0),
+                "Rock" => (vec![4.0, 3.0, 1.5, 0.5, -1.0, -0.5, 1.5, 3.0, 4.0, 3.5], 1.0, 0.0),
+                "Slowed + Reverb" => (vec![2.5, 2.0, 1.0, 0.0, 0.0, -0.5, -1.0, -1.5, -1.5, -2.0], 0.85, 0.42),
+                _ => (vec![0.0; 10], 1.0, 0.0),
+            };
+            core_c.audio.set_eq(true, &bands, speed, rev);
+            {
+                let mut s = core_c.settings.lock().unwrap();
+                s.eq_enabled = true;
+                s.eq_bands = bands.clone();
+                s.eq_preset = p.clone();
+                s.playback_speed = speed;
+                s.reverb_mix = rev;
+                let _ = core_c.db.save_settings(&s);
+            }
+            if let Some(u) = ui_w.upgrade() {
+                u.set_eq_enabled(true);
+                u.set_eq_bands(ModelRc::from(Rc::new(VecModel::from(bands))));
+                u.set_eq_preset(p.into());
+                u.set_eq_speed(speed);
+                u.set_eq_reverb(rev);
+            }
+        });
+    }
+    {
+        let core_c = core.clone();
+        let ui_w = ui.as_weak();
+        let handle = rt.handle().clone();
+        ui.on_select_queue_track(move |idx| {
+            handle.spawn(resolve_and_play(core_c.clone(), idx as usize, ui_w.clone()));
+        });
+    }
+    {
+        let core_c = core.clone();
+        let ui_w = ui.as_weak();
+        let handle = rt.handle().clone();
+        ui.on_switch_audio_source(move || {
+            let track_opt = core_c.current_track.lock().unwrap().clone();
+            if let Some(t) = track_opt {
+                let next_alt = (core_c.alt_source_idx.load(Ordering::SeqCst) + 1) as usize;
+                let idx_opt = *core_c.current_idx.lock().unwrap();
+                show_toast(&ui_w, format!("Пробую другой источник (#{next_alt})..."));
+                handle.spawn(play_specific_track(core_c.clone(), t, idx_opt, next_alt, ui_w.clone()));
+            }
+        });
+    }
+    {
+        let core_c = core.clone();
+        let ui_w = ui.as_weak();
+        let handle = rt.handle().clone();
+        ui.on_play_featured_release(move |idx| {
+            let rel_opt = core_c.artist_releases.lock().unwrap().get(idx as usize).cloned();
+            if let Some(rel) = rel_opt {
+                if rel.upcoming {
+                    return;
+                }
+                if let Some(tr) = rel.track {
+                    handle.spawn(play_specific_track(core_c.clone(), tr, None, 0, ui_w.clone()));
+                } else if rel.source == TrackSource::Yandex {
+                    if let Some(u) = ui_w.upgrade() {
+                        u.invoke_open_album(rel.id.into());
+                    }
+                } else {
+                    let tracks = core_c.tracks.lock().unwrap().clone();
+                    if let Some((ti, _)) = tracks.iter().enumerate().find(|(_, t)| {
+                        t.album.as_ref().map(|a| a.id == rel.id).unwrap_or(false)
+                            || t.title.eq_ignore_ascii_case(&rel.title)
+                    }) {
+                        handle.spawn(resolve_and_play(core_c.clone(), ti, ui_w.clone()));
+                    } else if let Some(u) = ui_w.upgrade() {
+                        u.invoke_open_album(rel.id.into());
+                    }
+                }
+            }
+        });
+    }
 
     // 30 Hz telemetry, synced lyrics highlight, & auto-next timer
     let timer = slint::Timer::default();
@@ -1462,6 +1678,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         if active != last_active_lyr {
                             last_active_lyr = active;
+                            u.set_active_lyric_index(active);
                             let items: Vec<LyricLineItem> = lines
                                 .iter()
                                 .enumerate()

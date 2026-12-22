@@ -1,0 +1,103 @@
+import { TrackItem } from "types.slint";
+
+export component QueueDrawer inherits Rectangle {
+    in property <[TrackItem]> items: [];
+    in property <int> active-index: -1;
+    in property <bool> is-wave: false;
+    in property <color> accent-a: #8a63b3;
+
+    callback close();
+    callback select-track(int);
+
+    width: 320px;
+    background: #10131ef2;
+    border-width: 1px;
+    border-color: #ffffff1c;
+    border-radius: 20px;
+
+    TouchArea {}
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            height: 30px;
+            Text {
+                text: "Очередь (" + root.items.length + ")";
+                color: #ffffff;
+                font-size: 16px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                width: 28px; height: 28px;
+                border-radius: 14px;
+                background: qcl.has-hover ? #ffffff1c : #ffffff10;
+                qcl := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+                Text { text: "✕"; color: #ffffffcc; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+
+        if root.is-wave: Text {
+            text: "В режиме Моей волны следующий трек подбирается на лету.";
+            color: #ffffff78;
+            font-size: 12.5px;
+            wrap: word-wrap;
+        }
+        if !root.is-wave && root.items.length == 0: Text {
+            text: "Очередь пуста";
+            color: #ffffff66;
+            font-size: 13px;
+        }
+        if !root.is-wave && root.items.length > 0: Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 4px;
+                for tr[idx] in root.items: Rectangle {
+                    height: 50px;
+                    border-radius: 10px;
+                    background: idx == root.active-index ? #8a63b330 : qita.has-hover ? #ffffff12 : transparent;
+                    border-width: idx == root.active-index ? 1px : 0px;
+                    border-color: root.accent-a;
+                    qita := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select-track(idx); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px; spacing: 10px;
+                        Rectangle {
+                            width: 34px; height: 34px; y: (parent.height - self.height) / 2;
+                            border-radius: 6px; clip: true; background: #ffffff10;
+                            if tr.has-cover: Image { source: tr.cover; width: 100%; height: 100%; image-fit: cover; }
+                            if !tr.has-cover: Text { text: "♪"; color: #ffffff50; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 2px;
+                            Text {
+                                text: tr.title;
+                                color: idx == root.active-index ? #ffffff : #ffffffe6;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: tr.artist;
+                                color: #ffffff70;
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+                        Text {
+                            text: tr.duration;
+                            color: #ffffff66;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

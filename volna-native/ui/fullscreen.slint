@@ -16,6 +16,7 @@ export component FullscreenOverlay inherits Rectangle {
     in property <color> accent-a: #8a63b3;
     in property <color> accent-b: #50a0ff;
     in property <[LyricLineItem]> lyrics: [];
+    in property <int> active-lyric-index: -1;
 
     callback close();
     callback toggle-play();
@@ -158,6 +159,8 @@ export component FullscreenOverlay inherits Rectangle {
         // Right column: Apple Music style lyrics
         Flickable {
             horizontal-stretch: 1;
+            content-y: root.active-lyric-index > 2 ? -(root.active-lyric-index - 2) * 58px : 0px;
+            animate content-y { duration: 320ms; easing: ease-out; }
             VerticalLayout {
                 padding-top: 40px;
                 padding-bottom: 80px;

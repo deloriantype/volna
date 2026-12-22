@@ -26,6 +26,9 @@ export component PlayerBar inherits Rectangle {
     callback seek(float);
     callback set-volume(float);
     callback open-fullscreen();
+    callback open-eq();
+    callback toggle-queue();
+    callback switch-source();
 
     height: 78px;
     border-radius: 18px;
@@ -217,19 +220,29 @@ export component PlayerBar inherits Rectangle {
                 }
             }
 
-            // Right: Quality pill + Fullscreen + Volume
+            // Right: Quality pill (EQ) + Switch Source + Queue + Fullscreen + Volume
             HorizontalLayout {
-                width: 260px;
+                width: 310px;
                 alignment: end;
-                spacing: 10px;
+                spacing: 8px;
+
+                if root.source == "spotify" || root.source == "soundcloud": Rectangle {
+                    width: 28px; height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    background: swta.has-hover ? #ffffff18 : transparent;
+                    swta := TouchArea { mouse-cursor: pointer; clicked => { root.switch-source(); } }
+                    Text { text: "↻"; color: #ffffffc8; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                }
 
                 Rectangle {
                     height: 24px;
                     y: (parent.height - self.height) / 2;
                     border-radius: 8px;
-                    background: #ffffff12;
+                    background: eqta.has-hover ? #ffffff1e : #ffffff12;
                     border-width: 1px;
                     border-color: #ffffff1c;
+                    eqta := TouchArea { mouse-cursor: pointer; clicked => { root.open-eq(); } }
                     HorizontalLayout {
                         padding-left: 8px;
                         padding-right: 8px;
@@ -241,6 +254,15 @@ export component PlayerBar inherits Rectangle {
                             vertical-alignment: center;
                         }
                     }
+                }
+
+                Rectangle {
+                    width: 28px; height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    background: quta.has-hover ? #ffffff18 : transparent;
+                    quta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-queue(); } }
+                    Text { text: "☰"; color: #ffffffc8; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
                 }
 
                 Rectangle {
