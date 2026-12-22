@@ -3,7 +3,7 @@ main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
 [vars]
-TELEGRAM_BOT_USERNAME = "your_volna_bot"
+TELEGRAM_BOT_USERNAME = "volna_connectbot"
 DISCORD_CLIENT_ID = "1584795713475317862"
 
 [[d1_databases]]
