@@ -874,6 +874,7 @@ class PlayerStore {
     animate = false
   ) {
     const apply = () => {
+      if (this.skin !== preset) achievements.recordEvent('skin_change');
       this.skin = preset;
       const [st, md] = preset.split('-');
       document.documentElement.dataset.style = st;
@@ -1092,6 +1093,7 @@ class PlayerStore {
   }
 
   openAlbum(albumId: string) {
+    achievements.recordEvent('album_open');
     this.navigate('album', { albumId });
   }
 
@@ -1104,6 +1106,9 @@ class PlayerStore {
     this.fullscreenOpen = false;
     this.stageOpen = false;
     achievements.recordArtistVisit();
+    if (source === 'soundcloud' && id.startsWith('scname:')) {
+      achievements.recordEvent('sc_feat_open');
+    }
     this.navigate('artist', { artist: { source, id } });
   }
 
@@ -1277,6 +1282,7 @@ class PlayerStore {
       }
       this.dpiProbes = res.results;
       if (res.enabled) {
+        achievements.recordEvent('dpi_enable');
         const okCount = res.results.filter((r) => r.ok).length;
         this.showToast(
           okCount > 0
@@ -1350,6 +1356,9 @@ class PlayerStore {
     this.waveMood = mood;
     this.waveLoading = true;
     this.waveError = '';
+    if (opts?.autoPlay) {
+      achievements.recordEvent('wave_start');
+    }
     try {
       const tracks = await invoke<Track[]>('get_wave_tracks', {
         mood,
@@ -1415,7 +1424,11 @@ class PlayerStore {
   async playTrack(track: Track, list?: Track[], idx?: number, fromWave?: boolean) {
     const seq = ++this.playSeq;
     this.altSourceIndex = 0;
-    achievements.recordTrackPlay(`${track.source}:${track.id}`);
+    achievements.recordTrackPlay(`${track.source}:${track.id}`, {
+      source: track.source,
+      codec: track.codec,
+      fckcensor: track.fckcensor_applied,
+    });
     if (list) {
       const sameQueue = list === this.queue;
       this.queue = list;
@@ -1523,6 +1536,7 @@ class PlayerStore {
 
   async togglePlay() {
     if (!this.currentTrack) return;
+    achievements.recordEvent('pause_toggle');
     if (this.isPlaying) {
       await invoke('audio_pause');
       this.isPlaying = false;
@@ -1542,6 +1556,11 @@ class PlayerStore {
 
   async setVolume(vol: number) {
     await invoke('audio_volume', { volume: vol });
+    if (vol <= 0.001 && (this.settings?.volume ?? 0.8) > 0.001) {
+      achievements.recordEvent('volume_mute');
+    } else if (vol >= 0.99 && (this.settings?.volume ?? 0.8) < 0.99) {
+      achievements.recordEvent('volume_max');
+    }
     if (this.settings) {
       this.settings.volume = vol;
       if (this.volSaveTimer) clearTimeout(this.volSaveTimer);
@@ -1588,6 +1607,7 @@ class PlayerStore {
     this.showToast(`Скачивание: ${track.title}...`);
     try {
       const path = await invoke<string>('download_track', { track });
+      achievements.recordEvent('download_track');
       this.showToast(`Сохранено: ${path}`);
     } catch (e) {
       this.showToast(`Ошибка скачивания: ${e}`);
@@ -1596,6 +1616,9 @@ class PlayerStore {
 
   async next(fromEnded = false) {
     if (this.queue.length === 0) return;
+    if (!fromEnded) {
+      achievements.recordEvent('skip', this.telemetry.position_sec);
+    }
     if (!fromEnded && this.isWaveMode && this.currentTrack) {
       const dur = this.telemetry.duration_sec || this.currentTrack.duration_ms / 1000 || 60;
       const played = this.telemetry.position_sec || 0;
@@ -1639,6 +1662,7 @@ class PlayerStore {
       this.seek(0);
       return;
     }
+    achievements.recordEvent('skip', this.telemetry.position_sec);
     const prevIdx = this.queueIndex > 0 ? this.queueIndex - 1 : this.queue.length - 1;
     this.playTrack(this.queue[prevIdx], this.queue, prevIdx, this.isWaveMode);
   }
@@ -1647,6 +1671,7 @@ class PlayerStore {
     if (!this.currentTrack) return;
     const text = `${this.currentTrack.artists.map((a) => a.name).join(', ')} — ${this.currentTrack.title}`;
     await writeText(text);
+    achievements.recordEvent('copy_name');
     this.showToast(`Скопировано: ${text}`);
   }
 
@@ -1720,6 +1745,7 @@ class PlayerStore {
         await navigator.clipboard.writeText(url);
       } catch {}
     }
+    achievements.recordEvent('share');
     this.showToast('Ссылка скопирована');
   }
 
@@ -1734,6 +1760,7 @@ class PlayerStore {
         coverUrl: this.currentTrack.cover_url,
         fileStem: stem,
       });
+      achievements.recordEvent('download_cover');
       this.showToast(`Обложка сохранена: ${path}`);
     } catch (e) {
       this.showToast(`Ошибка: ${e}`);
@@ -1825,6 +1852,7 @@ class PlayerStore {
     this.updateLikedListCache(track, !was);
     try {
       await invoke('toggle_like_track', { track, liked: !was });
+      if (!was) achievements.recordEvent('like_track');
       const label = this.likeTargetLabel(track);
       const suffix = label ? ` (${label})` : '';
       this.showToast((was ? 'Убрано из Любимых' : '♥ Добавлено в Любимые') + suffix);

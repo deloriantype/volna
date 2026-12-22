@@ -1,170 +1,33 @@
-export type AchievementRarity = 'common' | 'rare' | 'epic' | 'legendary';
+import {
+  ACHIEVEMENTS,
+  type AchievementCategory,
+  type AchievementDef,
+  type AchievementRarity,
+} from './achievementsCatalog';
 
-export interface AchievementDef {
-  id: string;
-  title: string;
-  desc: string;
-  icon: string;
-  rarity: AchievementRarity;
-  target: number;
-  badgeLabel: string;
-  category: 'listening' | 'collection' | 'social' | 'fun';
-}
-
-export const ACHIEVEMENTS: AchievementDef[] = [
-  {
-    id: 'first_wave',
-    title: 'Первая волна',
-    desc: 'Наслушай 1 час музыки в Volna',
-    icon: '🌊',
-    rarity: 'common',
-    target: 3600,
-    badgeLabel: 'На волне',
-    category: 'listening',
-  },
-  {
-    id: 'meloman_50h',
-    title: 'Меломан',
-    desc: 'Наслушай 50 часов музыки суммарно',
-    icon: '🎧',
-    rarity: 'rare',
-    target: 180_000,
-    badgeLabel: 'Меломан',
-    category: 'listening',
-  },
-  {
-    id: 'headphones_legend',
-    title: 'Легенда наушников',
-    desc: 'Наслушай 250 часов музыки суммарно',
-    icon: '👑',
-    rarity: 'epic',
-    target: 900_000,
-    badgeLabel: '250ч+',
-    category: 'listening',
-  },
-  {
-    id: 'night_shift',
-    title: 'Ночная смена',
-    desc: 'Слушай музыку 1 час ночью (с 02:00 до 06:00)',
-    icon: '🌙',
-    rarity: 'common',
-    target: 3600,
-    badgeLabel: 'Полуночник',
-    category: 'listening',
-  },
-  {
-    id: 'night_watch',
-    title: 'Ночной дозор',
-    desc: 'Наслушай 20 часов ночью (с 02:00 до 06:00)',
-    icon: '🦉',
-    rarity: 'epic',
-    target: 72_000,
-    badgeLabel: 'Ночной дозор',
-    category: 'listening',
-  },
-  {
-    id: 'stuck_record',
-    title: 'Пластинка заела',
-    desc: 'Включи один и тот же трек 10 раз подряд',
-    icon: '🔁',
-    rarity: 'rare',
-    target: 10,
-    badgeLabel: 'На репите',
-    category: 'fun',
-  },
-  {
-    id: 'officially_dolboeb',
-    title: 'Официально ты долбоёб',
-    desc: 'Включи один и тот же трек 30 раз подряд или наслушай 150 часов за сессию/месяц',
-    icon: '🤡',
-    rarity: 'legendary',
-    target: 30,
-    badgeLabel: 'Долбоёб',
-    category: 'fun',
-  },
-  {
-    id: 'multiverse',
-    title: 'Мультиверс',
-    desc: 'Подключи сразу 3 площадки: ЯМ + Spotify + SoundCloud',
-    icon: '✨',
-    rarity: 'epic',
-    target: 3,
-    badgeLabel: 'Мультиверс',
-    category: 'collection',
-  },
-  {
-    id: 'collector_500',
-    title: 'Коллекционер',
-    desc: 'Собери 500 лайкнутых треков',
-    icon: '💖',
-    rarity: 'rare',
-    target: 500,
-    badgeLabel: '500♥',
-    category: 'collection',
-  },
-  {
-    id: 'archivist_2000',
-    title: 'Архивариус',
-    desc: 'Собери 2000 лайкнутых треков',
-    icon: '🏛️',
-    rarity: 'legendary',
-    target: 2000,
-    badgeLabel: 'Архивариус',
-    category: 'collection',
-  },
-  {
-    id: 'curator_playlists',
-    title: 'Куратор',
-    desc: 'Создай 3 собственных смешанных плейлиста',
-    icon: '💿',
-    rarity: 'common',
-    target: 3,
-    badgeLabel: 'Куратор',
-    category: 'collection',
-  },
-  {
-    id: 'explorer_artists',
-    title: 'Исследователь',
-    desc: 'Открой профили 10 разных артистов',
-    icon: '🧭',
-    rarity: 'common',
-    target: 10,
-    badgeLabel: 'Следопыт',
-    category: 'collection',
-  },
-  {
-    id: 'community_star',
-    title: 'Звезда сообщества',
-    desc: 'Опубликуй свой плейлист в каталог сообщества',
-    icon: '🌟',
-    rarity: 'rare',
-    target: 1,
-    badgeLabel: 'Автор',
-    category: 'social',
-  },
-  {
-    id: 'party_dj',
-    title: 'Диджей на вписке',
-    desc: 'Проведи 5 совместных Jam-сессий с друзьями',
-    icon: '🎛️',
-    rarity: 'epic',
-    target: 5,
-    badgeLabel: 'Jam DJ',
-    category: 'social',
-  },
-];
+export { ACHIEVEMENTS, type AchievementCategory, type AchievementDef, type AchievementRarity };
 
 const STORAGE_KEY = 'volna_achievements_v1';
 
 interface SavedAchievements {
   unlocked: Record<string, number>;
   progress: Record<string, number>;
+  counters: Record<string, number>;
   equipped: string[];
   lastTrackKey: string;
   repeatStreak: number;
   nightSeconds: number;
+  morningSeconds: number;
+  weekendSeconds: number;
   artistsVisited: number;
   lastTotalSeconds: number;
+}
+
+export interface CloudAchievementsPayload {
+  v: 2;
+  unlocked: Record<string, number>;
+  progress: Record<string, number>;
+  counters: Record<string, number>;
 }
 
 function loadSaved(): SavedAchievements {
@@ -175,10 +38,13 @@ function loadSaved(): SavedAchievements {
       return {
         unlocked: p.unlocked ?? {},
         progress: p.progress ?? {},
+        counters: p.counters ?? {},
         equipped: Array.isArray(p.equipped) ? p.equipped : [],
         lastTrackKey: p.lastTrackKey ?? '',
         repeatStreak: Number(p.repeatStreak) || 0,
         nightSeconds: Number(p.nightSeconds) || 0,
+        morningSeconds: Number(p.morningSeconds) || 0,
+        weekendSeconds: Number(p.weekendSeconds) || 0,
         artistsVisited: Number(p.artistsVisited) || 0,
         lastTotalSeconds: Number(p.lastTotalSeconds) || 0,
       };
@@ -187,10 +53,13 @@ function loadSaved(): SavedAchievements {
   return {
     unlocked: {},
     progress: {},
+    counters: {},
     equipped: [],
     lastTrackKey: '',
     repeatStreak: 0,
     nightSeconds: 0,
+    morningSeconds: 0,
+    weekendSeconds: 0,
     artistsVisited: 0,
     lastTotalSeconds: 0,
   };
@@ -199,6 +68,7 @@ function loadSaved(): SavedAchievements {
 class AchievementsStore {
   unlocked = $state<Record<string, number>>({});
   progress = $state<Record<string, number>>({});
+  counters = $state<Record<string, number>>({});
   equipped = $state<string[]>([]);
   toastQueue = $state<AchievementDef[]>([]);
   currentToast = $derived(this.toastQueue[0] ?? null);
@@ -206,20 +76,48 @@ class AchievementsStore {
   private lastTrackKey = '';
   private repeatStreak = 0;
   private nightSeconds = 0;
+  private morningSeconds = 0;
+  private weekendSeconds = 0;
   private artistsVisited = 0;
   private lastTotalSeconds = 0;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncHandler: (() => void) | null = null;
+  private syncDebounce: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     const s = loadSaved();
     this.unlocked = s.unlocked;
     this.progress = s.progress;
+    this.counters = s.counters;
     this.equipped = s.equipped;
     this.lastTrackKey = s.lastTrackKey;
     this.repeatStreak = s.repeatStreak;
     this.nightSeconds = s.nightSeconds;
-    this.artistsVisited = s.artistsVisited;
+    this.morningSeconds = s.morningSeconds;
+    this.weekendSeconds = s.weekendSeconds;
+    this.artistsVisited = s.artistsVisited || s.progress.explorer_artists || 0;
     this.lastTotalSeconds = s.lastTotalSeconds;
+  }
+
+  setCloudSyncHandler(fn: () => void) {
+    this.syncHandler = fn;
+  }
+
+  private scheduleCloudSync(immediate = false) {
+    if (!this.syncHandler) return;
+    if (immediate) {
+      if (this.syncDebounce) {
+        clearTimeout(this.syncDebounce);
+        this.syncDebounce = null;
+      }
+      this.syncHandler();
+      return;
+    }
+    if (this.syncDebounce) return;
+    this.syncDebounce = setTimeout(() => {
+      this.syncDebounce = null;
+      this.syncHandler?.();
+    }, 4500);
   }
 
   private persist() {
@@ -229,10 +127,13 @@ class AchievementsStore {
         JSON.stringify({
           unlocked: this.unlocked,
           progress: this.progress,
+          counters: this.counters,
           equipped: this.equipped,
           lastTrackKey: this.lastTrackKey,
           repeatStreak: this.repeatStreak,
           nightSeconds: this.nightSeconds,
+          morningSeconds: this.morningSeconds,
+          weekendSeconds: this.weekendSeconds,
           artistsVisited: this.artistsVisited,
           lastTotalSeconds: this.lastTotalSeconds,
         })
@@ -267,8 +168,11 @@ class AchievementsStore {
     if (!def) return;
     const prev = this.progress[id] ?? 0;
     const next = Math.max(prev, Math.floor(value));
+    let changed = false;
+    let newlyUnlocked = false;
     if (next !== prev) {
       this.progress = { ...this.progress, [id]: next };
+      changed = true;
     }
     if (!this.unlocked[id] && next >= def.target) {
       this.unlocked = { ...this.unlocked, [id]: Date.now() };
@@ -276,8 +180,197 @@ class AchievementsStore {
         this.equipped = [...this.equipped, id];
       }
       this.enqueueToast(def);
+      changed = true;
+      newlyUnlocked = true;
     }
+    if (changed) {
+      this.persist();
+      this.scheduleCloudSync(newlyUnlocked);
+    }
+  }
+
+  private incCounter(key: string, delta = 1): number {
+    const next = (this.counters[key] ?? 0) + delta;
+    this.counters = { ...this.counters, [key]: next };
     this.persist();
+    return next;
+  }
+
+  recordEvent(event: string, value?: number) {
+    switch (event) {
+      case 'volna_id_login':
+        this.setProgress('volna_id_login', 1);
+        break;
+      case 'jam_session': {
+        const n = this.incCounter('jam_sessions');
+        this.setProgress('jam_first', n);
+        this.setProgress('party_dj', n);
+        this.setProgress('jam_king_25', n);
+        break;
+      }
+      case 'jam_host': {
+        const n = this.incCounter('jam_hosts');
+        this.setProgress('jam_host_1', n);
+        this.setProgress('jam_host_10', n);
+        break;
+      }
+      case 'jam_guest': {
+        const n = this.incCounter('jam_guests');
+        this.setProgress('jam_guest_1', n);
+        this.setProgress('jam_guest_10', n);
+        break;
+      }
+      case 'jam_members': {
+        const cnt = Math.floor(value ?? 0);
+        this.setProgress('jam_crowd_3', cnt);
+        this.setProgress('jam_crowd_5', cnt);
+        break;
+      }
+      case 'jam_democracy':
+        this.setProgress('jam_democracy', 1);
+        break;
+      case 'playlist_published': {
+        const n = this.incCounter('playlists_published');
+        this.setProgress('community_star', n);
+        this.setProgress('community_producer_5', n);
+        break;
+      }
+      case 'playlist_liked': {
+        const n = this.incCounter('playlists_liked');
+        this.setProgress('community_liker_1', n);
+        this.setProgress('community_liker_15', n);
+        break;
+      }
+      case 'playlist_saved':
+        this.setProgress('community_saver_1', 1);
+        break;
+      case 'share': {
+        const n = this.incCounter('shares');
+        this.setProgress('share_dealer_1', n);
+        this.setProgress('share_dealer_25', n);
+        break;
+      }
+      case 'skip': {
+        const n = this.incCounter('skips');
+        this.setProgress('bipolar_skips_25', n);
+        this.setProgress('skip_machine_200', n);
+        this.setProgress('skip_god_1000', n);
+        if (typeof value === 'number' && value > 0 && value < 5) {
+          const fast = this.incCounter('fast_skips');
+          this.setProgress('vibe_killer_10', fast);
+          this.setProgress('vibe_killer_50', fast);
+        }
+        break;
+      }
+      case 'pause_toggle': {
+        const n = this.incCounter('pauses');
+        this.setProgress('pause_master_50', n);
+        this.setProgress('pause_master_300', n);
+        break;
+      }
+      case 'volume_max': {
+        const n = this.incCounter('vol_max');
+        this.setProgress('neighbors_hate_1', n);
+        this.setProgress('neighbors_hate_15', n);
+        break;
+      }
+      case 'volume_mute': {
+        const n = this.incCounter('vol_mute');
+        this.setProgress('mute_ninja_10', n);
+        this.setProgress('mute_ninja_50', n);
+        break;
+      }
+      case 'shuffle_toggle': {
+        const n = this.incCounter('shuffles');
+        this.setProgress('shuffle_dj_10', n);
+        break;
+      }
+      case 'repeat_toggle': {
+        const n = this.incCounter('repeats');
+        this.setProgress('repeat_lover_10', n);
+        break;
+      }
+      case 'eq_open':
+        this.setProgress('eq_wizard_1', 1);
+        break;
+      case 'betterinfo_open':
+        this.setProgress('betterinfo_spy', 1);
+        break;
+      case 'copy_name': {
+        const n = this.incCounter('copies');
+        this.setProgress('copy_pasta_5', n);
+        break;
+      }
+      case 'download_track': {
+        const n = this.incCounter('downloads');
+        this.setProgress('hoarder_dl_1', n);
+        this.setProgress('hoarder_dl_20', n);
+        break;
+      }
+      case 'download_cover':
+        this.setProgress('cover_art_lover', 1);
+        break;
+      case 'artist_photo': {
+        const n = this.incCounter('artist_photos');
+        this.setProgress('photo_viewer_5', n);
+        break;
+      }
+      case 'lyrics_open': {
+        const n = this.incCounter('lyrics_opens');
+        this.setProgress('lyrics_reader_1', n);
+        this.setProgress('lyrics_reader_25', n);
+        const hr = new Date().getHours();
+        if (hr >= 0 && hr < 6) {
+          this.setProgress('night_poet', 1);
+        }
+        break;
+      }
+      case 'dpi_enable':
+        this.setProgress('dpi_hacker', 1);
+        break;
+      case 'sc_feat_open':
+        this.setProgress('sc_feat_hunter', 1);
+        break;
+      case 'wave_start': {
+        const n = this.incCounter('wave_starts');
+        this.setProgress('wave_rider_1', n);
+        this.setProgress('wave_rider_20', n);
+        break;
+      }
+      case 'album_open': {
+        const n = this.incCounter('albums_opened');
+        this.setProgress('album_explorer_10', n);
+        break;
+      }
+      case 'like_track':
+        this.setProgress('first_like', 1);
+        break;
+      case 'fullscreen_open': {
+        const n = this.incCounter('fs_opens');
+        this.setProgress('fs_first', n);
+        this.setProgress('fs_20', n);
+        break;
+      }
+      case 'stage_open': {
+        const n = this.incCounter('stage_opens');
+        this.setProgress('stage_first', n);
+        this.setProgress('stage_10', n);
+        this.setProgress('stage_50', n);
+        break;
+      }
+      case 'search': {
+        const n = this.incCounter('searches');
+        this.setProgress('search_detective_10', n);
+        this.setProgress('search_detective_100', n);
+        break;
+      }
+      case 'zen_open':
+        this.setProgress('zen_master', 1);
+        break;
+      case 'skin_change':
+        this.setProgress('style_changer', 1);
+        break;
+    }
   }
 
   syncFromPlayer(opts: {
@@ -289,30 +382,63 @@ class AchievementsStore {
   }) {
     if (this.lastTotalSeconds > 0 && opts.totalSeconds > this.lastTotalSeconds && opts.isPlaying) {
       const delta = Math.min(60, opts.totalSeconds - this.lastTotalSeconds);
-      const hr = new Date().getHours();
+      const now = new Date();
+      const hr = now.getHours();
+      const day = now.getDay();
       if (hr >= 2 && hr < 6) {
         this.nightSeconds += delta;
+      } else if (hr >= 6 && hr < 10) {
+        this.morningSeconds += delta;
+      }
+      if (day === 0 || day === 6) {
+        this.weekendSeconds += delta;
       }
     }
     if (opts.totalSeconds > this.lastTotalSeconds) {
       this.lastTotalSeconds = opts.totalSeconds;
     }
 
+    this.setProgress('warm_up_5m', opts.totalSeconds);
     this.setProgress('first_wave', opts.totalSeconds);
+    this.setProgress('meloman_10h', opts.totalSeconds);
     this.setProgress('meloman_50h', opts.totalSeconds);
+    this.setProgress('meloman_100h', opts.totalSeconds);
     this.setProgress('headphones_legend', opts.totalSeconds);
+    this.setProgress('ears_of_steel_500h', opts.totalSeconds);
+    this.setProgress('sound_god_1000h', opts.totalSeconds);
+
     this.setProgress('night_shift', this.nightSeconds);
+    this.setProgress('night_owl_5h', this.nightSeconds);
     this.setProgress('night_watch', this.nightSeconds);
+    this.setProgress('dead_inside_50h', this.nightSeconds);
+
+    this.setProgress('early_bird_1h', this.morningSeconds);
+    this.setProgress('coffee_vibes_10h', this.morningSeconds);
+    this.setProgress('weekend_warrior_5h', this.weekendSeconds);
+
     this.setProgress('multiverse', opts.platformsCount);
+
+    if (opts.likedCount >= 1) this.setProgress('first_like', 1);
+    this.setProgress('collector_50', opts.likedCount);
+    this.setProgress('collector_200', opts.likedCount);
     this.setProgress('collector_500', opts.likedCount);
+    this.setProgress('collector_1000', opts.likedCount);
     this.setProgress('archivist_2000', opts.likedCount);
+    this.setProgress('collector_5000', opts.likedCount);
+
+    this.setProgress('first_playlist', opts.customPlaylistsCount);
     this.setProgress('curator_playlists', opts.customPlaylistsCount);
+    this.setProgress('curator_10', opts.customPlaylistsCount);
+
     if (opts.totalSeconds >= 540_000) {
       this.setProgress('officially_dolboeb', 30);
     }
   }
 
-  recordTrackPlay(trackKey: string) {
+  recordTrackPlay(
+    trackKey: string,
+    meta?: { source?: string; codec?: string | null; fckcensor?: boolean }
+  ) {
     if (!trackKey) return;
     if (trackKey === this.lastTrackKey) {
       this.repeatStreak += 1;
@@ -322,13 +448,41 @@ class AchievementsStore {
     }
     this.setProgress('stuck_record', this.repeatStreak);
     this.setProgress('officially_dolboeb', this.repeatStreak);
-    this.persist();
+    this.setProgress('repeat_maniac_50', this.repeatStreak);
+
+    const totalTracks = this.incCounter('tracks_played');
+    this.setProgress('tracks_10', totalTracks);
+    this.setProgress('tracks_100', totalTracks);
+    this.setProgress('tracks_1000', totalTracks);
+
+    if (meta?.source === 'yandex') {
+      const ym = this.incCounter('ym_tracks');
+      this.setProgress('ym_listener_25', ym);
+      this.setProgress('ym_listener_300', ym);
+    } else if (meta?.source === 'spotify') {
+      const sp = this.incCounter('sp_tracks');
+      this.setProgress('sp_listener_25', sp);
+      this.setProgress('sp_listener_300', sp);
+    } else if (meta?.source === 'soundcloud') {
+      const sc = this.incCounter('sc_tracks');
+      this.setProgress('sc_listener_10', sc);
+      this.setProgress('sc_listener_100', sc);
+      this.setProgress('sc_listener_500', sc);
+    }
+
+    if (meta?.codec?.toLowerCase().includes('flac')) {
+      this.setProgress('audiophile_flac', 1);
+    }
+    if (meta?.fckcensor) {
+      this.setProgress('fckcensor_fan', 1);
+    }
   }
 
   recordArtistVisit() {
     this.artistsVisited += 1;
     this.setProgress('explorer_artists', this.artistsVisited);
-    this.persist();
+    this.setProgress('stalker_50', this.artistsVisited);
+    this.setProgress('explorer_150', this.artistsVisited);
   }
 
   toggleEquip(id: string) {
@@ -340,7 +494,84 @@ class AchievementsStore {
     } else {
       this.equipped = [...this.equipped.slice(1), id];
     }
+    this.setProgress('badge_flexer', this.equipped.length);
     this.persist();
+    this.scheduleCloudSync(true);
+  }
+
+  exportCloudPayload(): CloudAchievementsPayload {
+    return {
+      v: 2,
+      unlocked: this.unlocked,
+      progress: this.progress,
+      counters: this.counters,
+    };
+  }
+
+  mergeFromCloud(raw: unknown, cloudEquipped?: string[]): boolean {
+    if (!raw || typeof raw !== 'object') return false;
+    const obj = raw as Record<string, unknown>;
+    const remoteUnlocked: Record<string, number> =
+      obj.v === 2 && obj.unlocked && typeof obj.unlocked === 'object'
+        ? (obj.unlocked as Record<string, number>)
+        : !('v' in obj)
+          ? (obj as Record<string, number>)
+          : {};
+    const remoteProgress: Record<string, number> =
+      obj.v === 2 && obj.progress && typeof obj.progress === 'object'
+        ? (obj.progress as Record<string, number>)
+        : {};
+    const remoteCounters: Record<string, number> =
+      obj.v === 2 && obj.counters && typeof obj.counters === 'object'
+        ? (obj.counters as Record<string, number>)
+        : {};
+
+    let localHasMore = false;
+    const nextUnlocked = { ...this.unlocked };
+    for (const [id, ts] of Object.entries(remoteUnlocked)) {
+      if (typeof ts === 'number' && ts > 0) {
+        if (!nextUnlocked[id] || ts < nextUnlocked[id]) {
+          nextUnlocked[id] = ts;
+        }
+      }
+    }
+    for (const id of Object.keys(this.unlocked)) {
+      if (!remoteUnlocked[id]) localHasMore = true;
+    }
+
+    const nextProgress = { ...this.progress };
+    for (const [id, val] of Object.entries(remoteProgress)) {
+      if (typeof val === 'number' && val > (nextProgress[id] ?? 0)) {
+        nextProgress[id] = Math.floor(val);
+      }
+    }
+    for (const [id, val] of Object.entries(this.progress)) {
+      if (val > (remoteProgress[id] ?? 0)) localHasMore = true;
+    }
+
+    const nextCounters = { ...this.counters };
+    for (const [k, val] of Object.entries(remoteCounters)) {
+      if (typeof val === 'number' && val > (nextCounters[k] ?? 0)) {
+        nextCounters[k] = Math.floor(val);
+      }
+    }
+    for (const [k, val] of Object.entries(this.counters)) {
+      if (val > (remoteCounters[k] ?? 0)) localHasMore = true;
+    }
+
+    this.unlocked = nextUnlocked;
+    this.progress = nextProgress;
+    this.counters = nextCounters;
+
+    if (nextProgress.explorer_artists && nextProgress.explorer_artists > this.artistsVisited) {
+      this.artistsVisited = nextProgress.explorer_artists;
+    }
+    if (this.equipped.length === 0 && Array.isArray(cloudEquipped) && cloudEquipped.length > 0) {
+      this.equipped = cloudEquipped.filter((id) => !!nextUnlocked[id]).slice(0, 3);
+    }
+
+    this.persist();
+    return localHasMore || (this.equipped.length > 0 && (!cloudEquipped || cloudEquipped.length === 0));
   }
 
   get unlockedCount(): number {

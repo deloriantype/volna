@@ -23,6 +23,7 @@
   import ArtistView from './lib/views/ArtistView.svelte';
   import AchievementsView from './lib/views/AchievementsView.svelte';
   import AchievementToast from './lib/components/AchievementToast.svelte';
+  import { achievements } from './lib/stores/achievements.svelte';
   import CommunityView from './lib/views/CommunityView.svelte';
   import JamDrawer from './lib/components/JamDrawer.svelte';
 
@@ -129,6 +130,53 @@
   const borderMode = $derived(
     dw.enabled && dw.bordersMain ? dw.borders : 'none'
   );
+
+  let prevFs = false;
+  let prevStage = false;
+  let prevLyrics = false;
+  let prevEq = false;
+  let prevZen = false;
+  let prevBi = false;
+  let prevShuffle = player.shuffle;
+  let prevRepeat = player.repeat;
+
+  $effect(() => {
+    const fs = player.fullscreenOpen;
+    if (fs && !prevFs) achievements.recordEvent('fullscreen_open');
+    prevFs = fs;
+
+    const st = player.stageOpen;
+    if (st && !prevStage) achievements.recordEvent('stage_open');
+    prevStage = st;
+
+    const lyr = (fs || st) && !!player.lyrics;
+    if (lyr && !prevLyrics) achievements.recordEvent('lyrics_open');
+    prevLyrics = lyr;
+
+    const eq = player.eqOpen;
+    if (eq && !prevEq) achievements.recordEvent('eq_open');
+    prevEq = eq;
+
+    const zen = player.zenMode;
+    if (zen && !prevZen) achievements.recordEvent('zen_open');
+    prevZen = zen;
+
+    const bi = player.betterInfoOpen;
+    if (bi && !prevBi) achievements.recordEvent('betterinfo_open');
+    prevBi = bi;
+
+    const sh = player.shuffle;
+    if (sh !== prevShuffle) {
+      prevShuffle = sh;
+      achievements.recordEvent('shuffle_toggle');
+    }
+
+    const rep = player.repeat;
+    if (rep !== prevRepeat) {
+      prevRepeat = rep;
+      achievements.recordEvent('repeat_toggle');
+    }
+  });
 </script>
 
 <LiquidShaderBg />

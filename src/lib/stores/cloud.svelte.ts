@@ -60,6 +60,7 @@ class CloudStore {
   private applyingRemote = false;
 
   constructor() {
+    achievements.setCloudSyncHandler(() => this.syncAchievements());
     if (this.token) {
       this.fetchMe();
     }
@@ -94,6 +95,10 @@ class CloudStore {
     this.token = token;
     this.user = user;
     localStorage.setItem(TOKEN_KEY, token);
+    if (user) {
+      achievements.mergeFromCloud(user.achievements, user.equipped_badges);
+    }
+    achievements.recordEvent('volna_id_login');
     this.syncAchievements();
   }
 
@@ -102,6 +107,11 @@ class CloudStore {
     try {
       const res = await this.req<{ user: CloudUser }>('/me');
       this.user = res.user;
+      const needPush = achievements.mergeFromCloud(res.user.achievements, res.user.equipped_badges);
+      achievements.recordEvent('volna_id_login');
+      if (needPush) {
+        this.syncAchievements();
+      }
     } catch (e) {
       if ((e as { status?: number })?.status === 401) {
         this.logout();
@@ -195,7 +205,7 @@ class CloudStore {
         method: 'PATCH',
         body: JSON.stringify({
           equipped_badges: achievements.equipped,
-          achievements: achievements.unlocked,
+          achievements: achievements.exportCloudPayload(),
         }),
       });
       this.user = res.user;
@@ -255,7 +265,7 @@ class CloudStore {
         tracks: pl.tracks,
       }),
     });
-    achievements.setProgress('community_star', 1);
+    achievements.recordEvent('playlist_published');
     await this.syncAchievements();
     player.showToast(`Плейлист «${pl.title}» опубликован!`);
     await this.loadPlaylists('new');
@@ -264,6 +274,9 @@ class CloudStore {
   async toggleLikePlaylist(plId: string) {
     try {
       const res = await this.req<{ liked: boolean }>(`/playlists/${plId}/like`, { method: 'POST' });
+      if (res.liked) {
+        achievements.recordEvent('playlist_liked');
+      }
       const delta = res.liked ? 1 : -1;
       const patch = (arr: CommunityPlaylistSummary[]) =>
         arr.map((p) => (p.id === plId ? { ...p, likes_count: Math.max(0, p.likes_count + delta) } : p));
@@ -312,6 +325,7 @@ class CloudStore {
         await invoke('add_track_to_custom_playlist', { playlistId: created.id, track: t });
       }
       await player.loadCustomPlaylists();
+      achievements.recordEvent('playlist_saved');
       player.showToast(`Сохранено в «${res.playlist.title}»`);
     } catch (e) {
       player.showToast(String(e));
@@ -323,8 +337,8 @@ class CloudStore {
     try {
       const res = await this.req<{ code: string }>('/jam/create', { method: 'POST' });
       this.connectJam(res.code, true);
-      achievements.setProgress('party_dj', (achievements.progress['party_dj'] ?? 0) + 1);
-      this.syncAchievements();
+      achievements.recordEvent('jam_host');
+      achievements.recordEvent('jam_session');
     } catch (e) {
       player.showToast(`Jam: ${String(e)}`);
     }
@@ -334,8 +348,8 @@ class CloudStore {
     const code = codeRaw.trim().replace(/^volna:\/\/jam\//i, '').toUpperCase();
     if (!code) return;
     this.connectJam(code, false);
-    achievements.setProgress('party_dj', (achievements.progress['party_dj'] ?? 0) + 1);
-    this.syncAchievements();
+    achievements.recordEvent('jam_guest');
+    achievements.recordEvent('jam_session');
   }
 
   private connectJam(code: string, isHost: boolean) {
@@ -369,7 +383,10 @@ class CloudStore {
           updatedAtMs?: number;
           allowGuestsControl?: boolean;
         };
-        if (msg.members) this.jamMembers = msg.members;
+        if (msg.members) {
+          this.jamMembers = msg.members;
+          achievements.recordEvent('jam_members', msg.members.length);
+        }
         if (msg.allowGuestsControl !== undefined) {
           this.jamAllowGuestsControl = msg.allowGuestsControl;
         }
@@ -425,6 +442,7 @@ class CloudStore {
   setJamGuestControl(allow: boolean) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.jamIsHost) return;
     this.jamAllowGuestsControl = allow;
+    if (allow) achievements.recordEvent('jam_democracy');
     this.ws.send(JSON.stringify({ type: 'set_guest_control', allowGuestsControl: allow }));
   }
 

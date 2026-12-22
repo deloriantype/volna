@@ -2,6 +2,7 @@
   import { ArrowLeft, Play, Loader2, Heart, Check, ChevronRight, ChevronLeft, X, ZoomIn } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { player, type ArtistDetail, type ArtistReleaseCard } from '../stores/player.svelte';
+  import { achievements } from '../stores/achievements.svelte';
   import TrackRow from '../components/TrackRow.svelte';
 
   type Platform = 'spotify' | 'yandex' | 'soundcloud';
@@ -267,7 +268,7 @@
         class="cov"
         class:clickable={artistPhotos.length > 0}
         disabled={artistPhotos.length === 0}
-        onclick={() => { if (artistPhotos.length > 0) photoIdx = 0; }}
+        onclick={() => { if (artistPhotos.length > 0) { photoIdx = 0; achievements.recordEvent('artist_photo'); } }}
         title={artistPhotos.length > 1 ? `Открыть фото (${artistPhotos.length})` : 'Открыть фото'}
       >
         {#if detail.cover_url}

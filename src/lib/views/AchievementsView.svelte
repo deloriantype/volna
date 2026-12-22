@@ -1,8 +1,17 @@
 <script lang="ts">
-  import { Trophy, Pin, Lock } from 'lucide-svelte';
-  import { ACHIEVEMENTS, achievements, type AchievementRarity } from '../stores/achievements.svelte';
+  import { Trophy, Pin, Lock, Cloud, Search } from 'lucide-svelte';
+  import {
+    ACHIEVEMENTS,
+    achievements,
+    type AchievementCategory,
+    type AchievementRarity,
+  } from '../stores/achievements.svelte';
+  import { cloud } from '../stores/cloud.svelte';
 
-  let filter = $state<'all' | 'unlocked' | 'locked'>('all');
+  let statusFilter = $state<'all' | 'unlocked' | 'locked'>('all');
+  let categoryFilter = $state<'all' | AchievementCategory>('all');
+  let searchQuery = $state('');
+  let syncing = $state(false);
 
   const rarityLabel: Record<AchievementRarity, string> = {
     common: 'Обычное',
@@ -11,11 +20,27 @@
     legendary: 'Легендарное',
   };
 
+  const categories: { id: 'all' | AchievementCategory; label: string }[] = [
+    { id: 'all', label: 'Все' },
+    { id: 'memes', label: 'Мемные' },
+    { id: 'social', label: 'Jam и Сообщество' },
+    { id: 'listening', label: 'Прослушивание' },
+    { id: 'platforms', label: 'Площадки' },
+    { id: 'collection', label: 'Коллекция' },
+    { id: 'visual', label: 'Визуал' },
+  ];
+
   const items = $derived.by(() => {
+    const q = searchQuery.trim().toLowerCase();
     return ACHIEVEMENTS.filter((a) => {
       const isUnl = !!achievements.unlocked[a.id];
-      if (filter === 'unlocked') return isUnl;
-      if (filter === 'locked') return !isUnl;
+      if (statusFilter === 'unlocked' && !isUnl) return false;
+      if (statusFilter === 'locked' && isUnl) return false;
+      if (categoryFilter !== 'all' && a.category !== categoryFilter) return false;
+      if (q) {
+        const hay = `${a.title} ${a.desc} ${a.badgeLabel}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
   });
@@ -26,12 +51,25 @@
       .filter((x): x is NonNullable<typeof x> => !!x)
   );
 
-  function formatProgress(id: string, target: number): string {
+  function formatProgress(id: string, target: number, isTimeSec?: boolean): string {
     const val = Math.min(target, achievements.progress[id] ?? 0);
-    if (target >= 3600) {
+    if (isTimeSec) {
+      if (target < 3600) {
+        return `${Math.floor(val / 60)} / ${Math.round(target / 60)} мин`;
+      }
       return `${(val / 3600).toFixed(1)} / ${Math.round(target / 3600)} ч`;
     }
     return `${val} / ${target}`;
+  }
+
+  async function manualSync() {
+    if (!cloud.user || syncing) return;
+    syncing = true;
+    try {
+      await cloud.syncAchievements();
+    } finally {
+      syncing = false;
+    }
   }
 </script>
 
@@ -52,18 +90,43 @@
         </div>
       {/if}
     </div>
+    <div class="ach-cloud-box">
+      {#if cloud.user}
+        <button class="cloud-pill synced" onclick={manualSync} disabled={syncing} title="Синхронизировать с Volna ID">
+          <Cloud size={14} /> {syncing ? 'Синхронизация...' : `Облако: ${cloud.user.username}`}
+        </button>
+      {:else}
+        <div class="cloud-pill local" title="Войди в Volna ID в разделе Сообщество, чтобы не потерять ачивки">
+          <Cloud size={14} /> Локально (войди в Volna ID)
+        </div>
+      {/if}
+    </div>
+  </div>
+
+  <div class="controls-row">
+    <div class="filter-pills">
+      <button class="pill" class:active={statusFilter === 'all'} onclick={() => (statusFilter = 'all')}>
+        Все ({ACHIEVEMENTS.length})
+      </button>
+      <button class="pill" class:active={statusFilter === 'unlocked'} onclick={() => (statusFilter = 'unlocked')}>
+        Открытые ({achievements.unlockedCount})
+      </button>
+      <button class="pill" class:active={statusFilter === 'locked'} onclick={() => (statusFilter = 'locked')}>
+        В процессе ({ACHIEVEMENTS.length - achievements.unlockedCount})
+      </button>
+    </div>
+    <label class="search-box">
+      <Search size={14} />
+      <input type="text" placeholder="Поиск ачивок..." bind:value={searchQuery} />
+    </label>
   </div>
 
   <div class="filter-pills">
-    <button class="pill" class:active={filter === 'all'} onclick={() => (filter = 'all')}>
-      Все ({ACHIEVEMENTS.length})
-    </button>
-    <button class="pill" class:active={filter === 'unlocked'} onclick={() => (filter = 'unlocked')}>
-      Открытые ({achievements.unlockedCount})
-    </button>
-    <button class="pill" class:active={filter === 'locked'} onclick={() => (filter = 'locked')}>
-      В процессе ({ACHIEVEMENTS.length - achievements.unlockedCount})
-    </button>
+    {#each categories as c}
+      <button class="pill cat" class:active={categoryFilter === c.id} onclick={() => (categoryFilter = c.id)}>
+        {c.label}
+      </button>
+    {/each}
   </div>
 
   <div class="ach-grid">
@@ -88,7 +151,7 @@
           <div class="prog-bar">
             <div class="prog-fill rarity-{a.rarity}" style="width: {unlockedAt ? 100 : pct}%"></div>
           </div>
-          <span class="prog-txt">{unlockedAt ? 'Открыто' : formatProgress(a.id, a.target)}</span>
+          <span class="prog-txt">{unlockedAt ? 'Открыто' : formatProgress(a.id, a.target, a.isTimeSec)}</span>
         </div>
 
         <div class="card-foot">
@@ -111,10 +174,11 @@
 </div>
 
 <style>
-  .ach-view { display: flex; flex-direction: column; gap: 18px; }
+  .ach-view { display: flex; flex-direction: column; gap: 14px; }
   .ach-hero {
-    border-radius: 20px; padding: 22px 24px; display: flex; align-items: center; gap: 20px;
+    border-radius: 20px; padding: 22px 24px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
   }
+  .ach-hero-meta { flex: 1; min-width: 240px; }
   .ach-hero-icon {
     width: 64px; height: 64px; border-radius: 18px; flex-shrink: 0;
     background: linear-gradient(135deg, rgba(250, 204, 21, 0.25), rgba(168, 85, 247, 0.25));
@@ -129,13 +193,31 @@
     font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
     background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18);
   }
+  .ach-cloud-box { display: flex; align-items: center; }
+  .cloud-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.8);
+  }
+  .cloud-pill.synced {
+    background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.4); color: #86efac; cursor: pointer;
+  }
+  .controls-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .filter-pills { display: flex; gap: 8px; flex-wrap: wrap; }
   .pill {
     height: 30px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12);
     background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.75);
     font-size: 12.5px; font-weight: 600; cursor: pointer;
   }
+  .pill.cat { height: 27px; font-size: 12px; padding: 0 12px; }
   .pill.active { background: #fff; color: #111; border-color: transparent; }
+  .search-box {
+    display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; height: 32px; border-radius: 999px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: rgba(255,255,255,0.65);
+  }
+  .search-box input {
+    background: none; border: none; outline: none; color: #fff; font-size: 12.5px; width: 160px;
+  }
 
   .ach-grid {
     display: grid;

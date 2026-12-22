@@ -3,6 +3,7 @@
   import { Search, Clock, X, History } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { player, type Artist, type Track } from '../stores/player.svelte';
+  import { achievements } from '../stores/achievements.svelte';
   import TrackRow from '../components/TrackRow.svelte';
 
   const HISTORY_KEY = 'volna-search-history';
@@ -94,6 +95,7 @@
     loading = true;
     hasSearched = true;
     pushHistory(q);
+    achievements.recordEvent('search');
     spError = null;
     try {
       const res = await invoke<{
