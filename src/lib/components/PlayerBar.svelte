@@ -491,6 +491,8 @@
     display: flex;
     flex-direction: column;
     z-index: 20;
+    container-type: inline-size;
+    container-name: playerbar;
   }
 
   .bg-prog-clip {
@@ -581,7 +583,7 @@
     min-height: 0;
     padding: 4px 18px 10px;
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: minmax(120px, 1fr) auto minmax(max-content, 1fr);
     align-items: center;
     gap: 14px;
   }
@@ -881,6 +883,8 @@
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
   }
 
   .vol-slider {
@@ -919,5 +923,57 @@
   .art-btn:hover {
     color: #fff;
     text-decoration: underline;
+  }
+
+  @container playerbar (max-width: 860px) {
+    .bar-body {
+      padding: 4px 12px 10px;
+      gap: 10px;
+    }
+    .transport {
+      gap: 5px;
+    }
+    .right-controls {
+      gap: 3px;
+    }
+    .vol-slider {
+      width: 58px;
+    }
+    .qual-chip {
+      padding: 3px 7px;
+      font-size: 9.5px;
+      gap: 4px;
+    }
+  }
+
+  @container playerbar (max-width: 700px) {
+    .bar-body {
+      padding: 4px 10px 10px;
+      gap: 8px;
+      grid-template-columns: minmax(90px, 1fr) auto minmax(max-content, 1fr);
+    }
+    .left-info {
+      gap: 8px;
+    }
+    .cover-wrap {
+      width: 40px;
+      height: 40px;
+    }
+    .vol-slider {
+      display: none;
+    }
+    .qual-chip span {
+      display: none;
+    }
+    .qual-chip {
+      padding: 5px 6px;
+    }
+    .transport {
+      gap: 2px;
+    }
+    .play-btn {
+      width: 38px;
+      height: 38px;
+    }
   }
 </style>
