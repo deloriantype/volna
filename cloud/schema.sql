@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   discord_id TEXT UNIQUE,
   telegram_id TEXT UNIQUE,
   equipped_badges TEXT DEFAULT '[]',
+  custom_badges_json TEXT DEFAULT '[]',
   achievements_json TEXT DEFAULT '{}',
   liked_tracks_json TEXT DEFAULT '[]',
   liked_public INTEGER DEFAULT 1,
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS auth_nonces (
   provider TEXT NOT NULL,
   token TEXT,
   user_id TEXT,
+  link_user_id TEXT DEFAULT NULL,
   expires_at INTEGER NOT NULL
 );
 
@@ -50,6 +52,16 @@ CREATE TABLE IF NOT EXISTS playlist_likes (
 CREATE TABLE IF NOT EXISTS friendships (
   user_id TEXT NOT NULL,
   friend_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'accepted',
   created_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, friend_id)
+);
+
+CREATE TABLE IF NOT EXISTS custom_badges (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT '⭐',
+  color TEXT NOT NULL DEFAULT '#a855f7',
+  description TEXT DEFAULT '',
+  created_at INTEGER NOT NULL
 );

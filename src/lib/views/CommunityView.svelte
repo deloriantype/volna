@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import {
     Users,
     Radio,
@@ -20,6 +21,10 @@
     ArrowLeft,
     RefreshCw,
     Upload,
+    Check,
+    X,
+    Clock,
+    Copy,
   } from 'lucide-svelte';
   import { player } from '../stores/player.svelte';
   import { cloud } from '../stores/cloud.svelte';
@@ -48,13 +53,16 @@
   let pubTags = $state('');
   let pubBusy = $state(false);
 
-  // Edit profile modal
+  // Edit profile & account linking modal
   let editOpen = $state(false);
   let editName = $state('');
   let editAvatar = $state('');
   let editLikedPublic = $state(true);
   let editBusy = $state(false);
   let editErr = $state('');
+  let linkEmailInput = $state('');
+  let linkPassInput = $state('');
+  let linkEmailOpen = $state(false);
 
   const visiblePlaylists = $derived(
     subTab === 'recommended' ? cloud.recommendedPlaylists : cloud.playlists
@@ -82,6 +90,7 @@
     editAvatar = cloud.user.avatar_url || '';
     editLikedPublic = cloud.user.liked_public ?? true;
     editErr = '';
+    linkEmailOpen = false;
     editOpen = true;
   }
 
@@ -136,6 +145,28 @@
     }
   }
 
+  async function submitLinkEmail() {
+    editErr = '';
+    try {
+      await cloud.linkEmail(linkEmailInput, linkPassInput);
+      linkEmailOpen = false;
+      linkEmailInput = '';
+      linkPassInput = '';
+    } catch (e) {
+      editErr = String(e);
+    }
+  }
+
+  async function copyTgCmd() {
+    if (!cloud.pendingTgCommand) return;
+    try {
+      await writeText(cloud.pendingTgCommand);
+    } catch {
+      await navigator.clipboard?.writeText(cloud.pendingTgCommand).catch(() => {});
+    }
+    player.showToast('Команда скопирована! Отправь её @volna_connectbot');
+  }
+
   async function submitEmailAuth() {
     authErr = '';
     try {
@@ -175,6 +206,13 @@
       return [];
     }
   }
+
+  function friendStatusFor(uid: string): 'friends' | 'outgoing' | 'incoming' | 'none' {
+    if (cloud.friends.some((f) => f.id === uid)) return 'friends';
+    if (cloud.outgoingRequests.some((f) => f.id === uid)) return 'outgoing';
+    if (cloud.incomingRequests.some((f) => f.id === uid)) return 'incoming';
+    return 'none';
+  }
 </script>
 
 <div class="comm-view">
@@ -199,8 +237,13 @@
             <div class="u-sub">
               Ачивок: {prof.user.achievements_count} • Плейлистов: {prof.playlists.length} • Лайков: {prof.liked_tracks.length}
             </div>
-            {#if prof.user.equipped_badges.length > 0}
+            {#if (prof.user.custom_badges?.length ?? 0) > 0 || prof.user.equipped_badges.length > 0}
               <div class="badges-row">
+                {#each prof.user.custom_badges ?? [] as cb}
+                  <span class="cbadge" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66" title={cb.description || cb.label}>
+                    {cb.icon} {cb.label}
+                  </span>
+                {/each}
                 {#each prof.user.equipped_badges as b}
                   <span class="b-chip">{b}</span>
                 {/each}
@@ -208,13 +251,26 @@
             {/if}
           </div>
           {#if cloud.user && cloud.user.id !== prof.user.id}
-            {#if prof.is_friend}
+            {#if prof.friend_status === 'friends'}
               <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(prof.user.id)}>
                 <UserCheck size={14} /> В друзьях
               </button>
+            {:else if prof.friend_status === 'outgoing'}
+              <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(prof.user.id)}>
+                <Clock size={14} /> Заявка отправлена
+              </button>
+            {:else if prof.friend_status === 'incoming'}
+              <div class="user-btns">
+                <button type="button" class="cta sm" onclick={() => cloud.acceptFriendRequest(prof.user.id)}>
+                  <Check size={14} /> Принять заявку
+                </button>
+                <button type="button" class="sec-btn" onclick={() => cloud.declineFriendRequest(prof.user.id)}>
+                  <X size={14} />
+                </button>
+              </div>
             {:else}
               <button type="button" class="cta sm" onclick={() => cloud.addFriend(prof.user.id)}>
-                <UserPlus size={14} /> В друзья
+                <UserPlus size={14} /> Добавить в друзья
               </button>
             {/if}
           {/if}
@@ -292,9 +348,18 @@
               <span>{cloud.user.username.slice(0, 1).toUpperCase()}</span>
             {/if}
           </div>
-          <div>
+          <div style="flex:1;min-width:180px">
             <h1>{cloud.user.username}</h1>
             <div class="u-sub">Volna ID подключён • синхронизация ачивок, лайков и плейлистов</div>
+            {#if (cloud.user.custom_badges?.length ?? 0) > 0}
+              <div class="badges-row">
+                {#each cloud.user.custom_badges ?? [] as cb}
+                  <span class="cbadge" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66" title={cb.description || cb.label}>
+                    {cb.icon} {cb.label}
+                  </span>
+                {/each}
+              </div>
+            {/if}
           </div>
           <div class="user-btns">
             <button type="button" class="sec-btn" onclick={openEditProfile}>
@@ -343,6 +408,9 @@
       <button class="pill" class:active={subTab === 'new'} onclick={() => switchTab('new')}>Новые</button>
       <button class="pill" class:active={subTab === 'people'} onclick={() => switchTab('people')}>
         Люди и друзья
+        {#if cloud.incomingRequests.length > 0}
+          <span class="req-dot">{cloud.incomingRequests.length}</span>
+        {/if}
       </button>
     </div>
 
@@ -397,6 +465,37 @@
   {/if}
 
   {#if subTab === 'people'}
+    {#if cloud.incomingRequests.length > 0}
+      <div class="people-sec">
+        <h3>Входящие заявки в друзья ({cloud.incomingRequests.length})</h3>
+        <div class="people-grid">
+          {#each cloud.incomingRequests as u (u.id)}
+            <div class="user-card liquid-glass req-in">
+              <button type="button" class="uc-main" onclick={() => cloud.openUserProfile(u.id)}>
+                <div class="u-av sm">
+                  {#if u.avatar_url}
+                    <img src={u.avatar_url} alt={u.username} />
+                  {:else}
+                    <span>{u.username.slice(0, 1).toUpperCase()}</span>
+                  {/if}
+                </div>
+                <div class="uc-info">
+                  <div class="uc-name">{u.username}</div>
+                  <div class="uc-sub">Хочет добавить тебя в друзья</div>
+                </div>
+              </button>
+              <button type="button" class="cta sm" onclick={() => cloud.acceptFriendRequest(u.id)} title="Принять">
+                <Check size={14} />
+              </button>
+              <button type="button" class="sec-btn" onclick={() => cloud.declineFriendRequest(u.id)} title="Отклонить">
+                <X size={14} />
+              </button>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
     {#if cloud.friends.length > 0}
       <div class="people-sec">
         <h3>Мои друзья ({cloud.friends.length})</h3>
@@ -425,16 +524,11 @@
       </div>
     {/if}
 
-    <div class="people-sec">
-      <h3>Пользователи Volna ID</h3>
-      {#if cloud.loadingPeople}
-        <div class="empty">Поиск пользователей...</div>
-      {:else if cloud.peopleResults.length === 0}
-        <div class="empty">Никого не найдено.</div>
-      {:else}
+    {#if cloud.outgoingRequests.length > 0}
+      <div class="people-sec">
+        <h3>Исходящие заявки ({cloud.outgoingRequests.length})</h3>
         <div class="people-grid">
-          {#each cloud.peopleResults as u (u.id)}
-            {@const isFr = cloud.friends.some((f) => f.id === u.id)}
+          {#each cloud.outgoingRequests as u (u.id)}
             <div class="user-card liquid-glass">
               <button type="button" class="uc-main" onclick={() => cloud.openUserProfile(u.id)}>
                 <div class="u-av sm">
@@ -446,16 +540,62 @@
                 </div>
                 <div class="uc-info">
                   <div class="uc-name">{u.username}</div>
+                  <div class="uc-sub">Ожидает подтверждения</div>
+                </div>
+              </button>
+              <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Отменить заявку">
+                <X size={14} />
+              </button>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    <div class="people-sec">
+      <h3>Пользователи Volna ID</h3>
+      {#if cloud.loadingPeople}
+        <div class="empty">Поиск пользователей...</div>
+      {:else if cloud.peopleResults.length === 0}
+        <div class="empty">Никого не найдено.</div>
+      {:else}
+        <div class="people-grid">
+          {#each cloud.peopleResults as u (u.id)}
+            {@const st = friendStatusFor(u.id)}
+            <div class="user-card liquid-glass">
+              <button type="button" class="uc-main" onclick={() => cloud.openUserProfile(u.id)}>
+                <div class="u-av sm">
+                  {#if u.avatar_url}
+                    <img src={u.avatar_url} alt={u.username} />
+                  {:else}
+                    <span>{u.username.slice(0, 1).toUpperCase()}</span>
+                  {/if}
+                </div>
+                <div class="uc-info">
+                  <div class="uc-name">
+                    {u.username}
+                    {#each u.custom_badges ?? [] as cb}
+                      <span title={cb.label}>{cb.icon}</span>
+                    {/each}
+                  </div>
                   <div class="uc-sub">♥ {u.liked_count} лайков</div>
                 </div>
               </button>
               {#if cloud.user && cloud.user.id !== u.id}
-                {#if isFr}
+                {#if st === 'friends'}
                   <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="В друзьях">
                     <UserCheck size={14} />
                   </button>
+                {:else if st === 'outgoing'}
+                  <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Заявка отправлена">
+                    <Clock size={14} />
+                  </button>
+                {:else if st === 'incoming'}
+                  <button type="button" class="cta sm" onclick={() => cloud.acceptFriendRequest(u.id)} title="Принять заявку">
+                    <Check size={14} />
+                  </button>
                 {:else}
-                  <button type="button" class="cta sm" onclick={() => cloud.addFriend(u.id)} title="Добавить в друзья">
+                  <button type="button" class="cta sm" onclick={() => cloud.addFriend(u.id)} title="Отправить заявку">
                     <UserPlus size={14} />
                   </button>
                 {/if}
@@ -521,7 +661,7 @@
   {/if}
 </div>
 
-{#if editOpen}
+{#if editOpen && cloud.user}
   <div class="modal-bg" role="dialog" tabindex="-1" onclick={() => (editOpen = false)} onkeydown={(e) => e.key === 'Escape' && (editOpen = false)}>
     <div class="modal liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()}>
       <h2>Редактировать профиль</h2>
@@ -547,6 +687,50 @@
         <input type="checkbox" bind:checked={editLikedPublic} />
         <span>Показывать мои лайкнутые треки другим</span>
       </label>
+
+      <div class="sep-line">Способы входа (привязка к одному Volna ID)</div>
+      <div class="link-grid">
+        <div class="link-item">
+          <span>Telegram</span>
+          {#if cloud.user.has_telegram}
+            <span class="linked-ok">✓ Привязан</span>
+          {:else}
+            <button type="button" class="sec-btn" onclick={() => cloud.linkTelegram()}>Привязать</button>
+          {/if}
+        </div>
+        <div class="link-item">
+          <span>Discord</span>
+          {#if cloud.user.has_discord}
+            <span class="linked-ok">✓ Привязан</span>
+          {:else}
+            <button type="button" class="sec-btn" onclick={() => cloud.linkDiscord()}>Привязать</button>
+          {/if}
+        </div>
+        <div class="link-item">
+          <span>Почта</span>
+          {#if cloud.user.has_email}
+            <span class="linked-ok">✓ Привязана</span>
+          {:else}
+            <button type="button" class="sec-btn" onclick={() => (linkEmailOpen = !linkEmailOpen)}>Привязать</button>
+          {/if}
+        </div>
+      </div>
+
+      {#if linkEmailOpen && !cloud.user.has_email}
+        <input type="email" bind:value={linkEmailInput} placeholder="Email для привязки" />
+        <input type="password" bind:value={linkPassInput} placeholder="Пароль (от 6 символов)" />
+        <button type="button" class="sec-btn" onclick={submitLinkEmail}>Подтвердить почту</button>
+      {/if}
+
+      {#if cloud.authPolling && cloud.pendingTgCommand}
+        <div class="tg-box">
+          <div class="poll-note">Отправь боту @volna_connectbot:</div>
+          <button type="button" class="sec-btn" onclick={copyTgCmd}>
+            <Copy size={13} /> Скопировать команду
+          </button>
+        </div>
+      {/if}
+
       {#if editErr}<div class="err">{editErr}</div>{/if}
       <button type="button" class="cta" disabled={editBusy} onclick={submitEditProfile}>
         {editBusy ? 'Сохранение...' : 'Сохранить профиль'}
@@ -569,10 +753,20 @@
       </div>
       {#if cloud.authPolling}
         <div class="poll-note">Ожидание подтверждения в Telegram / Discord...</div>
-        {#if cloud.pendingTgBotUrl}
-          <button type="button" class="link-btn" onclick={() => cloud.openPendingTelegramWeb()}>
-            Не открылся Telegram? Открыть в браузере
-          </button>
+        {#if cloud.pendingTgCommand}
+          <div class="tg-box">
+            <button type="button" class="sec-btn" onclick={copyTgCmd} title="Скопируй и вставь в @volna_connectbot">
+              <Copy size={13} /> Скопировать /start для бота
+            </button>
+            <div class="tg-links">
+              <button type="button" class="link-btn" onclick={() => cloud.openPendingTelegramWeb()}>
+                Открыть в браузере (t.me)
+              </button>
+              <button type="button" class="link-btn" onclick={() => cloud.openPendingTelegramDirect()}>
+                через tg://
+              </button>
+            </div>
+          </div>
         {/if}
       {/if}
       <div class="sep-line">или по почте</div>
@@ -634,6 +828,10 @@
   .hero-actions { margin-top: 6px; }
   .badges-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .b-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.1); }
+  .cbadge {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700;
+    padding: 2px 9px; border-radius: 999px; border: 1px solid;
+  }
 
   .prof-view { display: flex; flex-direction: column; gap: 16px; }
   .back-btn { width: fit-content; }
@@ -644,14 +842,18 @@
 
   .people-sec { display: flex; flex-direction: column; gap: 10px; }
   .people-sec h3 { margin: 0; font-size: 15px; color: rgba(255,255,255,0.85); }
-  .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-  .user-card { border-radius: 14px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+  .user-card { border-radius: 14px; padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+  .user-card.req-in { border: 1px solid rgba(var(--dw-b), 0.45); }
   .uc-main {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: none;
     color: inherit; text-align: left; cursor: pointer; padding: 0;
   }
   .uc-info { min-width: 0; }
-  .uc-name { font-size: 13.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .uc-name {
+    font-size: 13.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: flex; align-items: center; gap: 4px;
+  }
   .uc-sub { font-size: 11.5px; color: rgba(255,255,255,0.6); }
 
   .jam-card {
@@ -670,10 +872,15 @@
   .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .pills { display: flex; gap: 6px; flex-wrap: wrap; }
   .pill {
+    display: inline-flex; align-items: center; gap: 6px;
     height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12);
     background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.75); font-size: 12.5px; font-weight: 600; cursor: pointer;
   }
   .pill.active { background: #fff; color: #111; border-color: transparent; }
+  .req-dot {
+    background: #ef4444; color: #fff; font-size: 10.5px; font-weight: 800;
+    padding: 1px 6px; border-radius: 999px; line-height: 1.3;
+  }
   .search-box {
     flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px;
     padding: 0 12px; height: 34px; border-radius: 999px;
@@ -741,7 +948,7 @@
     backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center;
   }
   .modal {
-    width: 390px; max-width: 92vw; padding: 22px; border-radius: 20px;
+    width: 400px; max-width: 92vw; max-height: 90vh; overflow-y: auto; padding: 22px; border-radius: 20px;
     display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(255,255,255,0.16);
   }
   .modal h2 { margin: 0 0 4px; font-size: 18px; }
@@ -751,6 +958,14 @@
   }
   .edit-av-row { display: flex; align-items: center; gap: 10px; }
   .chk-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: rgba(255,255,255,0.85); cursor: pointer; }
+  .link-grid { display: flex; flex-direction: column; gap: 6px; }
+  .link-item {
+    display: flex; align-items: center; justify-content: space-between; font-size: 12.5px;
+    padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,0.04);
+  }
+  .linked-ok { color: #86efac; font-weight: 700; font-size: 12px; }
+  .tg-box { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .tg-links { display: flex; gap: 12px; align-items: center; }
   .oauth-btns { display: flex; flex-direction: column; gap: 8px; }
   .oauth-btn {
     display: flex; align-items: center; justify-content: center; gap: 8px;
@@ -761,7 +976,7 @@
   .poll-note { font-size: 12px; color: #93c5fd; text-align: center; }
   .link-btn {
     background: none; border: none; color: rgba(255,255,255,0.75); font-size: 11.5px;
-    text-decoration: underline; cursor: pointer; align-self: center; padding: 0;
+    text-decoration: underline; cursor: pointer; padding: 0;
   }
   .sep-line { text-align: center; font-size: 11px; color: rgba(255,255,255,0.45); margin: 4px 0; }
   .mode-switch { display: flex; gap: 6px; }

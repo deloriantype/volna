@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Volna Cloud Admin</title>
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --card: rgba(255,255,255,0.05);
+      --border: rgba(255,255,255,0.12);
+      --accent: #a855f7;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #1d1536 0%, var(--bg) 55%);
+      color: var(--text); min-height: 100vh; padding: 24px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 18px 20px; backdrop-filter: blur(14px);
+    }
+    h1 { margin: 0; font-size: 24px; font-weight: 800; }
+    h2 { margin: 0 0 12px; font-size: 17px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    input, select {
+      background: rgba(0,0,0,0.35); border: 1px solid var(--border); border-radius: 10px;
+      color: var(--text); padding: 8px 12px; font-size: 13px; outline: none;
+    }
+    input[type="color"] { padding: 2px 4px; width: 42px; height: 34px; cursor: pointer; }
+    button {
+      border: none; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 700;
+      cursor: pointer; background: #fff; color: #111; transition: opacity .15s;
+    }
+    button:hover { opacity: 0.88; }
+    button.sec { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid var(--border); }
+    button.accent { background: var(--accent); color: #fff; }
+    button.danger { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    .tabs { display: flex; gap: 8px; }
+    .tab { background: rgba(255,255,255,0.06); color: var(--muted); border: 1px solid var(--border); }
+    .tab.active { background: #fff; color: #111; border-color: transparent; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+    .user-card {
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .u-head { display: flex; align-items: center; gap: 12px; }
+    .av {
+      width: 44px; height: 44px; border-radius: 50%; overflow: hidden; background: rgba(168,85,247,0.3);
+      display: flex; align-items: center; justify-content: center; font-weight: 800; flex-shrink: 0;
+    }
+    .av img { width: 100%; height: 100%; object-fit: cover; }
+    .u-name { font-weight: 700; font-size: 15px; }
+    .u-meta { font-size: 11.5px; color: var(--muted); }
+    .badge-chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 700; border: 1px solid currentColor;
+    }
+    .badge-check {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px;
+      background: rgba(255,255,255,0.05); border: 1px solid var(--border); font-size: 12px; cursor: pointer;
+    }
+    .badge-check input { margin: 0; }
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; background: #181b26; border: 1px solid var(--accent);
+      color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13px; display: none; z-index: 999;
+    }
+    .muted { color: var(--muted); font-size: 12.5px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card top">
+    <div>
+      <h1>Volna Cloud Admin</h1>
+      <div class="muted">Управление пользователями, кастомными бейджами и ачивками</div>
+    </div>
+    <div class="row">
+      <input id="apiUrl" style="width:270px" placeholder="API URL" />
+      <input id="adminKey" type="password" style="width:210px" placeholder="ADMIN_SECRET" />
+      <button onclick="saveAuth()">Подключиться</button>
+    </div>
+  </div>
+
+  <div class="row" style="justify-content:space-between">
+    <div class="tabs">
+      <button class="tab active" id="tabUsers" onclick="switchTab('users')">Пользователи</button>
+      <button class="tab" id="tabBadges" onclick="switchTab('badges')">Кастомные бейджи</button>
+    </div>
+    <div class="row" id="searchWrap">
+      <input id="q" style="width:240px" placeholder="Поиск по нику или ID..." onkeydown="if(event.key==='Enter')loadUsers()" />
+      <button class="sec" onclick="loadUsers()">Найти</button>
+    </div>
+  </div>
+
+  <div id="usersPane" class="grid"></div>
+
+  <div id="badgesPane" style="display:none" class="card">
+    <h2>Создать / обновить кастомный бейдж</h2>
+    <div class="row" style="margin-bottom:16px">
+      <input id="bId" placeholder="ID (напр. old, beta_tester)" style="width:170px" />
+      <input id="bIcon" placeholder="Эмодзи" value="⭐" style="width:70px" />
+      <input id="bLabel" placeholder="Название (напр. Олд)" style="width:190px" />
+      <input id="bColor" type="color" value="#a855f7" />
+      <input id="bDesc" placeholder="Описание (необязательно)" style="flex:1;min-width:180px" />
+      <button class="accent" onclick="saveBadge()">Сохранить бейдж</button>
+    </div>
+    <h2>Все кастомные бейджи</h2>
+    <div id="badgesList" class="grid"></div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+const DEFAULT_API = (location.protocol === 'http:' || location.protocol === 'https:') && location.hostname.includes('workers.dev')
+  ? location.origin
+  : 'https://volna-cloud.kyuispanec.workers.dev';
+
+document.getElementById('apiUrl').value = localStorage.getItem('volna_adm_api') || DEFAULT_API;
+document.getElementById('adminKey').value = localStorage.getItem('volna_adm_key') || '';
+
+let allBadges = [];
+let currentTab = 'users';
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window.__tt);
+  window.__tt = setTimeout(() => el.style.display = 'none', 3000);
+}
+
+function saveAuth() {
+  localStorage.setItem('volna_adm_api', document.getElementById('apiUrl').value.trim().replace(/\/+$/, ''));
+  localStorage.setItem('volna_adm_key', document.getElementById('adminKey').value.trim());
+  init();
+}
+
+async function api(path, opts = {}) {
+  const base = document.getElementById('apiUrl').value.trim().replace(/\/+$/, '');
+  const key = document.getElementById('adminKey').value.trim();
+  const res = await fetch(base + path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Key': key,
+      ...(opts.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+function switchTab(t) {
+  currentTab = t;
+  document.getElementById('tabUsers').classList.toggle('active', t === 'users');
+  document.getElementById('tabBadges').classList.toggle('active', t === 'badges');
+  document.getElementById('usersPane').style.display = t === 'users' ? 'grid' : 'none';
+  document.getElementById('badgesPane').style.display = t === 'badges' ? 'block' : 'none';
+  document.getElementById('searchWrap').style.display = t === 'users' ? 'flex' : 'none';
+}
+
+async function loadBadges() {
+  const data = await api('/badges');
+  allBadges = data.badges || [];
+  renderBadges();
+}
+
+function renderBadges() {
+  const box = document.getElementById('badgesList');
+  box.innerHTML = allBadges.map(b => `
+    <div class="user-card">
+      <div class="row" style="justify-content:space-between">
+        <span class="badge-chip" style="color:${b.color};background:${b.color}22">${esc(b.icon)} ${esc(b.label)}</span>
+        <button class="danger" onclick="delBadge('${esc(b.id)}')">Удалить</button>
+      </div>
+      <div class="u-meta">ID: <code>${esc(b.id)}</code> ${b.description ? '• ' + esc(b.description) : ''}</div>
+    </div>
+  `).join('');
+}
+
+async function loadUsers() {
+  const q = document.getElementById('q').value.trim();
+  const data = await api('/admin/users?q=' + encodeURIComponent(q));
+  const box = document.getElementById('usersPane');
+  const users = data.users || [];
+  if (!users.length) {
+    box.innerHTML = '<div class="card muted">Пользователи не найдены</div>';
+    return;
+  }
+  box.innerHTML = users.map(u => {
+    const owned = new Set((u.custom_badges || []).map(b => b.id));
+    const providers = [u.has_telegram ? 'TG' : '', u.has_discord ? 'DC' : '', u.email ? 'Email' : ''].filter(Boolean).join(', ');
+    return `
+      <div class="user-card">
+        <div class="u-head">
+          <div class="av">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" />` : esc((u.username || '?')[0].toUpperCase())}</div>
+          <div style="min-width:0;flex:1">
+            <div class="u-name">${esc(u.username)}</div>
+            <div class="u-meta">ID: <code>${esc(u.id)}</code></div>
+            <div class="u-meta">${providers || '—'} • Ачивок: <b>${u.achievements_count}</b>/100</div>
+          </div>
+        </div>
+        <div class="row">
+          ${allBadges.map(b => `
+            <label class="badge-check" style="border-color:${owned.has(b.id) ? b.color : 'rgba(255,255,255,0.12)'}">
+              <input type="checkbox" ${owned.has(b.id) ? 'checked' : ''} onchange="toggleUserBadge('${esc(u.id)}', '${esc(b.id)}', this.checked, ${JSON.stringify([...owned]).replace(/"/g, '&quot;')})" />
+              <span>${esc(b.icon)} ${esc(b.label)}</span>
+            </label>
+          `).join('')}
+        </div>
+        <div class="row">
+          <button class="accent" onclick="grantAll('${esc(u.id)}')">Выдать все 100 ачивок</button>
+          <button class="danger" onclick="resetAch('${esc(u.id)}')">Сбросить</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function toggleUserBadge(uid, bid, checked, prevList) {
+  try {
+    const set = new Set(prevList);
+    if (checked) set.add(bid); else set.delete(bid);
+    await api('/admin/users/' + encodeURIComponent(uid) + '/badges', {
+      method: 'PATCH',
+      body: JSON.stringify({ custom_badges: [...set] }),
+    });
+    toast('Бейджи обновлены');
+    await loadUsers();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function grantAll(uid) {
+  try {
+    const res = await api('/admin/users/' + encodeURIComponent(uid) + '/grant-all-achievements', { method: 'POST' });
+    toast('Выдано ачивок: ' + res.count);
+    await loadUsers();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function resetAch(uid) {
+  try {
+    await api('/admin/users/' + encodeURIComponent(uid) + '/reset-achievements', { method: 'POST' });
+    toast('Ачивки сброшены');
+    await loadUsers();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function saveBadge() {
+  try {
+    await api('/admin/badges', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: document.getElementById('bId').value.trim(),
+        icon: document.getElementById('bIcon').value.trim(),
+        label: document.getElementById('bLabel').value.trim(),
+        color: document.getElementById('bColor').value,
+        description: document.getElementById('bDesc').value.trim(),
+      }),
+    });
+    toast('Бейдж сохранён');
+    await loadBadges();
+    await loadUsers();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function delBadge(id) {
+  try {
+    await api('/admin/badges/' + encodeURIComponent(id), { method: 'DELETE' });
+    toast('Бейдж удалён');
+    await loadBadges();
+    await loadUsers();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function init() {
+  try {
+    await loadBadges();
+    if (document.getElementById('adminKey').value.trim()) {
+      await loadUsers();
+    }
+  } catch (e) { toast('Ошибка подключения: ' + e.message); }
+}
+init();
+</script>
+</body>
+</html>

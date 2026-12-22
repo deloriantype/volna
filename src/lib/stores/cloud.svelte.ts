@@ -2,11 +2,20 @@ import { invoke } from '@tauri-apps/api/core';
 import { player, type CustomPlaylist, type Track } from './player.svelte';
 import { achievements } from './achievements.svelte';
 
+export interface CustomBadge {
+  id: string;
+  label: string;
+  icon: string;
+  color: string;
+  description?: string;
+}
+
 export interface CloudUser {
   id: string;
   username: string;
   avatar_url: string;
   equipped_badges: string[];
+  custom_badges?: CustomBadge[];
   achievements: Record<string, unknown>;
   has_discord: boolean;
   has_telegram: boolean;
@@ -19,6 +28,7 @@ export interface PublicUserSummary {
   username: string;
   avatar_url: string;
   equipped_badges: string[];
+  custom_badges?: CustomBadge[];
   liked_count: number;
 }
 
@@ -28,12 +38,14 @@ export interface PublicUserProfile {
     username: string;
     avatar_url: string;
     equipped_badges: string[];
+    custom_badges?: CustomBadge[];
     achievements_count: number;
     liked_public: boolean;
   };
   playlists: CommunityPlaylistSummary[];
   liked_tracks: Track[];
   is_friend: boolean;
+  friend_status: 'none' | 'friends' | 'outgoing' | 'incoming';
 }
 
 export interface CommunityPlaylistSummary {
@@ -66,10 +78,13 @@ class CloudStore {
   user = $state<CloudUser | null>(null);
   authPolling = $state<boolean>(false);
   pendingTgBotUrl = $state<string>('');
+  pendingTgCommand = $state<string>('');
   loadingPlaylists = $state<boolean>(false);
   playlists = $state<CommunityPlaylistSummary[]>([]);
   recommendedPlaylists = $state<CommunityPlaylistSummary[]>([]);
   friends = $state<PublicUserSummary[]>([]);
+  incomingRequests = $state<PublicUserSummary[]>([]);
+  outgoingRequests = $state<PublicUserSummary[]>([]);
   peopleResults = $state<PublicUserSummary[]>([]);
   loadingPeople = $state<boolean>(false);
   viewingProfile = $state<PublicUserProfile | null>(null);
@@ -162,6 +177,10 @@ class CloudStore {
     }
     this.authPolling = false;
     this.pendingTgBotUrl = '';
+    this.pendingTgCommand = '';
+    this.friends = [];
+    this.incomingRequests = [];
+    this.outgoingRequests = [];
   }
 
   async registerEmail(email: string, password: string, username: string) {
@@ -186,13 +205,13 @@ class CloudStore {
     invoke('open_browser_url', { url }).catch(() => window.open(url, '_blank'));
   }
 
-  async startTelegramAuth() {
+  async startTelegramAuth(_linkMode = false) {
     const res = await this.req<{ nonce: string; bot_url: string; tg_url?: string }>('/auth/telegram/start', {
       method: 'POST',
     });
     this.pendingTgBotUrl = res.bot_url;
-    const tgUrl = res.tg_url || `tg://resolve?domain=volna_connectbot&start=login_${res.nonce}`;
-    invoke('open_browser_url', { url: tgUrl }).catch(() => this.openUrl(res.bot_url));
+    this.pendingTgCommand = `/start login_${res.nonce}`;
+    this.openUrl(res.bot_url);
     this.startPollingNonce(res.nonce);
   }
 
@@ -200,6 +219,37 @@ class CloudStore {
     if (this.pendingTgBotUrl) {
       this.openUrl(this.pendingTgBotUrl);
     }
+  }
+
+  openPendingTelegramDirect() {
+    if (this.pendingTgCommand) {
+      const nonce = this.pendingTgCommand.replace(/^\/start login_/, '');
+      this.openUrl(`tg://resolve?domain=volna_connectbot&start=login_${nonce}`);
+    }
+  }
+
+  linkTelegram() {
+    return this.startTelegramAuth(true);
+  }
+
+  linkDiscord() {
+    if (!this.token) return;
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    this.openUrl(
+      `${this.apiUrl}/auth/discord/start?nonce=${encodeURIComponent(nonce)}&link_token=${encodeURIComponent(this.token)}`
+    );
+    this.startPollingNonce(nonce);
+  }
+
+  async linkEmail(email: string, password: string) {
+    const res = await this.req<{ user: CloudUser }>('/me/link/email', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    if (res.user) this.user = res.user;
+    player.showToast('Почта успешно привязана к Volna ID');
   }
 
   startDiscordAuth() {
@@ -230,6 +280,7 @@ class CloudStore {
           this.pollTimer = null;
           this.authPolling = false;
           this.pendingTgBotUrl = '';
+          this.pendingTgCommand = '';
           this.setSession(res.token, res.user);
           player.showToast(`Volna ID: вход выполнен (${res.user.username})`);
         } else if (res.status === 'expired') {
@@ -237,6 +288,7 @@ class CloudStore {
           this.pollTimer = null;
           this.authPolling = false;
           this.pendingTgBotUrl = '';
+          this.pendingTgCommand = '';
         }
       } catch {}
     }, 2000);
@@ -322,11 +374,19 @@ class CloudStore {
   async loadFriends() {
     if (!this.token) {
       this.friends = [];
+      this.incomingRequests = [];
+      this.outgoingRequests = [];
       return;
     }
     try {
-      const res = await this.req<{ friends: PublicUserSummary[] }>('/friends');
-      this.friends = res.friends;
+      const res = await this.req<{
+        friends: PublicUserSummary[];
+        incoming?: PublicUserSummary[];
+        outgoing?: PublicUserSummary[];
+      }>('/friends');
+      this.friends = res.friends ?? [];
+      this.incomingRequests = res.incoming ?? [];
+      this.outgoingRequests = res.outgoing ?? [];
     } catch {}
   }
 
@@ -344,16 +404,50 @@ class CloudStore {
 
   async addFriend(userId: string) {
     if (!this.token) {
-      player.showToast('Войди в Volna ID, чтобы добавлять друзей');
+      player.showToast('Войди в Volna ID, чтобы отправлять заявки в друзья');
       return;
     }
     try {
-      await this.req(`/friends/${encodeURIComponent(userId)}`, { method: 'POST' });
+      const res = await this.req<{ status: 'friends' | 'outgoing' }>(`/friends/${encodeURIComponent(userId)}`, {
+        method: 'POST',
+      });
       if (this.viewingProfile?.user.id === userId) {
-        this.viewingProfile = { ...this.viewingProfile, is_friend: true };
+        this.viewingProfile = {
+          ...this.viewingProfile,
+          is_friend: res.status === 'friends',
+          friend_status: res.status,
+        };
       }
       await this.loadFriends();
-      player.showToast('Добавлен в друзья');
+      player.showToast(res.status === 'friends' ? 'Вы теперь друзья!' : 'Заявка в друзья отправлена');
+    } catch (e) {
+      player.showToast(String(e));
+    }
+  }
+
+  async acceptFriendRequest(userId: string) {
+    if (!this.token) return;
+    try {
+      await this.req(`/friends/${encodeURIComponent(userId)}/accept`, { method: 'POST' });
+      if (this.viewingProfile?.user.id === userId) {
+        this.viewingProfile = { ...this.viewingProfile, is_friend: true, friend_status: 'friends' };
+      }
+      await this.loadFriends();
+      player.showToast('Заявка принята');
+    } catch (e) {
+      player.showToast(String(e));
+    }
+  }
+
+  async declineFriendRequest(userId: string) {
+    if (!this.token) return;
+    try {
+      await this.req(`/friends/${encodeURIComponent(userId)}/decline`, { method: 'POST' });
+      if (this.viewingProfile?.user.id === userId) {
+        this.viewingProfile = { ...this.viewingProfile, is_friend: false, friend_status: 'none' };
+      }
+      await this.loadFriends();
+      player.showToast('Заявка отклонена');
     } catch (e) {
       player.showToast(String(e));
     }
@@ -364,10 +458,10 @@ class CloudStore {
     try {
       await this.req(`/friends/${encodeURIComponent(userId)}`, { method: 'DELETE' });
       if (this.viewingProfile?.user.id === userId) {
-        this.viewingProfile = { ...this.viewingProfile, is_friend: false };
+        this.viewingProfile = { ...this.viewingProfile, is_friend: false, friend_status: 'none' };
       }
-      this.friends = this.friends.filter((f) => f.id !== userId);
-      player.showToast('Удалён из друзей');
+      await this.loadFriends();
+      player.showToast('Удалено');
     } catch (e) {
       player.showToast(String(e));
     }

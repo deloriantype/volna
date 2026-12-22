@@ -1,13 +1,34 @@
+import { ADMIN_HTML } from './adminHtml';
+
 export interface Env {
   DB: D1Database;
   JAM_ROOM: DurableObjectNamespace;
   JWT_SECRET: string;
+  ADMIN_SECRET?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_BOT_USERNAME?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
 }
+
+const ALL_ACHIEVEMENT_IDS = [
+  'warm_up_5m','first_wave','meloman_10h','meloman_50h','meloman_100h','headphones_legend','ears_of_steel_500h','sound_god_1000h',
+  'night_shift','night_owl_5h','night_watch','dead_inside_50h','early_bird_1h','coffee_vibes_10h','weekend_warrior_5h',
+  'tracks_10','tracks_100','tracks_1000','stuck_record','officially_dolboeb','repeat_maniac_50','bipolar_skips_25',
+  'skip_machine_200','skip_god_1000','vibe_killer_10','vibe_killer_50','neighbors_hate_1','neighbors_hate_15',
+  'mute_ninja_10','mute_ninja_50','pause_master_50','pause_master_300','shuffle_dj_10','repeat_lover_10','eq_wizard_1',
+  'audiophile_flac','betterinfo_spy','copy_pasta_5','hoarder_dl_1','hoarder_dl_20','cover_art_lover','stalker_50',
+  'photo_viewer_5','night_poet','volna_id_login','jam_first','party_dj','jam_king_25','jam_host_1','jam_host_10',
+  'jam_guest_1','jam_guest_10','jam_crowd_3','jam_crowd_5','jam_democracy','community_star','community_producer_5',
+  'community_liker_1','community_liker_15','community_saver_1','share_dealer_1','share_dealer_25','ym_listener_25',
+  'ym_listener_300','sp_listener_25','sp_listener_300','sc_listener_10','sc_listener_100','sc_listener_500',
+  'multiverse','dpi_hacker','sc_feat_hunter','wave_rider_1','wave_rider_20','fckcensor_fan','album_explorer_10',
+  'first_like','collector_50','collector_200','collector_500','collector_1000','archivist_2000','collector_5000',
+  'first_playlist','curator_playlists','curator_10','explorer_artists','explorer_150','fs_first','fs_20',
+  'stage_first','stage_10','stage_50','lyrics_reader_1','lyrics_reader_25','search_detective_10','search_detective_100',
+  'zen_master','style_changer','badge_flexer',
+];
 
 interface UserRow {
   id: string;
@@ -18,16 +39,26 @@ interface UserRow {
   discord_id: string | null;
   telegram_id: string | null;
   equipped_badges: string;
+  custom_badges_json?: string;
   achievements_json: string;
   liked_tracks_json?: string;
   liked_public?: number;
   created_at: number;
 }
 
+interface CustomBadgeRow {
+  id: string;
+  label: string;
+  icon: string;
+  color: string;
+  description: string;
+  created_at: number;
+}
+
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key',
 };
 
 function json(data: unknown, status = 200): Response {
@@ -138,7 +169,47 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
   return timingSafeEqual(await hashPassword(password, salt), stored);
 }
 
-function publicUser(u: UserRow) {
+function requireAdmin(req: Request, env: Env): boolean {
+  if (!env.ADMIN_SECRET) return false;
+  const got = (req.headers.get('X-Admin-Key') || '').trim();
+  return timingSafeEqual(got, env.ADMIN_SECRET);
+}
+
+async function loadBadgeMap(env: Env): Promise<Map<string, CustomBadgeRow>> {
+  const map = new Map<string, CustomBadgeRow>();
+  try {
+    const rows = (await env.DB.prepare('SELECT * FROM custom_badges ORDER BY created_at ASC').all<CustomBadgeRow>()).results;
+    for (const r of rows) map.set(r.id, r);
+  } catch {}
+  return map;
+}
+
+function resolveCustomBadges(rawJson: string | undefined, badgeMap: Map<string, CustomBadgeRow>) {
+  let ids: string[] = [];
+  try { ids = JSON.parse(rawJson || '[]'); } catch {}
+  if (!Array.isArray(ids)) return [];
+  const out: { id: string; label: string; icon: string; color: string; description: string }[] = [];
+  for (const id of ids) {
+    const b = badgeMap.get(id);
+    if (b) out.push({ id: b.id, label: b.label, icon: b.icon, color: b.color, description: b.description || '' });
+  }
+  return out;
+}
+
+function countAchievements(rawJson: string | undefined): number {
+  try {
+    const rawAch = JSON.parse(rawJson || '{}') as Record<string, unknown>;
+    const unl =
+      rawAch.v === 2 && rawAch.unlocked && typeof rawAch.unlocked === 'object'
+        ? (rawAch.unlocked as Record<string, unknown>)
+        : rawAch;
+    return Object.keys(unl).length;
+  } catch {
+    return 0;
+  }
+}
+
+function publicUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
   let badges: string[] = [];
   let achievements: Record<string, unknown> = {};
   try { badges = JSON.parse(u.equipped_badges || '[]'); } catch {}
@@ -148,6 +219,7 @@ function publicUser(u: UserRow) {
     username: u.username,
     avatar_url: u.avatar_url || '',
     equipped_badges: badges,
+    custom_badges: badgeMap ? resolveCustomBadges(u.custom_badges_json, badgeMap) : [],
     achievements,
     has_discord: !!u.discord_id,
     has_telegram: !!u.telegram_id,
@@ -156,7 +228,7 @@ function publicUser(u: UserRow) {
   };
 }
 
-function summarizeUser(u: UserRow) {
+function summarizeUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
   let badges: string[] = [];
   let likedCount = 0;
   try { badges = JSON.parse(u.equipped_badges || '[]'); } catch {}
@@ -169,6 +241,7 @@ function summarizeUser(u: UserRow) {
     username: u.username,
     avatar_url: u.avatar_url || '',
     equipped_badges: badges,
+    custom_badges: badgeMap ? resolveCustomBadges(u.custom_badges_json, badgeMap) : [],
     liked_count: likedCount,
   };
 }
@@ -243,10 +316,11 @@ export default {
 
       // ── Telegram Bot Auth ──
       if (path === '/auth/telegram/start' && req.method === 'POST') {
+        const viewer = await requireUser(req, env);
         const nonce = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
         await env.DB.prepare(
-          'INSERT INTO auth_nonces (nonce, provider, expires_at) VALUES (?, ?, ?)'
-        ).bind(nonce, 'telegram', now + 600).run();
+          'INSERT INTO auth_nonces (nonce, provider, link_user_id, expires_at) VALUES (?, ?, ?, ?)'
+        ).bind(nonce, 'telegram', viewer?.id ?? null, now + 600).run();
         const botUser = env.TELEGRAM_BOT_USERNAME || 'volna_auth_bot';
         return json({
           nonce,
@@ -274,33 +348,46 @@ export default {
         if (msg && msg.from && text.startsWith('/start login_')) {
           const nonce = text.slice('/start login_'.length).trim();
           const row = await env.DB.prepare(
-            'SELECT nonce FROM auth_nonces WHERE nonce = ? AND provider = ? AND expires_at > ? AND token IS NULL'
-          ).bind(nonce, 'telegram', now).first();
+            'SELECT nonce, link_user_id FROM auth_nonces WHERE nonce = ? AND provider = ? AND expires_at > ? AND token IS NULL'
+          ).bind(nonce, 'telegram', now).first<{ nonce: string; link_user_id: string | null }>();
           if (row) {
             const tgId = String(msg.from.id);
             const uname = (msg.from.username || msg.from.first_name || `tg_${tgId}`).slice(0, 32);
-            let user = await env.DB.prepare('SELECT * FROM users WHERE telegram_id = ?').bind(tgId).first<UserRow>();
-            if (!user) {
-              const id = crypto.randomUUID();
-              await env.DB.prepare(
-                'INSERT INTO users (id, username, telegram_id, created_at) VALUES (?, ?, ?, ?)'
-              ).bind(id, uname, tgId, now).run();
-              user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
+            let user: UserRow | null = null;
+            let replyText = '';
+            if (row.link_user_id) {
+              const conflict = await env.DB.prepare('SELECT id FROM users WHERE telegram_id = ? AND id != ?')
+                .bind(tgId, row.link_user_id).first();
+              if (conflict) {
+                replyText = 'Этот Telegram уже привязан к другому аккаунту Volna ID.';
+              } else {
+                await env.DB.prepare('UPDATE users SET telegram_id = ? WHERE id = ?')
+                  .bind(tgId, row.link_user_id).run();
+                user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.link_user_id).first<UserRow>();
+                replyText = `Telegram (@${uname}) успешно привязан к твоему Volna ID!`;
+              }
+            } else {
+              user = await env.DB.prepare('SELECT * FROM users WHERE telegram_id = ?').bind(tgId).first<UserRow>();
+              if (!user) {
+                const id = crypto.randomUUID();
+                await env.DB.prepare(
+                  'INSERT INTO users (id, username, telegram_id, created_at) VALUES (?, ?, ?, ?)'
+                ).bind(id, uname, tgId, now).run();
+                user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
+              }
+              replyText = `Вход в Volna подтверждён для @${uname}! Можно вернуться в приложение.`;
             }
             if (user) {
               const token = await signJwt(user.id, env.JWT_SECRET);
               await env.DB.prepare('UPDATE auth_nonces SET token = ?, user_id = ? WHERE nonce = ?')
                 .bind(token, user.id, nonce).run();
-              if (env.TELEGRAM_BOT_TOKEN) {
-                await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    chat_id: msg.chat.id,
-                    text: `Вход в Volna подтверждён для @${uname}! Можно вернуться в приложение.`,
-                  }),
-                }).catch(() => {});
-              }
+            }
+            if (env.TELEGRAM_BOT_TOKEN && replyText) {
+              await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: msg.chat.id, text: replyText }),
+              }).catch(() => {});
             }
           }
         }
@@ -313,9 +400,11 @@ export default {
         const nonce = /^[a-zA-Z0-9_-]{20,64}$/.test(rawNonce)
           ? rawNonce
           : crypto.randomUUID().replace(/-/g, '').slice(0, 24);
+        const linkToken = url.searchParams.get('link_token') || '';
+        const linkUid = linkToken ? await verifyJwt(linkToken, env.JWT_SECRET) : null;
         await env.DB.prepare(
-          'INSERT OR IGNORE INTO auth_nonces (nonce, provider, expires_at) VALUES (?, ?, ?)'
-        ).bind(nonce, 'discord', now + 600).run();
+          'INSERT OR IGNORE INTO auth_nonces (nonce, provider, link_user_id, expires_at) VALUES (?, ?, ?, ?)'
+        ).bind(nonce, 'discord', linkUid, now + 600).run();
         const cid = env.DISCORD_CLIENT_ID || '';
         const redirectUri = `${url.origin}/auth/discord/callback`;
         const authUrl = `https://discord.com/api/oauth2/authorize?client_id=${encodeURIComponent(cid)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=identify&state=${encodeURIComponent(nonce)}`;
@@ -329,8 +418,8 @@ export default {
           return html('<h2>Ошибка авторизации Discord</h2>', 400);
         }
         const pendingNonce = await env.DB.prepare(
-          'SELECT nonce FROM auth_nonces WHERE nonce = ? AND provider = ? AND expires_at > ? AND token IS NULL'
-        ).bind(nonce, 'discord', now).first();
+          'SELECT nonce, link_user_id FROM auth_nonces WHERE nonce = ? AND provider = ? AND expires_at > ? AND token IS NULL'
+        ).bind(nonce, 'discord', now).first<{ nonce: string; link_user_id: string | null }>();
         if (!pendingNonce) {
           return html('<h2>Сессия входа устарела или уже использована</h2>', 400);
         }
@@ -356,13 +445,26 @@ export default {
 
         const av = me.avatar ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png` : '';
         const uname = (me.global_name || me.username || 'Discord User').slice(0, 32);
-        let user = await env.DB.prepare('SELECT * FROM users WHERE discord_id = ?').bind(me.id).first<UserRow>();
-        if (!user) {
-          const id = crypto.randomUUID();
+        let user: UserRow | null = null;
+        if (pendingNonce.link_user_id) {
+          const conflict = await env.DB.prepare('SELECT id FROM users WHERE discord_id = ? AND id != ?')
+            .bind(me.id, pendingNonce.link_user_id).first();
+          if (conflict) {
+            return html('<h2>Этот Discord уже привязан к другому аккаунту Volna ID</h2>', 409);
+          }
           await env.DB.prepare(
-            'INSERT INTO users (id, username, avatar_url, discord_id, created_at) VALUES (?, ?, ?, ?, ?)'
-          ).bind(id, uname, av, me.id, now).run();
-          user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
+            "UPDATE users SET discord_id = ?, avatar_url = CASE WHEN avatar_url = '' OR avatar_url IS NULL THEN ? ELSE avatar_url END WHERE id = ?"
+          ).bind(me.id, av, pendingNonce.link_user_id).run();
+          user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(pendingNonce.link_user_id).first<UserRow>();
+        } else {
+          user = await env.DB.prepare('SELECT * FROM users WHERE discord_id = ?').bind(me.id).first<UserRow>();
+          if (!user) {
+            const id = crypto.randomUUID();
+            await env.DB.prepare(
+              'INSERT INTO users (id, username, avatar_url, discord_id, created_at) VALUES (?, ?, ?, ?, ?)'
+            ).bind(id, uname, av, me.id, now).run();
+            user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
+          }
         }
         if (user) {
           const token = await signJwt(user.id, env.JWT_SECRET);
@@ -370,7 +472,7 @@ export default {
             .bind(token, user.id, nonce).run();
         }
         return html(
-          '<!doctype html><html><body style="background:#0d1018;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh"><div><h2>Вход в Volna выполнен!</h2><p>Эту вкладку можно закрыть и вернуться в приложение.</p></div></body></html>'
+          '<!doctype html><html><body style="background:#0d1018;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh"><div><h2>Готово!</h2><p>Эту вкладку можно закрыть и вернуться в Volna.</p></div></body></html>'
         );
       }
 
@@ -385,15 +487,36 @@ export default {
         if (!row || row.expires_at < now) return json({ status: 'expired' });
         if (!row.token || !row.user_id) return json({ status: 'pending' });
         const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first<UserRow>();
+        const badgeMap = await loadBadgeMap(env);
         await env.DB.prepare('DELETE FROM auth_nonces WHERE nonce = ?').bind(nonce).run().catch(() => {});
-        return json({ status: 'done', token: row.token, user: user ? publicUser(user) : null });
+        return json({ status: 'done', token: row.token, user: user ? publicUser(user, badgeMap) : null });
       }
 
-      // ── Profile & Achievements Sync ──
+      // ── Profile, Linking & Achievements Sync ──
       if (path === '/me' && req.method === 'GET') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
-        return json({ user: publicUser(user) });
+        const badgeMap = await loadBadgeMap(env);
+        return json({ user: publicUser(user, badgeMap) });
+      }
+
+      if (path === '/me/link/email' && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const body = (await req.json()) as { email?: string; password?: string };
+        const email = (body.email || '').trim().toLowerCase();
+        const password = body.password || '';
+        if (!email.includes('@') || password.length < 6 || password.length > 128) {
+          return json({ error: 'Нужен корректный email и пароль от 6 до 128 символов' }, 400);
+        }
+        const conflict = await env.DB.prepare('SELECT id FROM users WHERE email = ? AND id != ?').bind(email, user.id).first();
+        if (conflict) return json({ error: 'Этот email уже занят другим аккаунтом' }, 409);
+        const pwHash = await hashPassword(password);
+        await env.DB.prepare('UPDATE users SET email = ?, password_hash = ? WHERE id = ?')
+          .bind(email, pwHash, user.id).run();
+        const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<UserRow>();
+        const badgeMap = await loadBadgeMap(env);
+        return json({ user: updated ? publicUser(updated, badgeMap) : null });
       }
 
       if (path === '/me' && req.method === 'PATCH') {
@@ -449,7 +572,8 @@ export default {
             .bind(nextName, user.id).run().catch(() => {});
         }
         const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<UserRow>();
-        return json({ user: updated ? publicUser(updated) : null });
+        const badgeMap = await loadBadgeMap(env);
+        return json({ user: updated ? publicUser(updated, badgeMap) : null });
       }
 
       if (path === '/me/liked' && req.method === 'PUT') {
@@ -469,6 +593,7 @@ export default {
       // ── Users Search, Public Profiles & Friends ──
       if (path === '/users/search' && req.method === 'GET') {
         const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+        const badgeMap = await loadBadgeMap(env);
         const rows = q
           ? (await env.DB.prepare(
               'SELECT * FROM users WHERE LOWER(username) LIKE ? ORDER BY created_at DESC LIMIT 25'
@@ -476,7 +601,7 @@ export default {
           : (await env.DB.prepare(
               'SELECT * FROM users ORDER BY created_at DESC LIMIT 20'
             ).all<UserRow>()).results;
-        return json({ users: rows.map(summarizeUser) });
+        return json({ users: rows.map((r) => summarizeUser(r, badgeMap)) });
       }
 
       const userProfileMatch = path.match(/^\/users\/([a-zA-Z0-9_-]+)$/);
@@ -485,12 +610,18 @@ export default {
         const target = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first<UserRow>();
         if (!target) return json({ error: 'Пользователь не найден' }, 404);
         const viewer = await requireUser(req, env);
-        let isFriend = false;
+        const badgeMap = await loadBadgeMap(env);
+        let friendStatus: 'none' | 'friends' | 'outgoing' | 'incoming' = 'none';
         if (viewer && viewer.id !== target.id) {
-          const fr = await env.DB.prepare(
-            'SELECT 1 FROM friendships WHERE user_id = ? AND friend_id = ?'
-          ).bind(viewer.id, target.id).first();
-          isFriend = !!fr;
+          const outRow = await env.DB.prepare(
+            'SELECT status FROM friendships WHERE user_id = ? AND friend_id = ?'
+          ).bind(viewer.id, target.id).first<{ status: string }>();
+          const inRow = await env.DB.prepare(
+            'SELECT status FROM friendships WHERE user_id = ? AND friend_id = ?'
+          ).bind(target.id, viewer.id).first<{ status: string }>();
+          if (outRow?.status === 'accepted' || inRow?.status === 'accepted') friendStatus = 'friends';
+          else if (outRow?.status === 'pending') friendStatus = 'outgoing';
+          else if (inRow?.status === 'pending') friendStatus = 'incoming';
         }
         const playlists = (await env.DB.prepare(
           'SELECT id, author_id, author_name, author_badges, title, description, cover_url, tags_json, track_count, likes_count, plays_count, created_at FROM community_playlists WHERE author_id = ? ORDER BY created_at DESC LIMIT 30'
@@ -506,14 +637,6 @@ export default {
         }
         let badges: string[] = [];
         try { badges = JSON.parse(target.equipped_badges || '[]'); } catch {}
-        let achCount = 0;
-        try {
-          const rawAch = JSON.parse(target.achievements_json || '{}') as Record<string, unknown>;
-          const unl = rawAch.v === 2 && rawAch.unlocked && typeof rawAch.unlocked === 'object'
-            ? (rawAch.unlocked as Record<string, unknown>)
-            : rawAch;
-          achCount = Object.keys(unl).length;
-        } catch {}
 
         return json({
           user: {
@@ -521,22 +644,61 @@ export default {
             username: target.username,
             avatar_url: target.avatar_url || '',
             equipped_badges: badges,
-            achievements_count: achCount,
+            custom_badges: resolveCustomBadges(target.custom_badges_json, badgeMap),
+            achievements_count: countAchievements(target.achievements_json),
             liked_public: likedPublic,
           },
           playlists,
           liked_tracks: likedTracks,
-          is_friend: isFriend,
+          is_friend: friendStatus === 'friends',
+          friend_status: friendStatus,
         });
       }
 
       if (path === '/friends' && req.method === 'GET') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
-        const rows = (await env.DB.prepare(
-          'SELECT u.* FROM friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY f.created_at DESC LIMIT 100'
+        const badgeMap = await loadBadgeMap(env);
+        const friendsRows = (await env.DB.prepare(
+          "SELECT DISTINCT u.* FROM friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? AND f.status = 'accepted' ORDER BY f.created_at DESC LIMIT 100"
         ).bind(user.id).all<UserRow>()).results;
-        return json({ friends: rows.map(summarizeUser) });
+        const incomingRows = (await env.DB.prepare(
+          "SELECT u.* FROM friendships f JOIN users u ON u.id = f.user_id WHERE f.friend_id = ? AND f.status = 'pending' ORDER BY f.created_at DESC LIMIT 50"
+        ).bind(user.id).all<UserRow>()).results;
+        const outgoingRows = (await env.DB.prepare(
+          "SELECT u.* FROM friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? AND f.status = 'pending' ORDER BY f.created_at DESC LIMIT 50"
+        ).bind(user.id).all<UserRow>()).results;
+        return json({
+          friends: friendsRows.map((r) => summarizeUser(r, badgeMap)),
+          incoming: incomingRows.map((r) => summarizeUser(r, badgeMap)),
+          outgoing: outgoingRows.map((r) => summarizeUser(r, badgeMap)),
+        });
+      }
+
+      const friendActMatch = path.match(/^\/friends\/([a-zA-Z0-9_-]+)\/(accept|decline)$/);
+      if (friendActMatch && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const fromId = friendActMatch[1];
+        const act = friendActMatch[2];
+        if (act === 'accept') {
+          const reqRow = await env.DB.prepare(
+            "SELECT 1 FROM friendships WHERE user_id = ? AND friend_id = ? AND status = 'pending'"
+          ).bind(fromId, user.id).first();
+          if (!reqRow) return json({ error: 'Заявка не найдена' }, 404);
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)"
+          ).bind(fromId, user.id, now).run();
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)"
+          ).bind(user.id, fromId, now).run();
+          return json({ ok: true, status: 'friends' });
+        } else {
+          await env.DB.prepare(
+            "DELETE FROM friendships WHERE user_id = ? AND friend_id = ? AND status = 'pending'"
+          ).bind(fromId, user.id).run();
+          return json({ ok: true, status: 'none' });
+        }
       }
 
       const friendMatch = path.match(/^\/friends\/([a-zA-Z0-9_-]+)$/);
@@ -547,16 +709,117 @@ export default {
         if (fid === user.id) return json({ error: 'Нельзя добавить себя в друзья' }, 400);
         const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(fid).first();
         if (!target) return json({ error: 'Пользователь не найден' }, 404);
+        const incoming = await env.DB.prepare(
+          "SELECT 1 FROM friendships WHERE user_id = ? AND friend_id = ? AND status = 'pending'"
+        ).bind(fid, user.id).first();
+        if (incoming) {
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)"
+          ).bind(fid, user.id, now).run();
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)"
+          ).bind(user.id, fid, now).run();
+          return json({ ok: true, status: 'friends' });
+        }
         await env.DB.prepare(
-          'INSERT OR IGNORE INTO friendships (user_id, friend_id, created_at) VALUES (?, ?, ?)'
+          "INSERT OR IGNORE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'pending', ?)"
         ).bind(user.id, fid, now).run();
-        return json({ ok: true });
+        return json({ ok: true, status: 'outgoing' });
       }
       if (friendMatch && req.method === 'DELETE') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
-        await env.DB.prepare('DELETE FROM friendships WHERE user_id = ? AND friend_id = ?')
-          .bind(user.id, friendMatch[1]).run();
+        const fid = friendMatch[1];
+        await env.DB.prepare('DELETE FROM friendships WHERE user_id = ? AND friend_id = ?').bind(user.id, fid).run();
+        await env.DB.prepare('DELETE FROM friendships WHERE user_id = ? AND friend_id = ?').bind(fid, user.id).run();
+        return json({ ok: true, status: 'none' });
+      }
+
+      // ── Badges & Admin Panel ──
+      if (path === '/badges' && req.method === 'GET') {
+        const rows = (await env.DB.prepare('SELECT * FROM custom_badges ORDER BY created_at ASC').all<CustomBadgeRow>()).results;
+        return json({ badges: rows });
+      }
+
+      if (path === '/admin' && req.method === 'GET') {
+        return html(ADMIN_HTML);
+      }
+
+      if (path === '/admin/users' && req.method === 'GET') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+        const badgeMap = await loadBadgeMap(env);
+        const rows = q
+          ? (await env.DB.prepare(
+              'SELECT * FROM users WHERE LOWER(username) LIKE ? OR LOWER(id) LIKE ? ORDER BY created_at DESC LIMIT 50'
+            ).bind(`%${q}%`, `%${q}%`).all<UserRow>()).results
+          : (await env.DB.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 50').all<UserRow>()).results;
+        return json({
+          users: rows.map((u) => ({
+            id: u.id,
+            username: u.username,
+            avatar_url: u.avatar_url || '',
+            email: u.email,
+            has_telegram: !!u.telegram_id,
+            has_discord: !!u.discord_id,
+            custom_badges: resolveCustomBadges(u.custom_badges_json, badgeMap),
+            achievements_count: countAchievements(u.achievements_json),
+            created_at: u.created_at,
+          })),
+        });
+      }
+
+      if (path === '/admin/badges' && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json()) as { id?: string; label?: string; icon?: string; color?: string; description?: string };
+        const id = (body.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+        const label = (body.label || '').trim().slice(0, 32);
+        const icon = (body.icon || '⭐').trim().slice(0, 8) || '⭐';
+        const color = /^#[0-9a-fA-F]{6}$/.test(body.color || '') ? body.color! : '#a855f7';
+        const desc = (body.description || '').trim().slice(0, 120);
+        if (!id || !label) return json({ error: 'Нужны ID и название бейджа' }, 400);
+        await env.DB.prepare(
+          'INSERT OR REPLACE INTO custom_badges (id, label, icon, color, description, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(id, label, icon, color, desc, now).run();
+        return json({ ok: true, id });
+      }
+
+      const admBadgeDel = path.match(/^\/admin\/badges\/([a-z0-9_-]+)$/);
+      if (admBadgeDel && req.method === 'DELETE') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        await env.DB.prepare('DELETE FROM custom_badges WHERE id = ?').bind(admBadgeDel[1]).run();
+        return json({ ok: true });
+      }
+
+      const admUserBadges = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/badges$/);
+      if (admUserBadges && req.method === 'PATCH') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json()) as { custom_badges?: unknown[] };
+        const clean = Array.isArray(body.custom_badges)
+          ? body.custom_badges.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean).slice(0, 20)
+          : [];
+        await env.DB.prepare('UPDATE users SET custom_badges_json = ? WHERE id = ?')
+          .bind(JSON.stringify(clean), admUserBadges[1]).run();
+        return json({ ok: true });
+      }
+
+      const admGrantAll = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/grant-all-achievements$/);
+      if (admGrantAll && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const ts = Date.now();
+        const unlocked: Record<string, number> = {};
+        for (const id of ALL_ACHIEVEMENT_IDS) unlocked[id] = ts;
+        const payload = { v: 2, unlocked, progress: {}, counters: {} };
+        await env.DB.prepare('UPDATE users SET achievements_json = ? WHERE id = ?')
+          .bind(JSON.stringify(payload), admGrantAll[1]).run();
+        return json({ ok: true, count: ALL_ACHIEVEMENT_IDS.length });
+      }
+
+      const admResetAch = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/reset-achievements$/);
+      if (admResetAch && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        await env.DB.prepare("UPDATE users SET achievements_json = '{}' WHERE id = ?")
+          .bind(admResetAch[1]).run();
         return json({ ok: true });
       }
 
