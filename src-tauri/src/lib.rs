@@ -5156,14 +5156,19 @@ async fn resolve_via_soundcloud_fallback(
         .map(|a| a.name.as_str())
         .collect::<Vec<_>>()
         .join(" ");
-    let queries = [
+    let mut queries = vec![
         format!("{artist_q} {}", track.title).trim().to_string(),
         format!("{} {}", matching::normalize_text(&track.title), matching::normalize_text(artist_q))
             .trim()
             .to_string(),
     ];
+    let dash_q = format!("{artist_q} - {}", track.title).trim().to_string();
+    if !dash_q.is_empty() && !queries.contains(&dash_q) {
+        queries.push(dash_q);
+    }
+
     if !cid.is_empty() {
-        for q in &queries {
+        for q in queries.iter().take(2) {
             if q.is_empty() {
                 continue;
             }
@@ -5176,7 +5181,10 @@ async fn resolve_via_soundcloud_fallback(
             for t in found.iter_mut() {
                 t.available = true;
             }
-            if let Some(idx) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms) {
+            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                .into_iter()
+                .take(4)
+            {
                 let best = &found[idx];
                 if let Ok(res) = soundcloud::fetch_track_audio_bytes_with_fallback(
                     &sc_c,
@@ -5188,27 +5196,61 @@ async fn resolve_via_soundcloud_fallback(
                 )
                 .await
                 {
-                    return Ok(res);
+                    if audio::probe_playable(&res.0, Some(&res.1)) {
+                        return Ok(res);
+                    }
                 }
             }
         }
     }
+
     for q in &queries {
         if q.is_empty() {
             continue;
         }
         for yt_client in [&sc_c, &sc_alt] {
             if let Ok(found) = youtube::search_tracks(yt_client, q).await {
-                if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                    .and_then(|i| found.get(i))
+                for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                    .into_iter()
+                    .take(4)
                 {
+                    let Some(best) = found.get(idx) else {
+                        continue;
+                    };
+                    if track.duration_ms == 0 && best.duration_ms > 900_000 {
+                        continue;
+                    }
                     if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
-                        return Ok((yt_b, yt_codec));
+                        if audio::probe_playable(&yt_b, Some(&yt_codec)) {
+                            return Ok((yt_b, yt_codec));
+                        }
                     }
                 }
             }
         }
     }
+
+    for q in queries.iter().take(2) {
+        if q.is_empty() {
+            continue;
+        }
+        if let Ok(found) = audius::search_tracks(&sc_alt, q).await {
+            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                .into_iter()
+                .take(3)
+            {
+                let Some(best) = found.get(idx) else {
+                    continue;
+                };
+                if let Ok((au_b, au_codec)) = audius::fetch_audio_bytes(&sc_alt, &best.id).await {
+                    if audio::probe_playable(&au_b, Some(&au_codec)) {
+                        return Ok((au_b, au_codec));
+                    }
+                }
+            }
+        }
+    }
+
     Err("Трек не найден в бесплатных источниках".to_string())
 }
 
