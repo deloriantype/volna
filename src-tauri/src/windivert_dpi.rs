@@ -64,6 +64,11 @@ genius.com
 www.genius.com
 api.genius.com
 assets.genius.com
+workers.dev
+volna-cloud.kyuispanec.workers.dev
+discord.com
+cdn.discordapp.com
+t.me
 ";
 
 pub fn zapret_dir() -> PathBuf {

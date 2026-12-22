@@ -140,6 +140,7 @@ class CloudStore {
   private jamConnectTimer: ReturnType<typeof setTimeout> | null = null;
   private jamPingTimer: ReturnType<typeof setInterval> | null = null;
   private applyingRemote = false;
+  private useNativeHttp = false;
 
   constructor() {
     achievements.setCloudSyncHandler(() => this.pushAchievementsOnly());
@@ -167,6 +168,35 @@ class CloudStore {
     if (this.token) {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
+
+    const nativeReq = async (): Promise<T> => {
+      const res = await invoke<{ status: number; body: string }>('cloud_http_request', {
+        url: `${this.apiUrl}${path}`,
+        method: (init.method || 'GET').toUpperCase(),
+        headers,
+        body: typeof init.body === 'string' ? init.body : null,
+      });
+      let data: Record<string, unknown> = {};
+      try {
+        data = JSON.parse(res.body || '{}');
+      } catch {}
+      if (res.status < 200 || res.status >= 300) {
+        const err = new Error(String(data.error || `HTTP ${res.status}`)) as Error & { status?: number };
+        err.status = res.status;
+        throw err;
+      }
+      return data as T;
+    };
+
+    if (this.useNativeHttp) {
+      try {
+        return await nativeReq();
+      } catch (e) {
+        if ((e as { status?: number })?.status !== undefined) throw e;
+        throw new Error('Нет соединения с Volna Cloud — включи Обход DPI в боковой панели или VPN');
+      }
+    }
+
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 12_000);
     try {
@@ -178,6 +208,16 @@ class CloudStore {
         throw err;
       }
       return data as T;
+    } catch (e) {
+      if ((e as { status?: number })?.status !== undefined) throw e;
+      try {
+        const res = await nativeReq();
+        this.useNativeHttp = true;
+        return res;
+      } catch (ne) {
+        if ((ne as { status?: number })?.status !== undefined) throw ne;
+        throw new Error('Нет соединения с Volna Cloud — включи Обход DPI в боковой панели или VPN');
+      }
     } finally {
       clearTimeout(timer);
     }
@@ -308,13 +348,17 @@ class CloudStore {
   }
 
   async startTelegramAuth(_linkMode = false) {
-    const res = await this.req<{ nonce: string; bot_url: string; tg_url?: string }>('/auth/telegram/start', {
-      method: 'POST',
-    });
-    this.pendingTgBotUrl = res.bot_url;
-    this.pendingTgCommand = `/start login_${res.nonce}`;
-    this.openUrl(res.bot_url);
-    this.startPollingNonce(res.nonce);
+    try {
+      const res = await this.req<{ nonce: string; bot_url: string; tg_url?: string }>('/auth/telegram/start', {
+        method: 'POST',
+      });
+      this.pendingTgBotUrl = res.bot_url;
+      this.pendingTgCommand = `/start login_${res.nonce}`;
+      this.openUrl(res.bot_url);
+      this.startPollingNonce(res.nonce);
+    } catch (e) {
+      player.showToast(`Telegram вход: ${String(e)}`);
+    }
   }
 
   openPendingTelegramWeb() {

@@ -1356,7 +1356,7 @@ class PlayerStore {
     this.waveMood = mood;
     this.waveLoading = true;
     this.waveError = '';
-    if (opts?.autoPlay) {
+    if (opts?.autoPlay && this.isWaveMode) {
       achievements.recordEvent('wave_start');
     }
     try {
@@ -1431,11 +1431,15 @@ class PlayerStore {
     });
     if (list) {
       const sameQueue = list === this.queue;
+      const wasWave = this.isWaveMode;
       this.queue = list;
       this.queueIndex = idx ?? list.findIndex((t) => t.id === track.id);
       if (fromWave !== undefined) {
         this.isWaveMode = fromWave;
-        if (fromWave) this.queueOpen = false;
+        if (fromWave) {
+          this.queueOpen = false;
+          if (!wasWave) achievements.recordEvent('wave_start');
+        }
       } else if (!sameQueue) {
         this.isWaveMode = false;
       }

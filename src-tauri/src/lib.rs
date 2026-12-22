@@ -3457,6 +3457,54 @@ fn open_browser_url(url: String) -> Result<(), String> {
     open_in_system_browser(trimmed)
 }
 
+#[derive(serde::Serialize)]
+struct CloudHttpResponse {
+    status: u16,
+    body: String,
+}
+
+#[tauri::command]
+async fn cloud_http_request(
+    url: String,
+    method: String,
+    headers: std::collections::HashMap<String, String>,
+    body: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<CloudHttpResponse, String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("Unsupported URL scheme".to_string());
+    }
+    let m = reqwest::Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
+        .unwrap_or(reqwest::Method::GET);
+    let (proxied, direct) = sc_clients(&state);
+
+    let send_with = |client: &reqwest::Client| {
+        let mut req = client
+            .request(m.clone(), trimmed)
+            .timeout(std::time::Duration::from_secs(12));
+        for (k, v) in &headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        if let Some(ref b) = body {
+            req = req.body(b.clone());
+        }
+        req.send()
+    };
+
+    let resp = match send_with(&proxied).await {
+        Ok(r) => r,
+        Err(first_err) => match send_with(&direct).await {
+            Ok(r) => r,
+            Err(_) => return Err(first_err.to_string()),
+        },
+    };
+
+    let status = resp.status().as_u16();
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    Ok(CloudHttpResponse { status, body: text })
+}
+
 #[tauri::command]
 fn set_discord_rpc_jam(jam_url: Option<String>, state: State<'_, AppState>) {
     state.discord_rpc.set_jam_url(jam_url);
@@ -6832,6 +6880,7 @@ pub fn run() {
             get_soundcloud_liked_tracks,
             open_spotify_auth,
             open_browser_url,
+            cloud_http_request,
             set_discord_rpc_jam,
             complete_browser_auth,
             verify_spotify_token,
