@@ -133,7 +133,7 @@ impl DpiProxy {
         });
 
         let proxy_loop = proxy.clone();
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             let listener = match TcpListener::from_std(std_listener) {
                 Ok(l) => l,
                 Err(_) => return,
@@ -144,7 +144,7 @@ impl DpiProxy {
                 };
                 let _ = stream.set_nodelay(true);
                 let p = proxy_loop.clone();
-                tauri::async_runtime::spawn(async move {
+                tokio::spawn(async move {
                     p.active_connections.fetch_add(1, Ordering::Relaxed);
                     p.total_requests.fetch_add(1, Ordering::Relaxed);
                     let _ = p.handle_client(stream).await;
