@@ -569,6 +569,11 @@
       </div>
       {#if cloud.authPolling}
         <div class="poll-note">Ожидание подтверждения в Telegram / Discord...</div>
+        {#if cloud.pendingTgBotUrl}
+          <button type="button" class="link-btn" onclick={() => cloud.openPendingTelegramWeb()}>
+            Не открылся Telegram? Открыть в браузере
+          </button>
+        {/if}
       {/if}
       <div class="sep-line">или по почте</div>
       <div class="mode-switch">
@@ -754,6 +759,10 @@
   .oauth-btn.tg { background: #229ED9; color: #fff; }
   .oauth-btn.dc { background: #5865F2; color: #fff; }
   .poll-note { font-size: 12px; color: #93c5fd; text-align: center; }
+  .link-btn {
+    background: none; border: none; color: rgba(255,255,255,0.75); font-size: 11.5px;
+    text-decoration: underline; cursor: pointer; align-self: center; padding: 0;
+  }
   .sep-line { text-align: center; font-size: 11px; color: rgba(255,255,255,0.45); margin: 4px 0; }
   .mode-switch { display: flex; gap: 6px; }
   .mode-switch button {

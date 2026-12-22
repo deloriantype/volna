@@ -3231,6 +3231,16 @@ fn open_in_system_browser(url: &str) -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
+        if url.starts_with("tg://") {
+            if std::process::Command::new("explorer.exe")
+                .arg(url)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
         std::process::Command::new("rundll32")
             .args(["url.dll,FileProtocolHandler", url])
             .creation_flags(CREATE_NO_WINDOW)

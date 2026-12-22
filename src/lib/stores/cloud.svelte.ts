@@ -65,6 +65,7 @@ class CloudStore {
   token = $state<string>(localStorage.getItem(TOKEN_KEY) || '');
   user = $state<CloudUser | null>(null);
   authPolling = $state<boolean>(false);
+  pendingTgBotUrl = $state<string>('');
   loadingPlaylists = $state<boolean>(false);
   playlists = $state<CommunityPlaylistSummary[]>([]);
   recommendedPlaylists = $state<CommunityPlaylistSummary[]>([]);
@@ -160,6 +161,7 @@ class CloudStore {
       this.pollTimer = null;
     }
     this.authPolling = false;
+    this.pendingTgBotUrl = '';
   }
 
   async registerEmail(email: string, password: string, username: string) {
@@ -188,9 +190,16 @@ class CloudStore {
     const res = await this.req<{ nonce: string; bot_url: string; tg_url?: string }>('/auth/telegram/start', {
       method: 'POST',
     });
+    this.pendingTgBotUrl = res.bot_url;
     const tgUrl = res.tg_url || `tg://resolve?domain=volna_connectbot&start=login_${res.nonce}`;
     invoke('open_browser_url', { url: tgUrl }).catch(() => this.openUrl(res.bot_url));
     this.startPollingNonce(res.nonce);
+  }
+
+  openPendingTelegramWeb() {
+    if (this.pendingTgBotUrl) {
+      this.openUrl(this.pendingTgBotUrl);
+    }
   }
 
   startDiscordAuth() {
@@ -220,12 +229,14 @@ class CloudStore {
           if (this.pollTimer) clearInterval(this.pollTimer);
           this.pollTimer = null;
           this.authPolling = false;
+          this.pendingTgBotUrl = '';
           this.setSession(res.token, res.user);
           player.showToast(`Volna ID: вход выполнен (${res.user.username})`);
         } else if (res.status === 'expired') {
           if (this.pollTimer) clearInterval(this.pollTimer);
           this.pollTimer = null;
           this.authPolling = false;
+          this.pendingTgBotUrl = '';
         }
       } catch {}
     }, 2000);
