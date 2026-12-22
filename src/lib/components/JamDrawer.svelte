@@ -128,7 +128,9 @@
         <div class="jd-lbl"><Users size={12} /> УЧАСТНИКИ ({cloud.jamMembers.length})</div>
         <div class="jd-members">
           {#each cloud.jamMembers as m}
-            {@const canKick = cloud.jamIsHost || !!(cloud.user?.custom_badges?.some((b) => b.id === 'creator'))}
+            {@const isMeCreator = !!(cloud.user?.custom_badges?.some((b) => b.id === 'creator'))}
+            {@const isSelf = !!(m.id && cloud.jamMemberId && m.id === cloud.jamMemberId)}
+            {@const showKick = !isSelf && !!m.id && (isMeCreator || (cloud.jamIsHost && !m.isHost && !m.isCreator))}
             <div class="jd-mem">
               <span class="jd-fname">
                 <span class="jd-fname-txt">{m.name}</span>
@@ -136,7 +138,7 @@
               <span class="jd-tags">
                 {#if m.isCreator}<span class="creator-tag">👑</span>{/if}
                 {#if m.isHost}<span class="host-tag">ХОСТ</span>{/if}
-                {#if canKick && m.id && !m.isHost && !m.isCreator}
+                {#if showKick}
                   <button
                     type="button"
                     class="jd-kick"

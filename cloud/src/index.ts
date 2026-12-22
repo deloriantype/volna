@@ -2367,14 +2367,21 @@ export class JamRoom {
         if (msg.type === 'kick' && msg.memberId && (meta.isHost || meta.isCreator)) {
           for (const [targetWs, targetMeta] of this.sessions.entries()) {
             if (targetMeta.id === msg.memberId) {
-              if (targetMeta.isCreator) {
+              if (targetMeta.isCreator && !meta.isCreator) {
                 try { server.send(JSON.stringify({ type: 'system', text: 'Нельзя кикнуть Создателя 👑' })); } catch {}
+                return;
+              }
+              if (targetMeta.isHost && !meta.isCreator) {
                 return;
               }
               if (targetWs === server) return;
               try { targetWs.send(JSON.stringify({ type: 'kicked', by: meta.name })); } catch {}
               this.sessions.delete(targetWs);
               try { targetWs.close(4001, 'Kicked'); } catch {}
+              if (targetMeta.isHost && this.sessions.size > 0) {
+                const next = this.sessions.values().next().value;
+                if (next) next.isHost = true;
+              }
               this.broadcast({ type: 'members', members: this.memberList() });
               return;
             }
