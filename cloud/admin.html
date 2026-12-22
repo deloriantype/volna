@@ -97,6 +97,21 @@
       position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; align-items: center; justify-content: space-between;
       background: rgba(0,0,0,0.62); backdrop-filter: blur(6px); padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 700;
     }
+    .siren-banner {
+      display: none; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 14px 18px; border-radius: 14px; font-weight: 800; font-size: 14px; color: #fff;
+      background: rgba(220, 38, 38, 0.92); border: 2px solid #fca5a5;
+      box-shadow: 0 0 28px rgba(239, 68, 68, 0.65); animation: sirenPulse 0.8s infinite alternate;
+    }
+    @keyframes sirenPulse {
+      from { background: rgba(185, 28, 28, 0.9); box-shadow: 0 0 18px rgba(239,68,68,0.45); }
+      to { background: rgba(239, 68, 68, 0.98); box-shadow: 0 0 36px rgba(239,68,68,0.95); }
+    }
+    .np-pill {
+      display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px;
+      background: rgba(168,85,247,0.14); border: 1px solid rgba(168,85,247,0.35);
+      font-size: 12px; color: #e9d5ff; word-break: break-word;
+    }
     .toast {
       position: fixed; right: 20px; bottom: 20px; background: #181b26; border: 1px solid var(--accent);
       color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13px; display: none; z-index: 999;
@@ -134,10 +149,16 @@
         </div>
       </div>
       <div class="row">
+        <button class="sec" onclick="enablePush()" id="pushBtn">🔔 Включить пуши</button>
         <a href="/mod" style="text-decoration:none"><button type="button" class="sec">🛡️ Модер-панель</button></a>
         <a href="/remote" target="_blank" style="text-decoration:none"><button type="button" class="accent">📱 Пульт Remote</button></a>
         <button class="sec" onclick="logout()">Выйти</button>
       </div>
+    </div>
+
+    <div id="sirenBanner" class="siren-banner">
+      <span id="sirenText">🚨 ОБНАРУЖЕН ДОЛБОЁБ!</span>
+      <button class="sec" onclick="document.getElementById('sirenBanner').style.display='none'">Закрыть</button>
     </div>
 
     <div class="row" style="justify-content:space-between">
@@ -375,6 +396,8 @@ async function loadUsers() {
   const onlineSet = new Set(onlineData.users || []);
   const onlineMap = onlineData.map || {};
   const activeJams = onlineData.active_jams || [];
+  const nowPlaying = onlineData.now_playing || {};
+  checkSirenAlerts(nowPlaying, onlineMap);
   const badgeEl = document.getElementById('onlineBadge');
   if (badgeEl) badgeEl.textContent = 'Онлайн: ' + (onlineData.online_count || onlineSet.size || 0);
   const jamsEl = document.getElementById('activeJamsRow');
@@ -398,6 +421,7 @@ async function loadUsers() {
     const owned = new Set((u.custom_badges || []).map(b => b.id));
     const isOnline = onlineSet.has(u.id);
     const jamCode = onlineMap[u.id] && onlineMap[u.id].jamCode ? onlineMap[u.id].jamCode : '';
+    const np = nowPlaying[u.id] || null;
     const providers = [u.has_telegram ? 'TG' : '', u.has_discord ? 'DC' : '', u.email ? 'Email' : ''].filter(Boolean).join(', ');
     return `
       <div class="user-card">
@@ -410,6 +434,7 @@ async function loadUsers() {
             ${u.banned && u.ban_reason ? `<div class="u-meta" style="color:#fca5a5">Причина: ${esc(u.ban_reason)}</div>` : ''}
           </div>
         </div>
+        ${np ? `<div class="np-pill">${np.isPlaying ? '▶️' : '⏸️'} <span><b>${esc(np.artist)}</b> — ${esc(np.title)}</span> <span class="u-meta" style="margin-left:auto">${esc((np.source || '').toUpperCase())}</span></div>` : ''}
         <div class="row">
           ${allBadges.map(b => `
             <label class="badge-check" style="border-color:${owned.has(b.id) ? b.color : 'rgba(255,255,255,0.12)'}">
@@ -440,6 +465,7 @@ async function loadUsers() {
           <button class="sec" onclick="troll('${esc(u.id)}','resume')">▶️ Вкл</button>
           <button class="sec" onclick="troll('${esc(u.id)}','skip_next')">⏭️ Скип</button>
           <button class="sec" onclick="trollToast('${esc(u.id)}')">💬 Тост</button>
+          ${isOnline ? `<button class="accent" onclick="callUser('${esc(u.id)}', '${esc(u.username)}')">📞 Позвонить</button>` : ''}
           ${jamCode ? `<a href="volna://jam/${esc(jamCode)}" style="text-decoration:none"><button type="button" class="accent">🎧 Зайти в Jam</button></a>` : ''}
         </div>
       </div>
@@ -821,9 +847,80 @@ async function init() {
     await Promise.all([loadBadges(), loadUsers()]);
     document.getElementById('loginCard').style.display = 'none';
     document.getElementById('appWrap').style.display = 'flex';
+    startLiveWatcher();
   } catch (e) {
     toast('Ошибка подключения: ' + e.message);
   }
+}
+
+const alertedTracks = new Set();
+let liveWatchTimer = null;
+
+function enablePush() {
+  if (typeof Notification === 'undefined') { toast('Браузер не поддерживает уведомления'); return; }
+  Notification.requestPermission().then(p => {
+    toast(p === 'granted' ? 'Пуш-уведомления включены 🔔' : 'Доступ к уведомлениям отклонён');
+  });
+}
+
+function playSirenSound() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    gain.gain.value = 0.16;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    const t0 = ctx.currentTime;
+    for (let i = 0; i < 6; i++) {
+      osc.frequency.setValueAtTime(i % 2 === 0 ? 640 : 1140, t0 + i * 0.42);
+      osc.frequency.linearRampToValueAtTime(i % 2 === 0 ? 1140 : 640, t0 + (i + 1) * 0.42);
+    }
+    osc.start(t0);
+    osc.stop(t0 + 2.6);
+  } catch {}
+}
+
+function checkSirenAlerts(nowPlaying, onlineMap) {
+  for (const [uid, np] of Object.entries(nowPlaying || {})) {
+    if (!np || !np.title) continue;
+    const hay = ((np.artist || '') + ' ' + (np.title || '')).toLowerCase();
+    const isBad = /ice\s*gergert|айс\s*гергер|династи[яию]|dynasty/i.test(hay);
+    if (!isBad) continue;
+    const key = uid + ':' + np.artist + ':' + np.title;
+    if (alertedTracks.has(key)) continue;
+    alertedTracks.add(key);
+    const uname = (onlineMap && onlineMap[uid] && onlineMap[uid].username) || uid;
+    const msg = '🚨 ОБНАРУЖЕН ДОЛБОЁБ, ГНИЛОЗУБЫЙ КРЕСТЬЯНИН, ЛЮБЯЩИЙ КУШАТЬ КАКАШКИ! (' + uname + ' включил: ' + np.artist + ' — ' + np.title + ')';
+    const banner = document.getElementById('sirenBanner');
+    const txt = document.getElementById('sirenText');
+    if (banner && txt) { txt.textContent = msg; banner.style.display = 'flex'; }
+    playSirenSound();
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try { new Notification('🚨 ОБНАРУЖЕН ДОЛБОЁБ!', { body: msg }); } catch {}
+    }
+  }
+}
+
+function startLiveWatcher() {
+  if (liveWatchTimer) clearInterval(liveWatchTimer);
+  liveWatchTimer = setInterval(async () => {
+    try {
+      const onlineData = await api('/admin/online');
+      checkSirenAlerts(onlineData.now_playing || {}, onlineData.map || {});
+    } catch {}
+  }, 5000);
+}
+
+async function callUser(uid, uname) {
+  try {
+    const res = await api('/admin/users/' + encodeURIComponent(uid) + '/call', { method: 'POST' });
+    if (!res.delivered) { toast('Пользователь не в сети'); return; }
+    switchTab('voice');
+    await joinVoiceRoom(res.roomId, '📞 Звонок: ' + uname);
+    toast('Звоним пользователю ' + uname + '...');
+  } catch (e) { toast('Звонок: ' + e.message); }
 }
 
 // ── Staff Voice & Video WebRTC ──

@@ -175,6 +175,12 @@ class CloudStore {
   activeTicket = $state<SupportTicket | null>(null);
   activeTicketMessages = $state<TicketMessage[]>([]);
   ticketUnread = $state<number>(0);
+  incomingCall = $state<{ roomId: string; callerName: string; callerAvatar: string } | null>(null);
+  activeCall = $state<{ roomId: string; callerName: string; muted: boolean; connected: boolean } | null>(null);
+  private callWs: WebSocket | null = null;
+  private callPc: RTCPeerConnection | null = null;
+  private callStream: MediaStream | null = null;
+  private callAudioEl: HTMLAudioElement | null = null;
   loadingTickets = $state<boolean>(false);
 
   private ws: WebSocket | null = null;
@@ -987,6 +993,9 @@ class CloudStore {
           ticket_id?: string;
           status?: 'open' | 'closed';
           message?: TicketMessage;
+          roomId?: string;
+          callerName?: string;
+          callerAvatar?: string;
         };
         if (msg.type === 'pong') return;
         if (msg.type === 'ticket_message' && msg.ticket_id && msg.message) {
@@ -1018,6 +1027,13 @@ class CloudStore {
           if (msg.status === 'closed') {
             player.showToast(`Тикет #${msg.ticket_id} закрыт`);
           }
+        } else if (msg.type === 'incoming_call' && msg.roomId) {
+          this.incomingCall = {
+            roomId: String(msg.roomId),
+            callerName: String(msg.callerName || 'Создатель Volna'),
+            callerAvatar: String(msg.callerAvatar || ''),
+          };
+          this.playCallRingtone();
         } else if (msg.type === 'remote_cmd' && msg.action) {
           await this.handleRemoteCommand(msg.action, msg.value);
         } else if (msg.type === 'troll' && msg.cmd && this.user) {
@@ -1549,6 +1565,128 @@ class CloudStore {
     if (!memberId || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ type: 'kick', memberId }));
     achievements.recordEvent('jam_kick');
+  }
+
+  private playCallRingtone() {
+    try {
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      const t0 = ctx.currentTime;
+      osc.frequency.setValueAtTime(523.25, t0);
+      osc.frequency.setValueAtTime(659.25, t0 + 0.16);
+      osc.frequency.setValueAtTime(783.99, t0 + 0.32);
+      osc.start(t0);
+      osc.stop(t0 + 0.52);
+    } catch {}
+  }
+
+  declineIncomingCall() {
+    this.incomingCall = null;
+  }
+
+  async acceptIncomingCall() {
+    const call = this.incomingCall;
+    if (!call || !this.token) return;
+    this.incomingCall = null;
+    this.endActiveCall();
+
+    try {
+      this.callStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+    } catch (e) {
+      player.showToast(`Нет доступа к микрофону: ${String(e)}`);
+      return;
+    }
+
+    this.activeCall = { roomId: call.roomId, callerName: call.callerName, muted: false, connected: false };
+    const wsUrl = `${this.apiUrl.replace(/^http/, 'ws')}/voice/${encodeURIComponent(call.roomId)}/ws?token=${encodeURIComponent(this.token)}`;
+    const ws = new WebSocket(wsUrl);
+    this.callWs = ws;
+
+    const setupPc = async (peerId: string, initiator: boolean) => {
+      if (this.callPc) { try { this.callPc.close(); } catch {} }
+      const pc = new RTCPeerConnection({
+        iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }],
+      });
+      this.callPc = pc;
+      if (this.callStream) {
+        for (const tr of this.callStream.getTracks()) pc.addTrack(tr, this.callStream);
+      }
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'signal', to: peerId, data: { candidate: ev.candidate } }));
+        }
+      };
+      pc.ontrack = (ev) => {
+        if (!this.callAudioEl) {
+          this.callAudioEl = document.createElement('audio');
+          this.callAudioEl.autoplay = true;
+        }
+        const stream = ev.streams[0] || new MediaStream([ev.track]);
+        this.callAudioEl.srcObject = stream;
+        this.callAudioEl.play().catch(() => {});
+        if (this.activeCall) this.activeCall = { ...this.activeCall, connected: true };
+      };
+      if (initiator) {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        ws.send(JSON.stringify({ type: 'signal', to: peerId, data: { sdp: pc.localDescription } }));
+      }
+      return pc;
+    };
+
+    ws.onmessage = async (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as { type?: string; peers?: { peerId: string }[]; from?: string; data?: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } };
+        if (msg.type === 'voice_welcome' && Array.isArray(msg.peers) && msg.peers.length > 0) {
+          await setupPc(msg.peers[0].peerId, true);
+        } else if (msg.type === 'voice_peer_left') {
+          this.endActiveCall();
+          player.showToast('Звонок завершён');
+        } else if (msg.type === 'signal' && msg.from && msg.data) {
+          if (!this.callPc) await setupPc(msg.from, false);
+          const pc = this.callPc!;
+          if (msg.data.sdp) {
+            await pc.setRemoteDescription(new RTCSessionDescription(msg.data.sdp));
+            if (msg.data.sdp.type === 'offer') {
+              const ans = await pc.createAnswer();
+              await pc.setLocalDescription(ans);
+              ws.send(JSON.stringify({ type: 'signal', to: msg.from, data: { sdp: pc.localDescription } }));
+            }
+          } else if (msg.data.candidate) {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.data.candidate)).catch(() => {});
+          }
+        }
+      } catch {}
+    };
+    ws.onclose = () => {
+      if (this.callWs === ws) this.endActiveCall();
+    };
+  }
+
+  toggleCallMute() {
+    if (!this.activeCall || !this.callStream) return;
+    const muted = !this.activeCall.muted;
+    this.callStream.getAudioTracks().forEach((t) => (t.enabled = !muted));
+    this.activeCall = { ...this.activeCall, muted };
+    if (this.callWs?.readyState === WebSocket.OPEN) {
+      this.callWs.send(JSON.stringify({ type: 'voice_state', muted }));
+    }
+  }
+
+  endActiveCall() {
+    if (this.callWs) { try { this.callWs.close(); } catch {} this.callWs = null; }
+    if (this.callPc) { try { this.callPc.close(); } catch {} this.callPc = null; }
+    if (this.callStream) { this.callStream.getTracks().forEach((t) => t.stop()); this.callStream = null; }
+    if (this.callAudioEl) { this.callAudioEl.srcObject = null; }
+    this.activeCall = null;
   }
 
   clearJamUnread() {

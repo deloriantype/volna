@@ -25,6 +25,7 @@
   import ArtistView from './lib/views/ArtistView.svelte';
   import AchievementsView from './lib/views/AchievementsView.svelte';
   import AchievementToast from './lib/components/AchievementToast.svelte';
+  import IncomingCallOverlay from './lib/components/IncomingCallOverlay.svelte';
   import { achievements } from './lib/stores/achievements.svelte';
   import CommunityView from './lib/views/CommunityView.svelte';
   import JamDrawer from './lib/components/JamDrawer.svelte';
@@ -342,6 +343,7 @@
   <div class="toast liquid-glass">{player.toastMsg}</div>
 {/if}
 <AchievementToast />
+<IncomingCallOverlay />
 
 <style>
   .shell {

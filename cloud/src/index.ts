@@ -397,6 +397,7 @@ async function getLiveOnline(env: Env): Promise<{
   map: Record<string, { jamCode: string | null; username?: string }>;
   users: string[];
   active_jams: { code: string; members: string[] }[];
+  now_playing: Record<string, { title: string; artist: string; source: string; cover_url: string; isPlaying: boolean; updatedAt: number }>;
 }> {
   try {
     const res = await getLiveHub(env).fetch('https://hub/internal/online');
@@ -405,15 +406,17 @@ async function getLiveOnline(env: Env): Promise<{
       map?: Record<string, { jamCode: string | null; username?: string }>;
       users?: string[];
       active_jams?: { code: string; members: string[] }[];
+      now_playing?: Record<string, { title: string; artist: string; source: string; cover_url: string; isPlaying: boolean; updatedAt: number }>;
     };
     return {
       online_count: Number(data.online_count || 0),
       map: data.map || {},
       users: data.users || [],
       active_jams: data.active_jams || [],
+      now_playing: data.now_playing || {},
     };
   } catch {
-    return { online_count: 0, map: {}, users: [], active_jams: [] };
+    return { online_count: 0, map: {}, users: [], active_jams: [], now_playing: {} };
   }
 }
 
@@ -1370,7 +1373,26 @@ export default {
           users: live.users,
           map: live.map,
           active_jams: live.active_jams,
+          now_playing: live.now_playing,
         });
+      }
+
+      const admCallUser = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/call$/);
+      if (admCallUser && req.method === 'POST') {
+        const adm = await getAdminAuth(req, env);
+        if (!adm.ok) return json({ error: 'Forbidden' }, 403);
+        const uid = admCallUser[1];
+        const roomId = 'call-' + crypto.randomUUID().replace(/-/g, '').slice(0, 10);
+        const pushRes = await pushLiveHub(env, {
+          targetUserId: uid,
+          event: {
+            type: 'incoming_call',
+            roomId,
+            callerName: adm.user?.username || 'Создатель Volna',
+            callerAvatar: adm.user?.avatar_url || '',
+          },
+        });
+        return json({ ok: true, roomId, delivered: pushRes.delivered });
       }
 
       if (path === '/admin/broadcast/troll' && req.method === 'POST') {
@@ -2158,21 +2180,44 @@ export default {
         return json({ rooms });
       }
 
-      const modVoiceWs = path.match(/^\/mod\/voice\/([a-z0-9-]+)\/ws$/);
+      const modVoiceWs = path.match(/^\/(?:mod\/)?voice\/([a-z0-9-]+)\/ws$/);
       if (modVoiceWs) {
         const roomId = modVoiceWs[1];
-        if (!STAFF_VOICE_ROOMS.some((r) => r.id === roomId)) {
+        const isStaffRoom = STAFF_VOICE_ROOMS.some((r) => r.id === roomId);
+        const isCallRoom = /^call-[a-z0-9]{6,20}$/.test(roomId);
+        if (!isStaffRoom && !isCallRoom) {
           return json({ error: 'Unknown voice room' }, 404);
         }
         const tok = (url.searchParams.get('token') || '').trim();
+        let userId = '';
+        let userName = '';
+        let userAvatar = '';
+        let userRole = 'user';
         const staff = await getModAuthFromToken(tok, env);
-        if (!staff) return json({ error: 'Forbidden' }, 403);
+        if (staff) {
+          userId = staff.user?.id || 'admin';
+          userName = staff.user?.username || 'Admin';
+          userAvatar = staff.user?.avatar_url || '';
+          userRole = staff.role;
+        } else if (isCallRoom && tok) {
+          const uid = await verifyJwt(tok, env.JWT_SECRET);
+          if (uid) {
+            const u = await env.DB.prepare('SELECT id, username, avatar_url, banned FROM users WHERE id = ?').bind(uid).first<UserRow>();
+            if (u && !u.banned) {
+              userId = u.id;
+              userName = u.username;
+              userAvatar = u.avatar_url || '';
+              userRole = 'user';
+            }
+          }
+        }
+        if (!userId) return json({ error: 'Forbidden' }, 403);
         const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(`__VOLNA_VOICE_${roomId}__`));
         const headers = new Headers(req.headers);
-        headers.set('X-User-Id', staff.user?.id || 'admin');
-        headers.set('X-User-Name', staff.user?.username || 'Admin');
-        headers.set('X-User-Avatar', staff.user?.avatar_url || '');
-        headers.set('X-User-Role', staff.role);
+        headers.set('X-User-Id', userId);
+        headers.set('X-User-Name', userName);
+        headers.set('X-User-Avatar', userAvatar);
+        headers.set('X-User-Role', userRole);
         return stub.fetch(new Request('https://voice/voice/ws', { headers }));
       }
 
@@ -2345,7 +2390,22 @@ export class JamRoom {
         code,
         members: Array.from(set),
       }));
-      return new Response(JSON.stringify({ online_count: users.length, map, users, active_jams }), {
+      const now_playing: Record<string, { title: string; artist: string; source: string; cover_url: string; isPlaying: boolean; updatedAt: number }> = {};
+      for (const uid of users) {
+        const saved = this.remoteStates.get(uid);
+        const st = saved?.state as { track?: { title?: string; artist?: string; source?: string; cover_url?: string }; isPlaying?: boolean } | null;
+        if (st?.track?.title) {
+          now_playing[uid] = {
+            title: String(st.track.title || ''),
+            artist: String(st.track.artist || ''),
+            source: String(st.track.source || ''),
+            cover_url: String(st.track.cover_url || ''),
+            isPlaying: !!st.isPlaying,
+            updatedAt: saved?.updatedAt || 0,
+          };
+        }
+      }
+      return new Response(JSON.stringify({ online_count: users.length, map, users, active_jams, now_playing }), {
         headers: { 'Content-Type': 'application/json' },
       });
     }
