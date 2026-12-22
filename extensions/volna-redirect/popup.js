@@ -1,13 +1,14 @@
-const KEYS = ['enabled', 'spotify', 'yandex', 'soundcloud'];
-const DEFAULTS = { enabled: true, spotify: true, yandex: true, soundcloud: true };
+const api = typeof browser !== 'undefined' ? browser : chrome;
+const KEYS = ['enabled', 'spotify', 'yandex', 'soundcloud', 'keepTab'];
+const DEFAULTS = { enabled: true, spotify: true, yandex: true, soundcloud: true, keepTab: false };
 
-chrome.storage.local.get(DEFAULTS, (cfg) => {
+api.storage.local.get(DEFAULTS, (cfg) => {
   for (const k of KEYS) {
     const el = document.getElementById(k);
     if (!el) continue;
-    el.checked = cfg[k] !== false;
+    el.checked = Boolean(cfg[k]);
     el.addEventListener('change', () => {
-      chrome.storage.local.set({ [k]: el.checked });
+      api.storage.local.set({ [k]: el.checked });
     });
   }
 });

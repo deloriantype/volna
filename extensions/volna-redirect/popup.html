@@ -29,6 +29,7 @@
       color: rgba(244,244,247,0.85);
     }
     .row.sub { padding-left: 4px; font-size: 12px; color: rgba(244,244,247,0.68); }
+    .sep { border-top: 1px solid rgba(255,255,255,0.1); margin: 8px 0 4px; }
     input[type="checkbox"] {
       width: 16px;
       height: 16px;
@@ -51,7 +52,9 @@
   <div class="row sub"><span>Spotify</span><input type="checkbox" id="spotify" /></div>
   <div class="row sub"><span>Яндекс Музыка</span><input type="checkbox" id="yandex" /></div>
   <div class="row sub"><span>SoundCloud</span><input type="checkbox" id="soundcloud" /></div>
-  <p class="note">С галочкой ссылки автоматически открываются в приложении Volna.</p>
+  <div class="sep"></div>
+  <div class="row"><span>Не закрывать вкладку</span><input type="checkbox" id="keepTab" /></div>
+  <p class="note">С галочкой «Не закрывать вкладку» страница останется открытой после редиректа в Volna.</p>
   <script src="popup.js"></script>
 </body>
 </html>
