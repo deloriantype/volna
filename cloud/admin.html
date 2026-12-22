@@ -30,7 +30,7 @@
     .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     input, select {
       background: rgba(0,0,0,0.35); border: 1px solid var(--border); border-radius: 10px;
-      color: var(--text); padding: 8px 12px; font-size: 13px; outline: none;
+      color: var(--text); padding: 8px 12px; font-size: 13px; outline: none; font-family: inherit;
     }
     input[type="color"] { padding: 2px 4px; width: 42px; height: 34px; cursor: pointer; }
     button {
@@ -41,7 +41,7 @@
     button.sec { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid var(--border); }
     button.accent { background: var(--accent); color: #fff; }
     button.danger { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
-    .tabs { display: flex; gap: 8px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
     .tab { background: rgba(255,255,255,0.06); color: var(--muted); border: 1px solid var(--border); }
     .tab.active { background: #fff; color: #111; border-color: transparent; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
@@ -66,79 +66,125 @@
       background: rgba(255,255,255,0.05); border: 1px solid var(--border); font-size: 12px; cursor: pointer;
     }
     .badge-check input { margin: 0; }
+    .meta-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .meta-pill {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 8px;
+      font-size: 11.5px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+      color: #d1d5db; max-width: 100%; word-break: break-word;
+    }
+    .rep-msg {
+      background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.45; white-space: pre-wrap;
+    }
+    .chat-box { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .chat-feed { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; padding: 4px; }
+    .c-msg { max-width: 88%; padding: 7px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.38; }
+    .c-msg.usr { align-self: flex-start; background: rgba(255,255,255,0.08); }
+    .c-msg.sup { align-self: flex-end; background: rgba(168,85,247,0.24); border: 1px solid rgba(192,132,252,0.35); }
+    .c-msg.sys { align-self: center; font-size: 11px; color: var(--muted); background: transparent; padding: 2px 6px; }
+    .c-head { font-size: 10.5px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+    .login-box { max-width: 440px; margin: 60px auto; text-align: center; display: flex; flex-direction: column; gap: 14px; }
     .toast {
       position: fixed; right: 20px; bottom: 20px; background: #181b26; border: 1px solid var(--accent);
       color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13px; display: none; z-index: 999;
     }
     .muted { color: var(--muted); font-size: 12.5px; }
+    details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
   </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="card top">
-    <div>
-      <h1>Volna Cloud Admin</h1>
-      <div class="muted">Управление пользователями, кастомными бейджами и ачивками</div>
-    </div>
-    <div class="row">
-      <input id="apiUrl" style="width:270px" placeholder="API URL" />
-      <input id="adminKey" type="password" style="width:210px" placeholder="ADMIN_SECRET" />
-      <button onclick="saveAuth()">Подключиться</button>
-      <a href="/remote" target="_blank" style="text-decoration:none"><button type="button" class="accent">📱 Пульт Remote</button></a>
-    </div>
-  </div>
-
-  <div class="row" style="justify-content:space-between">
-    <div class="tabs">
-      <button class="tab active" id="tabUsers" onclick="switchTab('users')">Пользователи</button>
-      <button class="tab" id="tabBadges" onclick="switchTab('badges')">Кастомные бейджи</button>
-      <button class="tab" id="tabPlaylists" onclick="switchTab('playlists')">Плейлисты</button>
-      <button class="tab" id="tabReports" onclick="switchTab('reports')">Репорты</button>
-    </div>
-    <div class="row" id="searchWrap">
-      <input id="q" style="width:240px" placeholder="Поиск по нику или ID..." onkeydown="if(event.key==='Enter')loadUsers()" />
-      <button class="sec" onclick="loadUsers()">Найти</button>
-    </div>
-  </div>
-
-  <div id="broadcastPane" class="card" style="display:none">
-    <div class="row" style="justify-content:space-between;margin-bottom:10px">
-      <div class="row">
-        <h2 style="margin:0">⚡ Массовая рассылка (всем онлайн)</h2>
-        <span id="onlineBadge" class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.14)">Онлайн: 0</span>
+  <div id="loginCard" class="card login-box">
+    <h1>👑 Volna Cloud Admin</h1>
+    <div class="muted">Панель создателя Volna. Вход через Telegram без паролей и ключей.</div>
+    <button class="accent" style="padding:12px 18px;font-size:14px" onclick="startTgLogin()">✈️ Войти через Telegram</button>
+    <div id="tgStatus" class="muted" style="display:none"></div>
+    <details>
+      <summary>Войти по ключу (резерв)</summary>
+      <div class="row" style="margin-top:10px">
+        <input id="adminKey" type="password" style="flex:1" placeholder="ADMIN_SECRET" />
+        <button class="sec" onclick="saveKeyAuth()">Подключиться</button>
       </div>
-      <button class="sec" onclick="loadUsers()">Обновить онлайн</button>
-    </div>
-    <div class="row">
-      <button class="accent" onclick="broadcastToast()">💬 Тост всем</button>
-      <button class="sec" onclick="broadcastTroll('pause')">⏸️ Пауза всем</button>
-      <button class="sec" onclick="broadcastTroll('resume')">▶️ Включить всем</button>
-      <button class="sec" onclick="broadcastTroll('skip_next')">⏭️ Скип всем</button>
-      <button class="sec" onclick="broadcastTroll('volume_max')">🔊 100% всем</button>
-      <button class="sec" onclick="broadcastTroll('volume_zero')">🔇 Mute всем</button>
-      <button class="danger" onclick="broadcastTroll('logout_platforms')">🚪 Выкинуть всех</button>
-    </div>
-    <div id="activeJamsRow" class="row" style="margin-top:10px"></div>
+    </details>
   </div>
 
-  <div id="usersPane" class="grid"></div>
-
-  <div id="badgesPane" style="display:none" class="card">
-    <h2>Создать / обновить кастомный бейдж</h2>
-    <div class="row" style="margin-bottom:16px">
-      <input id="bId" placeholder="ID (напр. old, beta_tester)" style="width:170px" />
-      <input id="bIcon" placeholder="Эмодзи" value="⭐" style="width:70px" />
-      <input id="bLabel" placeholder="Название (напр. Олд)" style="width:190px" />
-      <input id="bColor" type="color" value="#a855f7" />
-      <input id="bDesc" placeholder="Описание (необязательно)" style="flex:1;min-width:180px" />
-      <button class="accent" onclick="saveBadge()">Сохранить бейдж</button>
+  <div id="appWrap" style="display:none;flex-direction:column;gap:18px">
+    <div class="card top">
+      <div class="u-head">
+        <div class="av" id="meAv">👑</div>
+        <div>
+          <div class="row">
+            <h1 style="font-size:20px" id="meName">Volna Cloud Admin</h1>
+            <span class="badge-chip" style="color:#fde047;background:rgba(234,179,8,0.16)">👑 Создатель</span>
+          </div>
+          <div class="muted">Управление пользователями, бейджами, плейлистами и репортами</div>
+        </div>
+      </div>
+      <div class="row">
+        <a href="/mod" style="text-decoration:none"><button type="button" class="sec">🛡️ Модер-панель</button></a>
+        <a href="/remote" target="_blank" style="text-decoration:none"><button type="button" class="accent">📱 Пульт Remote</button></a>
+        <button class="sec" onclick="logout()">Выйти</button>
+      </div>
     </div>
-    <h2>Все кастомные бейджи</h2>
-    <div id="badgesList" class="grid"></div>
-  </div>
 
-  <div id="playlistsPane" style="display:none" class="grid"></div>
-  <div id="reportsPane" style="display:none" class="grid"></div>
+    <div class="row" style="justify-content:space-between">
+      <div class="tabs">
+        <button class="tab active" id="tabUsers" onclick="switchTab('users')">Пользователи</button>
+        <button class="tab" id="tabBadges" onclick="switchTab('badges')">Кастомные бейджи</button>
+        <button class="tab" id="tabPlaylists" onclick="switchTab('playlists')">Плейлисты</button>
+        <button class="tab" id="tabReports" onclick="switchTab('reports')">Репорты</button>
+      </div>
+      <div class="row" id="searchWrap">
+        <input id="q" style="width:240px" placeholder="Поиск по нику или ID..." onkeydown="if(event.key==='Enter')loadUsers()" />
+        <button class="sec" onclick="loadUsers()">Найти</button>
+      </div>
+      <div class="row" id="repFilterWrap" style="display:none">
+        <button class="tab active" id="fAll" onclick="setRepFilter('all')">Все</button>
+        <button class="tab" id="fOpen" onclick="setRepFilter('open')">🟢 Открытые</button>
+        <button class="tab" id="fClosed" onclick="setRepFilter('closed')">⚫ Закрытые</button>
+        <button class="sec" onclick="loadAdminReports()">🔄</button>
+      </div>
+    </div>
+
+    <div id="broadcastPane" class="card" style="display:none">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div class="row">
+          <h2 style="margin:0">⚡ Массовая рассылка (всем онлайн)</h2>
+          <span id="onlineBadge" class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.14)">Онлайн: 0</span>
+        </div>
+        <button class="sec" onclick="loadUsers()">Обновить онлайн</button>
+      </div>
+      <div class="row">
+        <button class="accent" onclick="broadcastToast()">💬 Тост всем</button>
+        <button class="sec" onclick="broadcastTroll('pause')">⏸️ Пауза всем</button>
+        <button class="sec" onclick="broadcastTroll('resume')">▶️ Включить всем</button>
+        <button class="sec" onclick="broadcastTroll('skip_next')">⏭️ Скип всем</button>
+        <button class="sec" onclick="broadcastTroll('volume_max')">🔊 100% всем</button>
+        <button class="sec" onclick="broadcastTroll('volume_zero')">🔇 Mute всем</button>
+        <button class="danger" onclick="broadcastTroll('logout_platforms')">🚪 Выкинуть всех</button>
+      </div>
+      <div id="activeJamsRow" class="row" style="margin-top:10px"></div>
+    </div>
+
+    <div id="usersPane" class="grid"></div>
+
+    <div id="badgesPane" style="display:none" class="card">
+      <h2>Создать / обновить кастомный бейдж</h2>
+      <div class="row" style="margin-bottom:16px">
+        <input id="bId" placeholder="ID (напр. old, beta_tester)" style="width:170px" />
+        <input id="bIcon" placeholder="Эмодзи" value="⭐" style="width:70px" />
+        <input id="bLabel" placeholder="Название (напр. Олд)" style="width:190px" />
+        <input id="bColor" type="color" value="#a855f7" />
+        <input id="bDesc" placeholder="Описание (необязательно)" style="flex:1;min-width:180px" />
+        <button class="accent" onclick="saveBadge()">Сохранить бейдж</button>
+      </div>
+      <h2>Все кастомные бейджи</h2>
+      <div id="badgesList" class="grid"></div>
+    </div>
+
+    <div id="playlistsPane" style="display:none" class="grid"></div>
+    <div id="reportsPane" style="display:none" class="grid"></div>
+  </div>
 </div>
 <div id="toast" class="toast"></div>
 
@@ -147,40 +193,91 @@ const DEFAULT_API = (location.protocol === 'http:' || location.protocol === 'htt
   ? location.origin
   : 'https://volna-cloud.kyuispanec.workers.dev';
 
-document.getElementById('apiUrl').value = localStorage.getItem('volna_adm_api') || DEFAULT_API;
-document.getElementById('adminKey').value = localStorage.getItem('volna_adm_key') || '';
-
 let allBadges = [];
 let currentTab = 'users';
+let repFilter = 'all';
+let cachedReports = [];
+let openChats = new Set();
+let pollTimer = null;
 
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.style.display = 'block';
   clearTimeout(window.__tt);
-  window.__tt = setTimeout(() => el.style.display = 'none', 3000);
+  window.__tt = setTimeout(() => el.style.display = 'none', 3200);
 }
 
-function saveAuth() {
-  localStorage.setItem('volna_adm_api', document.getElementById('apiUrl').value.trim().replace(/\/+$/, ''));
-  localStorage.setItem('volna_adm_key', document.getElementById('adminKey').value.trim());
-  init();
+function getAuthHeaders() {
+  const tok = localStorage.getItem('volna_staff_token') || '';
+  const key = localStorage.getItem('volna_adm_key') || '';
+  const h = {};
+  if (tok) h['Authorization'] = 'Bearer ' + tok;
+  if (key) h['X-Admin-Key'] = key;
+  return h;
 }
 
 async function api(path, opts = {}) {
-  const base = document.getElementById('apiUrl').value.trim().replace(/\/+$/, '');
-  const key = document.getElementById('adminKey').value.trim();
-  const res = await fetch(base + path, {
+  const res = await fetch(DEFAULT_API + path, {
     ...opts,
     headers: {
       'Content-Type': 'application/json',
-      'X-Admin-Key': key,
+      ...getAuthHeaders(),
       ...(opts.headers || {}),
     },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
   return data;
+}
+
+async function startTgLogin() {
+  const st = document.getElementById('tgStatus');
+  st.style.display = 'block';
+  st.textContent = 'Создаём сессию входа...';
+  try {
+    const data = await api('/staff/auth/start', {
+      method: 'POST',
+      body: JSON.stringify({ scope: 'admin' }),
+    });
+    window.open(data.bot_url, '_blank');
+    st.textContent = 'Ожидаем подтверждение в @volna_connectbot...';
+    if (pollTimer) clearInterval(pollTimer);
+    let tries = 0;
+    pollTimer = setInterval(async () => {
+      tries++;
+      if (tries > 120) {
+        clearInterval(pollTimer);
+        st.textContent = 'Время ожидания истекло, попробуйте ещё раз.';
+        return;
+      }
+      try {
+        const p = await fetch(DEFAULT_API + '/staff/auth/poll?nonce=' + encodeURIComponent(data.nonce)).then(r => r.json());
+        if (p && p.ok && p.token) {
+          clearInterval(pollTimer);
+          localStorage.setItem('volna_staff_token', p.token);
+          st.style.display = 'none';
+          await init();
+        }
+      } catch {}
+    }, 1500);
+  } catch (e) {
+    st.textContent = 'Ошибка: ' + e.message;
+  }
+}
+
+function saveKeyAuth() {
+  const k = document.getElementById('adminKey').value.trim();
+  if (!k) return;
+  localStorage.setItem('volna_adm_key', k);
+  init();
+}
+
+function logout() {
+  localStorage.removeItem('volna_staff_token');
+  localStorage.removeItem('volna_adm_key');
+  document.getElementById('appWrap').style.display = 'none';
+  document.getElementById('loginCard').style.display = 'flex';
 }
 
 function switchTab(t) {
@@ -190,13 +287,22 @@ function switchTab(t) {
   document.getElementById('tabPlaylists').classList.toggle('active', t === 'playlists');
   document.getElementById('tabReports').classList.toggle('active', t === 'reports');
   document.getElementById('usersPane').style.display = t === 'users' ? 'grid' : 'none';
-  document.getElementById('broadcastPane').style.display = t === 'users' && document.getElementById('adminKey').value.trim() ? 'block' : 'none';
+  document.getElementById('broadcastPane').style.display = t === 'users' ? 'block' : 'none';
   document.getElementById('badgesPane').style.display = t === 'badges' ? 'block' : 'none';
   document.getElementById('playlistsPane').style.display = t === 'playlists' ? 'grid' : 'none';
   document.getElementById('reportsPane').style.display = t === 'reports' ? 'grid' : 'none';
   document.getElementById('searchWrap').style.display = t === 'users' ? 'flex' : 'none';
+  document.getElementById('repFilterWrap').style.display = t === 'reports' ? 'flex' : 'none';
   if (t === 'playlists') loadAdminPlaylists();
   if (t === 'reports') loadAdminReports();
+}
+
+function setRepFilter(f) {
+  repFilter = f;
+  document.getElementById('fAll').classList.toggle('active', f === 'all');
+  document.getElementById('fOpen').classList.toggle('active', f === 'open');
+  document.getElementById('fClosed').classList.toggle('active', f === 'closed');
+  renderAdminReports();
 }
 
 async function loadBadges() {
@@ -282,6 +388,7 @@ async function loadUsers() {
           <button class="sec" onclick="modClearAvatar('${esc(u.id)}')">🖼️ Сброс авы</button>
           <button class="sec" onclick="modSetStats('${esc(u.id)}', ${u.total_seconds || 0}, ${u.today_seconds || 0})">⏱️ Статы</button>
           <button class="${u.is_support ? 'accent' : 'sec'}" onclick="modToggleSupport('${esc(u.id)}', ${!u.is_support})">🛟 Саппорт</button>
+          ${u.is_support ? `<button class="sec" onclick="sendModInvite('${esc(u.id)}')" title="Перевыпустить токен и отправить в ТГ">🔑 Ссылка в ТГ</button>` : ''}
         </div>
         <div class="row">
           <button class="sec" onclick="troll('${esc(u.id)}','logout_platforms')" title="Выкинуть из ЯМ/Spotify/SC">🚪 Выкинуть</button>
@@ -396,12 +503,21 @@ async function modClearAvatar(uid) {
 
 async function modToggleSupport(uid, nextVal) {
   try {
-    await api('/admin/users/' + encodeURIComponent(uid) + '/moderate', {
+    const res = await api('/admin/users/' + encodeURIComponent(uid) + '/moderate', {
       method: 'PATCH',
       body: JSON.stringify({ is_support: nextVal }),
     });
-    toast(nextVal ? 'Назначен саппортом (получает баг-репорты в ТГ)' : 'Снят с роли саппорта');
+    toast(nextVal
+      ? (res.tg_sent ? 'Назначен саппортом! Ссылка и токен отправлены в ТГ' : 'Назначен саппортом (ТГ не привязан)')
+      : 'Снят с роли саппорта, токен отозван');
     await loadUsers();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function sendModInvite(uid) {
+  try {
+    const res = await api('/admin/users/' + encodeURIComponent(uid) + '/send-mod-invite', { method: 'POST' });
+    toast(res.tg_sent ? 'Новый токен и ссылка отправлены в Telegram!' : 'Токен обновлён (ТГ не привязан): ' + res.mod_token);
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
@@ -440,11 +556,27 @@ async function loadAdminPlaylists() {
         </div>
         ${p.description ? `<div class="muted">${esc(p.description)}</div>` : ''}
         <div class="row">
+          <button class="sec" onclick="editAdminPlaylist('${esc(p.id)}', '${esc(p.title)}', '${esc(p.description || '')}')">✏️ Редактировать</button>
           <button class="sec" onclick="clearPlCover('${esc(p.id)}')">🖼️ Убрать обложку</button>
-          <button class="danger" onclick="delAdminPlaylist('${esc(p.id)}')">🗑️ Удалить плейлист</button>
+          <button class="danger" onclick="delAdminPlaylist('${esc(p.id)}')">🗑️ Удалить</button>
         </div>
       </div>
     `).join('');
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function editAdminPlaylist(id, oldTitle, oldDesc) {
+  const title = prompt('Новое название плейлиста:', oldTitle);
+  if (title === null || !title.trim()) return;
+  const description = prompt('Описание плейлиста:', oldDesc);
+  if (description === null) return;
+  try {
+    await api('/mod/playlists/' + encodeURIComponent(id), {
+      method: 'PATCH',
+      body: JSON.stringify({ title: title.trim(), description: description.trim() }),
+    });
+    toast('Плейлист обновлён');
+    await loadAdminPlaylists();
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
@@ -464,15 +596,46 @@ async function delAdminPlaylist(id) {
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
+function fmtDate(sec) {
+  if (!sec) return '';
+  try {
+    return new Date(sec * 1000).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch { return ''; }
+}
+
+function fmtTimeMs(ms) {
+  try {
+    return new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  } catch { return ''; }
+}
+
+function renderDiagnosticPills(metaRaw) {
+  let m = {};
+  try { m = typeof metaRaw === 'string' ? JSON.parse(metaRaw || '{}') : (metaRaw || {}); } catch {}
+  const pills = [];
+  if (m.version) pills.push(`<span class="meta-pill">📦 Версия: v${esc(m.version)}</span>`);
+  if (m.platforms) pills.push(`<span class="meta-pill">🔌 Площадки: ${esc(m.platforms)}</span>`);
+  if (typeof m.dpi === 'boolean') pills.push(`<span class="meta-pill">🛡️ Обход DPI: ${m.dpi ? 'Вкл' : 'Выкл'}</span>`);
+  if (m.track) pills.push(`<span class="meta-pill">🎵 Трек: ${esc(m.track)}</span>`);
+  return pills.length ? `<div class="meta-pills">${pills.join('')}</div>` : '';
+}
+
 async function loadAdminReports() {
   try {
     const data = await api('/admin/reports');
-    const box = document.getElementById('reportsPane');
-    const list = data.reports || [];
-    if (!list.length) { box.innerHTML = '<div class="card muted">Баг-репортов пока нет</div>'; return; }
-    box.innerHTML = list.map(r => {
-      const closed = r.status === 'closed';
-      return `
+    cachedReports = data.reports || [];
+    renderAdminReports();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+function renderAdminReports() {
+  const box = document.getElementById('reportsPane');
+  const list = cachedReports.filter(r => repFilter === 'all' ? true : (repFilter === 'closed' ? r.status === 'closed' : r.status !== 'closed'));
+  if (!list.length) { box.innerHTML = '<div class="card muted">Баг-репортов пока нет</div>'; return; }
+  box.innerHTML = list.map(r => {
+    const closed = r.status === 'closed';
+    const isChatOpen = openChats.has(r.id);
+    return `
       <div class="user-card">
         <div class="row" style="justify-content:space-between">
           <div class="row">
@@ -481,29 +644,78 @@ async function loadAdminReports() {
           </div>
           <button class="danger" onclick="delAdminReport('${esc(r.id)}')">Удалить</button>
         </div>
-        <div class="u-meta">ID: <code>#${esc(r.id)}</code> • От: <b>${esc(r.username || 'Гость')}</b> ${r.contact ? '• ' + esc(r.contact) : ''}</div>
-        <div style="font-size:13px;line-height:1.45;white-space:pre-wrap">${esc(r.message)}</div>
-        <div class="u-meta" style="word-break:break-all">${esc(r.meta_json)}</div>
+        <div class="u-meta">Тикет <code>#${esc(r.id)}</code> • От: <b>${esc(r.username || 'Гость')}</b> ${r.contact ? '• 📬 ' + esc(r.contact) : ''} ${r.created_at ? '• ' + fmtDate(r.created_at) : ''}</div>
+        <div class="rep-msg">${esc(r.message)}</div>
+        ${renderDiagnosticPills(r.meta_json)}
         <div class="row">
-          <button class="accent" onclick="replyAdminReport('${esc(r.id)}')">💬 Ответить</button>
+          <button class="accent" onclick="toggleChat('${esc(r.id)}')">💬 Чат (${r.messages_count || 1})</button>
           ${!closed ? `<button class="sec" onclick="closeAdminReport('${esc(r.id)}')">✅ Закрыть</button>` : ''}
+        </div>
+        <div id="chat_${esc(r.id)}" class="chat-box" style="display:${isChatOpen ? 'flex' : 'none'}">
+          <div class="u-meta">Загрузка переписки...</div>
         </div>
       </div>
     `;
-    }).join('');
-  } catch (e) { toast('Ошибка: ' + e.message); }
+  }).join('');
+  for (const id of openChats) loadChatMessages(id);
 }
 
-async function replyAdminReport(id) {
-  const txt = prompt('Ответ в тикет #' + id + ':');
-  if (!txt || !txt.trim()) return;
+async function toggleChat(id) {
+  if (openChats.has(id)) {
+    openChats.delete(id);
+    const el = document.getElementById('chat_' + id);
+    if (el) el.style.display = 'none';
+  } else {
+    openChats.add(id);
+    const el = document.getElementById('chat_' + id);
+    if (el) el.style.display = 'flex';
+    await loadChatMessages(id);
+  }
+}
+
+async function loadChatMessages(id) {
+  const box = document.getElementById('chat_' + id);
+  if (!box) return;
+  try {
+    const data = await api('/mod/reports/' + encodeURIComponent(id) + '/messages');
+    const msgs = data.messages || [];
+    const closed = data.ticket?.status === 'closed';
+    box.innerHTML = `
+      <div class="chat-feed">
+        ${msgs.map(m => m.sender_role === 'system'
+          ? `<div class="c-msg sys">${esc(m.text)}</div>`
+          : `<div class="c-msg ${m.sender_role === 'support' ? 'sup' : 'usr'}">
+               <div class="c-head">${m.sender_role === 'support' ? '🛟 ' : ''}${esc(m.sender_name)} • ${fmtTimeMs(m.created_at)}</div>
+               <div>${esc(m.text)}</div>
+             </div>`
+        ).join('')}
+      </div>
+      ${!closed ? `
+        <div class="row">
+          <input id="replyIn_${esc(id)}" style="flex:1" placeholder="Ответить пользователю..." onkeydown="if(event.key==='Enter')sendInlineReply('${esc(id)}')" />
+          <button class="accent" onclick="sendInlineReply('${esc(id)}')">Отправить</button>
+        </div>
+      ` : '<div class="u-meta">Тикет закрыт</div>'}
+    `;
+    const feed = box.querySelector('.chat-feed');
+    if (feed) feed.scrollTop = feed.scrollHeight;
+  } catch (e) {
+    box.innerHTML = `<div class="u-meta" style="color:#fca5a5">Ошибка: ${esc(e.message)}</div>`;
+  }
+}
+
+async function sendInlineReply(id) {
+  const inp = document.getElementById('replyIn_' + id);
+  const txt = inp ? inp.value.trim() : '';
+  if (!txt) return;
   try {
     await api('/admin/reports/' + encodeURIComponent(id) + '/reply', {
       method: 'POST',
-      body: JSON.stringify({ text: txt.trim() }),
+      body: JSON.stringify({ text: txt }),
     });
+    if (inp) inp.value = '';
     toast('Ответ отправлен');
-    await loadAdminReports();
+    await loadChatMessages(id);
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
@@ -555,12 +767,21 @@ function esc(s) {
 }
 
 async function init() {
+  const hdrs = getAuthHeaders();
+  if (!hdrs.Authorization && !hdrs['X-Admin-Key']) return;
   try {
-    await loadBadges();
-    if (document.getElementById('adminKey').value.trim()) {
-      await loadUsers();
+    if (hdrs.Authorization) {
+      const me = await api('/staff/me');
+      if (me.role !== 'admin') throw new Error('Нужны права создателя (creator)');
+      document.getElementById('meName').textContent = me.user?.username || 'Volna Cloud Admin';
+      if (me.user?.avatar_url) document.getElementById('meAv').innerHTML = `<img src="${esc(me.user.avatar_url)}" />`;
     }
-  } catch (e) { toast('Ошибка подключения: ' + e.message); }
+    await Promise.all([loadBadges(), loadUsers()]);
+    document.getElementById('loginCard').style.display = 'none';
+    document.getElementById('appWrap').style.display = 'flex';
+  } catch (e) {
+    toast('Ошибка подключения: ' + e.message);
+  }
 }
 init();
 </script>

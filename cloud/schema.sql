@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   total_seconds INTEGER DEFAULT 0,
   stats_override_at INTEGER DEFAULT 0,
   is_support INTEGER DEFAULT 0,
+  mod_token TEXT DEFAULT '',
   banned INTEGER DEFAULT 0,
   ban_reason TEXT DEFAULT '',
   troll_cmd_json TEXT DEFAULT '',

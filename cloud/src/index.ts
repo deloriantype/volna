@@ -1,4 +1,5 @@
 import { ADMIN_HTML } from './adminHtml';
+import { MOD_HTML } from './modHtml';
 import { REMOTE_HTML } from './remoteHtml';
 
 export interface Env {
@@ -49,6 +50,7 @@ interface UserRow {
   total_seconds?: number;
   stats_override_at?: number;
   is_support?: number;
+  mod_token?: string;
   banned?: number;
   ban_reason?: string;
   troll_cmd_json?: string;
@@ -68,7 +70,7 @@ interface CustomBadgeRow {
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Mod-Token',
 };
 
 function json(data: unknown, status = 200): Response {
@@ -183,6 +185,70 @@ function requireAdmin(req: Request, env: Env): boolean {
   if (!env.ADMIN_SECRET) return false;
   const got = (req.headers.get('X-Admin-Key') || '').trim();
   return timingSafeEqual(got, env.ADMIN_SECRET);
+}
+
+function isUserAdmin(u: UserRow | null | undefined): boolean {
+  return !!(u && !u.banned && u.custom_badges_json?.includes('"creator"'));
+}
+
+function isUserMod(u: UserRow | null | undefined): boolean {
+  return !!(u && !u.banned && (u.is_support || u.custom_badges_json?.includes('"support"') || isUserAdmin(u)));
+}
+
+async function getAdminAuth(req: Request, env: Env): Promise<{ ok: boolean; user?: UserRow }> {
+  if (requireAdmin(req, env)) return { ok: true };
+  const user = await requireUser(req, env);
+  if (isUserAdmin(user)) return { ok: true, user: user! };
+  return { ok: false };
+}
+
+async function getModAuth(req: Request, env: Env): Promise<{ ok: boolean; role: 'admin' | 'mod'; user?: UserRow } | null> {
+  if (requireAdmin(req, env)) return { ok: true, role: 'admin' };
+  const auth = req.headers.get('Authorization') || '';
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const xMod = (req.headers.get('X-Mod-Token') || '').trim();
+  const modTok = xMod || (bearer.startsWith('vmod_') ? bearer : '');
+  if (modTok && modTok.startsWith('vmod_')) {
+    const user = await env.DB.prepare("SELECT * FROM users WHERE mod_token = ? AND mod_token != ''")
+      .bind(modTok).first<UserRow>();
+    if (user && isUserMod(user)) {
+      return { ok: true, role: isUserAdmin(user) ? 'admin' : 'mod', user };
+    }
+    return null;
+  }
+  const user = await requireUser(req, env);
+  if (user && isUserMod(user)) {
+    return { ok: true, role: isUserAdmin(user) ? 'admin' : 'mod', user };
+  }
+  return null;
+}
+
+async function issueAndSendModInvite(
+  env: Env,
+  uid: string,
+  forceRegen: boolean,
+): Promise<{ mod_token: string; tg_sent: boolean }> {
+  const row = await env.DB.prepare('SELECT id, username, telegram_id, mod_token FROM users WHERE id = ?')
+    .bind(uid)
+    .first<{ id: string; username: string; telegram_id?: string | null; mod_token?: string | null }>();
+  if (!row) return { mod_token: '', tg_sent: false };
+  const modToken = !forceRegen && row.mod_token && row.mod_token.startsWith('vmod_')
+    ? row.mod_token
+    : 'vmod_' + crypto.randomUUID().replace(/-/g, '');
+  await env.DB.prepare('UPDATE users SET is_support = 1, mod_token = ? WHERE id = ?')
+    .bind(modToken, uid).run();
+  let tgSent = false;
+  if (row.telegram_id) {
+    const msg =
+      `🛡️ <b>Доступ к Модер-панели Volna</b>\n\n` +
+      `Привет, <b>${escHtml(row.username)}</b>! Тебе выданы права саппорта и модератора.\n\n` +
+      `🔗 <b>Модер-панель:</b> https://volna-cloud.kyuispanec.workers.dev/mod\n` +
+      `⚡ <b>Личная ссылка для входа в 1 клик:</b>\n<code>https://volna-cloud.kyuispanec.workers.dev/mod?token=${modToken}</code>\n\n` +
+      `🔑 <b>Личный токен:</b> <code>${modToken}</code>\n\n` +
+      `<i>Также можно войти на странице /mod через кнопку «Войти через Telegram». Никому не передавай свою ссылку!</i>`;
+    tgSent = await sendTgAndLink(env, row.telegram_id, msg);
+  }
+  return { mod_token: modToken, tg_sent: tgSent };
 }
 
 async function loadBadgeMap(env: Env): Promise<Map<string, CustomBadgeRow>> {
@@ -499,6 +565,32 @@ export default {
                 .bind(token, user.id, nonce).run();
             }
             if (env.TELEGRAM_BOT_TOKEN && replyText) {
+              await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: msg.chat.id, text: replyText }),
+              }).catch(() => {});
+            }
+          }
+        } else if (msg && msg.from && text.startsWith('/start staff_')) {
+          const nonce = text.slice('/start staff_'.length).trim();
+          const row = await env.DB.prepare(
+            "SELECT nonce, provider FROM auth_nonces WHERE nonce = ? AND provider IN ('staff_admin', 'staff_mod') AND expires_at > ? AND token IS NULL"
+          ).bind(nonce, now).first<{ nonce: string; provider: string }>();
+          if (row) {
+            const tgId = String(msg.from.id);
+            const uname = (msg.from.username || msg.from.first_name || `tg_${tgId}`).slice(0, 32);
+            const user = await env.DB.prepare('SELECT * FROM users WHERE telegram_id = ?').bind(tgId).first<UserRow>();
+            const allowed = row.provider === 'staff_admin' ? isUserAdmin(user) : isUserMod(user);
+            let replyText = '⛔ У вас нет прав доступа к этой панели.';
+            if (user && allowed) {
+              const token = await signJwt(user.id, env.JWT_SECRET);
+              await env.DB.prepare('UPDATE auth_nonces SET token = ?, user_id = ? WHERE nonce = ?')
+                .bind(token, user.id, nonce).run();
+              const pName = row.provider === 'staff_admin' ? 'Admin' : 'Mod';
+              replyText = `✅ Вход в панель Volna (${pName}) подтверждён для @${uname}! Можно вернуться в браузер.`;
+            }
+            if (env.TELEGRAM_BOT_TOKEN) {
               await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1080,12 +1172,58 @@ export default {
         return json({ badges: rows });
       }
 
+      if (path === '/staff/auth/start' && req.method === 'POST') {
+        const body = (await req.json().catch(() => ({}))) as { scope?: string };
+        const scope = body.scope === 'admin' ? 'staff_admin' : 'staff_mod';
+        const nonce = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+        await env.DB.prepare(
+          'INSERT INTO auth_nonces (nonce, provider, link_user_id, expires_at) VALUES (?, ?, NULL, ?)'
+        ).bind(nonce, scope, now + 600).run();
+        const botUser = env.TELEGRAM_BOT_USERNAME || 'volna_auth_bot';
+        return json({
+          nonce,
+          bot_url: `https://t.me/${botUser}?start=staff_${nonce}`,
+          tg_url: `tg://resolve?domain=${botUser}&start=staff_${nonce}`,
+        });
+      }
+
+      if (path === '/staff/auth/poll' && req.method === 'GET') {
+        const nonce = (url.searchParams.get('nonce') || '').trim();
+        if (!nonce) return json({ ok: false, pending: false }, 400);
+        const row = await env.DB.prepare(
+          "SELECT nonce, token, user_id FROM auth_nonces WHERE nonce = ? AND provider IN ('staff_admin', 'staff_mod') AND expires_at > ?"
+        ).bind(nonce, now).first<{ nonce: string; token: string | null; user_id: string | null }>();
+        if (!row) return json({ ok: false, expired: true }, 404);
+        if (!row.token || !row.user_id) return json({ ok: false, pending: true });
+        const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first<UserRow>();
+        await env.DB.prepare('DELETE FROM auth_nonces WHERE nonce = ?').bind(nonce).run();
+        if (!user || !isUserMod(user)) return json({ error: 'Forbidden' }, 403);
+        return json({
+          ok: true,
+          token: row.token,
+          role: isUserAdmin(user) ? 'admin' : 'mod',
+          user: { id: user.id, username: user.username, avatar_url: user.avatar_url || '' },
+        });
+      }
+
+      if (path === '/staff/me' && req.method === 'GET') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        return json({
+          ok: true,
+          role: staff.role,
+          user: staff.user
+            ? { id: staff.user.id, username: staff.user.username, avatar_url: staff.user.avatar_url || '' }
+            : { id: 'admin', username: 'Admin', avatar_url: '' },
+        });
+      }
+
       if (path === '/admin' && req.method === 'GET') {
         return html(ADMIN_HTML);
       }
 
       if (path === '/admin/users' && req.method === 'GET') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const q = (url.searchParams.get('q') || '').trim().toLowerCase();
         const badgeMap = await loadBadgeMap(env);
         const rows = q
@@ -1114,7 +1252,7 @@ export default {
       }
 
       if (path === '/admin/badges' && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { id?: string; label?: string; icon?: string; color?: string; description?: string };
         const id = (body.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
         const label = (body.label || '').trim().slice(0, 32);
@@ -1130,14 +1268,14 @@ export default {
 
       const admBadgeDel = path.match(/^\/admin\/badges\/([a-z0-9_-]+)$/);
       if (admBadgeDel && req.method === 'DELETE') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         await env.DB.prepare('DELETE FROM custom_badges WHERE id = ?').bind(admBadgeDel[1]).run();
         return json({ ok: true });
       }
 
       const admUserBadges = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/badges$/);
       if (admUserBadges && req.method === 'PATCH') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { custom_badges?: unknown[] };
         const clean = Array.isArray(body.custom_badges)
           ? body.custom_badges.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean).slice(0, 20)
@@ -1150,7 +1288,7 @@ export default {
 
       const admGrantAll = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/grant-all-achievements$/);
       if (admGrantAll && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const ts = Date.now();
         const unlocked: Record<string, number> = {};
         for (const id of ALL_ACHIEVEMENT_IDS) unlocked[id] = ts;
@@ -1163,7 +1301,7 @@ export default {
 
       const admResetAch = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/reset-achievements$/);
       if (admResetAch && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         await env.DB.prepare("UPDATE users SET achievements_json = '{}', ach_reset_at = ? WHERE id = ?")
           .bind(Date.now(), admResetAch[1]).run();
         await pushLiveHub(env, { targetUserId: admResetAch[1], event: { type: 'refresh_me' } });
@@ -1172,7 +1310,7 @@ export default {
 
       const admBan = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/ban$/);
       if (admBan && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { banned?: boolean; reason?: string };
         const isBan = body.banned ? 1 : 0;
         const reason = isBan ? (body.reason || 'Нарушение правил').trim().slice(0, 200) : '';
@@ -1184,7 +1322,7 @@ export default {
 
       const admTroll = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/troll$/);
       if (admTroll && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { action?: string; message?: string };
         const action = (body.action || '').trim();
         const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'resume', 'skip_next', 'toast'];
@@ -1202,7 +1340,7 @@ export default {
       }
 
       if (path === '/admin/online' && req.method === 'GET') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const live = await getLiveOnline(env);
         return json({
           online_count: live.online_count,
@@ -1213,7 +1351,7 @@ export default {
       }
 
       if (path === '/admin/broadcast/troll' && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { action?: string; message?: string };
         const action = (body.action || '').trim();
         const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'resume', 'skip_next', 'toast'];
@@ -1233,7 +1371,7 @@ export default {
       }
 
       if (path === '/admin/remote/state' && req.method === 'GET') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const uid = await resolveRemoteTarget(env, url.searchParams.get('user_id') || '');
         if (!uid) return json({ online: false, user_id: '', username: '', state: null });
         const res = await getLiveHub(env).fetch(`https://hub/internal/remote-state?user_id=${encodeURIComponent(uid)}`);
@@ -1242,7 +1380,7 @@ export default {
       }
 
       if (path === '/admin/remote/cmd' && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { user_id?: string; action?: string; value?: number };
         const action = (body.action || '').trim();
         const allowed = ['toggle_play', 'next', 'prev', 'seek', 'volume', 'like', 'dislike', 'mute'];
@@ -1258,7 +1396,7 @@ export default {
 
       const admUserStats = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/stats$/);
       if (admUserStats && req.method === 'PATCH') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const uid = admUserStats[1];
         const body = (await req.json()) as { total_seconds?: number; today_seconds?: number };
         const totalSec = Math.max(0, Math.min(100_000_000, Math.floor(Number(body.total_seconds ?? 0))));
@@ -1272,7 +1410,7 @@ export default {
       // ── Admin Moderation (Users, Playlists, Reports) ──
       const admModUser = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/moderate$/);
       if (admModUser && req.method === 'PATCH') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const uid = admModUser[1];
         const body = (await req.json()) as { username?: string; clear_avatar?: boolean; is_support?: boolean };
         if (typeof body.username === 'string' && body.username.trim().length > 0) {
@@ -1284,15 +1422,28 @@ export default {
         if (body.clear_avatar) {
           await env.DB.prepare("UPDATE users SET avatar_url = '' WHERE id = ?").bind(uid).run();
         }
+        let tgSent = false;
         if (typeof body.is_support === 'boolean') {
-          await env.DB.prepare('UPDATE users SET is_support = ? WHERE id = ?').bind(body.is_support ? 1 : 0, uid).run();
+          if (body.is_support) {
+            const inv = await issueAndSendModInvite(env, uid, false);
+            tgSent = inv.tg_sent;
+          } else {
+            await env.DB.prepare("UPDATE users SET is_support = 0, mod_token = '' WHERE id = ?").bind(uid).run();
+          }
         }
         await pushLiveHub(env, { targetUserId: uid, event: { type: 'refresh_me' } });
-        return json({ ok: true });
+        return json({ ok: true, tg_sent: tgSent });
+      }
+
+      const admSendModInv = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/send-mod-invite$/);
+      if (admSendModInv && req.method === 'POST') {
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
+        const inv = await issueAndSendModInvite(env, admSendModInv[1], true);
+        return json({ ok: true, tg_sent: inv.tg_sent, mod_token: inv.mod_token });
       }
 
       if (path === '/admin/playlists' && req.method === 'GET') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const rows = (await env.DB.prepare(
           'SELECT id, author_id, author_name, title, description, cover_url, track_count, likes_count, plays_count, created_at FROM community_playlists ORDER BY created_at DESC LIMIT 100'
         ).all<Record<string, unknown>>()).results;
@@ -1301,30 +1452,30 @@ export default {
 
       const admPlCover = path.match(/^\/admin\/playlists\/([a-zA-Z0-9_-]+)\/clear-cover$/);
       if (admPlCover && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         await env.DB.prepare("UPDATE community_playlists SET cover_url = '' WHERE id = ?").bind(admPlCover[1]).run();
         return json({ ok: true });
       }
 
       const admPlDel = path.match(/^\/admin\/playlists\/([a-zA-Z0-9_-]+)$/);
       if (admPlDel && req.method === 'DELETE') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         await env.DB.prepare('DELETE FROM community_playlists WHERE id = ?').bind(admPlDel[1]).run();
         await env.DB.prepare('DELETE FROM playlist_likes WHERE playlist_id = ?').bind(admPlDel[1]).run().catch(() => {});
         return json({ ok: true });
       }
 
       if (path === '/admin/reports' && req.method === 'GET') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const rows = (await env.DB.prepare(
-          'SELECT * FROM bug_reports ORDER BY created_at DESC LIMIT 50'
+          'SELECT *, (SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = bug_reports.id) AS messages_count FROM bug_reports ORDER BY created_at DESC LIMIT 50'
         ).all<Record<string, unknown>>()).results;
         return json({ reports: rows });
       }
 
       const admRepDel = path.match(/^\/admin\/reports\/([a-zA-Z0-9_-]+)$/);
       if (admRepDel && req.method === 'DELETE') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         await env.DB.prepare('DELETE FROM bug_reports WHERE id = ?').bind(admRepDel[1]).run();
         await env.DB.prepare('DELETE FROM ticket_messages WHERE ticket_id = ?').bind(admRepDel[1]).run().catch(() => {});
         return json({ ok: true });
@@ -1332,7 +1483,8 @@ export default {
 
       const admRepReply = path.match(/^\/admin\/reports\/([a-zA-Z0-9_-]+)\/reply$/);
       if (admRepReply && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const adm = await getAdminAuth(req, env);
+        if (!adm.ok) return json({ error: 'Forbidden' }, 403);
         const tid = admRepReply[1];
         const ticket = await env.DB.prepare('SELECT id, user_id, username FROM bug_reports WHERE id = ?')
           .bind(tid).first<{ id: string; user_id: string; username: string }>();
@@ -1346,7 +1498,7 @@ export default {
           id: crypto.randomUUID().slice(0, 12),
           ticket_id: tid,
           sender_role: 'support',
-          sender_name: 'Поддержка Volna',
+          sender_name: adm.user?.username || 'Поддержка Volna',
           text: cleanText,
           created_at: tsMs,
         };
@@ -1370,7 +1522,8 @@ export default {
 
       const admRepClose = path.match(/^\/admin\/reports\/([a-zA-Z0-9_-]+)\/close$/);
       if (admRepClose && req.method === 'POST') {
-        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const adm = await getAdminAuth(req, env);
+        if (!adm.ok) return json({ error: 'Forbidden' }, 403);
         const tid = admRepClose[1];
         const ticket = await env.DB.prepare('SELECT id, user_id FROM bug_reports WHERE id = ?')
           .bind(tid).first<{ id: string; user_id: string }>();
@@ -1382,7 +1535,7 @@ export default {
           ticket_id: tid,
           sender_role: 'system',
           sender_name: 'Система',
-          text: 'Тикет закрыт администратором',
+          text: `Тикет закрыт (${adm.user?.username || 'Администратор'})`,
           created_at: tsMs,
         };
         await env.DB.prepare(
@@ -1393,6 +1546,201 @@ export default {
           const author = await env.DB.prepare('SELECT telegram_id FROM users WHERE id = ?').bind(ticket.user_id).first<{ telegram_id?: string }>();
           if (author?.telegram_id) {
             await sendTgAndLink(env, author.telegram_id, `✅ Тикет <code>#${escHtml(tid)}</code> закрыт администратором.`);
+          }
+        }
+        return json({ ok: true });
+      }
+
+      // ── Moderator & Support Panel ──
+      if (path === '/mod' && req.method === 'GET') {
+        return html(MOD_HTML);
+      }
+
+      if (path === '/mod/users' && req.method === 'GET') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+        const badgeMap = await loadBadgeMap(env);
+        const rows = q
+          ? (await env.DB.prepare(
+              'SELECT * FROM users WHERE LOWER(username) LIKE ? OR LOWER(id) LIKE ? ORDER BY created_at DESC LIMIT 50'
+            ).bind(`%${q}%`, `%${q}%`).all<UserRow>()).results
+          : (await env.DB.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 50').all<UserRow>()).results;
+        return json({
+          users: rows.map((u) => ({
+            id: u.id,
+            username: u.username,
+            avatar_url: u.avatar_url || '',
+            custom_badges: resolveCustomBadges(u.custom_badges_json, badgeMap),
+            is_support: !!(u.is_support),
+            is_creator: isUserAdmin(u),
+            banned: !!(u.banned),
+            created_at: u.created_at,
+          })),
+        });
+      }
+
+      const modUserRoute = path.match(/^\/mod\/users\/([a-zA-Z0-9_-]+)\/moderate$/);
+      if (modUserRoute && req.method === 'PATCH') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const uid = modUserRoute[1];
+        const target = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(uid).first<UserRow>();
+        if (!target) return json({ error: 'Пользователь не найден' }, 404);
+        if (isUserAdmin(target) && staff.role !== 'admin') {
+          return json({ error: 'Нельзя модерировать создателя' }, 403);
+        }
+        const body = (await req.json()) as { username?: string; clear_avatar?: boolean };
+        if (typeof body.username === 'string' && body.username.trim().length > 0) {
+          const cleanName = body.username.trim().slice(0, 32);
+          await env.DB.prepare('UPDATE users SET username = ? WHERE id = ?').bind(cleanName, uid).run();
+          await env.DB.prepare('UPDATE community_playlists SET author_name = ? WHERE author_id = ?')
+            .bind(cleanName, uid).run().catch(() => {});
+        }
+        if (body.clear_avatar) {
+          await env.DB.prepare("UPDATE users SET avatar_url = '' WHERE id = ?").bind(uid).run();
+        }
+        await pushLiveHub(env, { targetUserId: uid, event: { type: 'refresh_me' } });
+        return json({ ok: true });
+      }
+
+      if (path === '/mod/playlists' && req.method === 'GET') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const rows = (await env.DB.prepare(
+          'SELECT id, author_id, author_name, title, description, cover_url, track_count, likes_count, plays_count, created_at FROM community_playlists ORDER BY created_at DESC LIMIT 100'
+        ).all<Record<string, unknown>>()).results;
+        return json({ playlists: rows });
+      }
+
+      const modPlEdit = path.match(/^\/mod\/playlists\/([a-zA-Z0-9_-]+)$/);
+      if (modPlEdit && req.method === 'PATCH') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const pid = modPlEdit[1];
+        const body = (await req.json()) as { title?: string; description?: string };
+        const sets: string[] = [];
+        const vals: unknown[] = [];
+        if (typeof body.title === 'string') {
+          const t = body.title.trim().slice(0, 80);
+          if (!t) return json({ error: 'Название не может быть пустым' }, 400);
+          sets.push('title = ?');
+          vals.push(t);
+        }
+        if (typeof body.description === 'string') {
+          sets.push('description = ?');
+          vals.push(body.description.trim().slice(0, 400));
+        }
+        if (sets.length === 0) return json({ error: 'Нет данных для обновления' }, 400);
+        vals.push(pid);
+        await env.DB.prepare(`UPDATE community_playlists SET ${sets.join(', ')} WHERE id = ?`).bind(...vals).run();
+        return json({ ok: true });
+      }
+
+      const modPlCover = path.match(/^\/mod\/playlists\/([a-zA-Z0-9_-]+)\/clear-cover$/);
+      if (modPlCover && req.method === 'POST') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        await env.DB.prepare("UPDATE community_playlists SET cover_url = '' WHERE id = ?").bind(modPlCover[1]).run();
+        return json({ ok: true });
+      }
+
+      const modPlDel = path.match(/^\/mod\/playlists\/([a-zA-Z0-9_-]+)$/);
+      if (modPlDel && req.method === 'DELETE') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        await env.DB.prepare('DELETE FROM community_playlists WHERE id = ?').bind(modPlDel[1]).run();
+        await env.DB.prepare('DELETE FROM playlist_likes WHERE playlist_id = ?').bind(modPlDel[1]).run().catch(() => {});
+        return json({ ok: true });
+      }
+
+      if (path === '/mod/reports' && req.method === 'GET') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const rows = (await env.DB.prepare(
+          'SELECT *, (SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = bug_reports.id) AS messages_count FROM bug_reports ORDER BY created_at DESC LIMIT 60'
+        ).all<Record<string, unknown>>()).results;
+        return json({ reports: rows });
+      }
+
+      const modRepMsgs = path.match(/^\/mod\/reports\/([a-zA-Z0-9_-]+)\/messages$/);
+      if (modRepMsgs && req.method === 'GET') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const tid = modRepMsgs[1];
+        const ticket = await env.DB.prepare('SELECT * FROM bug_reports WHERE id = ?').bind(tid).first<Record<string, unknown>>();
+        if (!ticket) return json({ error: 'Тикет не найден' }, 404);
+        const messages = (await env.DB.prepare(
+          'SELECT * FROM ticket_messages WHERE ticket_id = ? ORDER BY created_at ASC'
+        ).bind(tid).all<Record<string, unknown>>()).results;
+        return json({ ticket, messages });
+      }
+
+      const modRepReply = path.match(/^\/mod\/reports\/([a-zA-Z0-9_-]+)\/reply$/);
+      if (modRepReply && req.method === 'POST') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const tid = modRepReply[1];
+        const ticket = await env.DB.prepare('SELECT id, user_id, username FROM bug_reports WHERE id = ?')
+          .bind(tid).first<{ id: string; user_id: string; username: string }>();
+        if (!ticket) return json({ error: 'Тикет не найден' }, 404);
+        const body = (await req.json()) as { text?: string };
+        const cleanText = (body.text || '').trim().slice(0, 1500);
+        if (!cleanText) return json({ error: 'Введите текст ответа' }, 400);
+        const tsMs = Date.now();
+        await env.DB.prepare("UPDATE bug_reports SET status = 'open', updated_at = ? WHERE id = ?").bind(now, tid).run();
+        const supMsg = {
+          id: crypto.randomUUID().slice(0, 12),
+          ticket_id: tid,
+          sender_role: 'support',
+          sender_name: staff.user?.username || 'Поддержка Volna',
+          text: cleanText,
+          created_at: tsMs,
+        };
+        await env.DB.prepare(
+          'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(supMsg.id, tid, 'support', supMsg.sender_name, cleanText, tsMs).run();
+        if (ticket.user_id) {
+          await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_message', ticket_id: tid, message: supMsg } });
+          const author = await env.DB.prepare('SELECT telegram_id FROM users WHERE id = ?').bind(ticket.user_id).first<{ telegram_id?: string }>();
+          if (author?.telegram_id) {
+            await sendTgAndLink(
+              env,
+              author.telegram_id,
+              `🛟 <b>Ответ поддержки по тикету</b> <code>#${escHtml(tid)}</code>\n👤 ${escHtml(supMsg.sender_name)}:\n\n${escHtml(cleanText)}\n\n<i>↩️ Ответь Reply или в приложении Volna</i>`,
+              tid
+            );
+          }
+        }
+        return json({ ok: true, message: supMsg });
+      }
+
+      const modRepClose = path.match(/^\/mod\/reports\/([a-zA-Z0-9_-]+)\/close$/);
+      if (modRepClose && req.method === 'POST') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const tid = modRepClose[1];
+        const ticket = await env.DB.prepare('SELECT id, user_id FROM bug_reports WHERE id = ?')
+          .bind(tid).first<{ id: string; user_id: string }>();
+        if (!ticket) return json({ error: 'Тикет не найден' }, 404);
+        const tsMs = Date.now();
+        await env.DB.prepare("UPDATE bug_reports SET status = 'closed', updated_at = ? WHERE id = ?").bind(now, tid).run();
+        const sysMsg = {
+          id: crypto.randomUUID().slice(0, 12),
+          ticket_id: tid,
+          sender_role: 'system',
+          sender_name: 'Система',
+          text: `Тикет закрыт (${staff.user?.username || 'Поддержка'})`,
+          created_at: tsMs,
+        };
+        await env.DB.prepare(
+          'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(sysMsg.id, tid, 'system', 'Система', sysMsg.text, tsMs).run();
+        if (ticket.user_id) {
+          await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_update', ticket_id: tid, status: 'closed', message: sysMsg } });
+          const author = await env.DB.prepare('SELECT telegram_id FROM users WHERE id = ?').bind(ticket.user_id).first<{ telegram_id?: string }>();
+          if (author?.telegram_id) {
+            await sendTgAndLink(env, author.telegram_id, `✅ Тикет <code>#${escHtml(tid)}</code> закрыт поддержкой.`);
           }
         }
         return json({ ok: true });
@@ -1416,7 +1764,7 @@ export default {
           return json({ error: 'Опиши проблему чуть подробнее (минимум 5 символов)' }, 400);
         }
         const repId = crypto.randomUUID().slice(0, 12);
-        const metaObj = { version, ...(body.meta && typeof body.meta === 'object' ? body.meta : {}) };
+        const metaObj: Record<string, unknown> = { version, ...(body.meta && typeof body.meta === 'object' ? body.meta : {}) };
         await env.DB.prepare(
           "INSERT INTO bug_reports (id, user_id, username, category, message, contact, meta_json, status, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)"
         ).bind(

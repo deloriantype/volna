@@ -120,6 +120,11 @@ const API = (location.protocol === 'http:' || location.protocol === 'https:') &&
 
 const keyInput = document.getElementById('key');
 keyInput.value = localStorage.getItem('volna_adm_key') || '';
+const staffTok = localStorage.getItem('volna_staff_token') || '';
+if (staffTok) {
+  document.querySelector('.auth-row').style.display = 'none';
+  document.getElementById('status').textContent = 'Авторизовано через Telegram сессию';
+}
 let curUid = '';
 let seeking = false;
 let lastDur = 0;
@@ -148,9 +153,13 @@ function sendSeek(v) {
 
 async function req(path, opts = {}) {
   const key = keyInput.value.trim();
+  const tok = localStorage.getItem('volna_staff_token') || '';
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (tok) headers['Authorization'] = 'Bearer ' + tok;
+  if (key) headers['X-Admin-Key'] = key;
   const res = await fetch(API + path, {
     ...opts,
-    headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key, ...(opts.headers || {}) },
+    headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
@@ -173,7 +182,8 @@ async function cmd(action, value) {
 
 async function poll() {
   const key = keyInput.value.trim();
-  if (!key) return;
+  const tok = localStorage.getItem('volna_staff_token') || '';
+  if (!key && !tok) return;
   try {
     const data = await req('/admin/remote/state' + (curUid ? '?user_id=' + encodeURIComponent(curUid) : ''));
     if (data.user_id) curUid = data.user_id;
