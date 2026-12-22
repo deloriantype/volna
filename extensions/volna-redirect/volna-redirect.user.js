@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Volna Direct Redirect
 // @namespace    https://github.com/deloriantype/volna
-// @version      0.2.17
+// @version      0.2.18
 // @description  Автоматически открывает ссылки Spotify, Яндекс Музыки и SoundCloud в приложении Volna через volna://
 // @match        *://open.spotify.com/track/*
 // @match        *://open.spotify.com/intl-*/track/*
