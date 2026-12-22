@@ -977,6 +977,20 @@ pub async fn get_artist_detail(
         .map(|n| n as u32)
         .or(Some(top_tracks.len() as u32));
 
+    let mut photos: Vec<String> = Vec::new();
+    if let Some(ref c) = cover_url {
+        photos.push(c.clone());
+    }
+    if let Some(arr) = u_json.pointer("/visuals/visuals").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(vu) = item.get("visual_url").and_then(|v| v.as_str()).map(str::trim) {
+                if !vu.is_empty() && !photos.contains(&vu.to_string()) {
+                    photos.push(vu.to_string());
+                }
+            }
+        }
+    }
+
     Ok(ArtistDetail {
         id: user_id.to_string(),
         source: TrackSource::Soundcloud,
@@ -993,6 +1007,7 @@ pub async fn get_artist_detail(
         albums: vec![],
         featured_releases,
         similar_artists: vec![],
+        photos,
     })
 }
 

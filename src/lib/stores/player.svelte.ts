@@ -1,6 +1,7 @@
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import { achievements } from './achievements.svelte';
 import {
   DEFAULT_ADDONS_CONFIG,
   mergeAddonsConfig,
@@ -65,6 +66,7 @@ export interface ArtistDetail {
   albums: Album[];
   featured_releases?: ArtistReleaseCard[];
   similar_artists?: Artist[];
+  photos?: string[];
 }
 
 export interface CustomPlaylist {
@@ -342,7 +344,7 @@ class PlayerStore {
   scAccount = $state<SoundCloudAccountInfo | null>(null);
   spAccount = $state<SpotifyAccountInfo | null>(null);
 
-  activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist'>('wave');
+  activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements'>('wave');
   collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'>('overview');
   settingsInitialTab = $state<'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates'>('addons');
   skin = $state<'apple-dark' | 'apple-light' | 'persona-dark' | 'persona-light'>('apple-dark');
@@ -417,7 +419,7 @@ class PlayerStore {
     y: 0,
   });
 
-  private navHistory = $state<Array<{ tab: 'wave' | 'search' | 'collection' | 'album' | 'artist'; sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'; albumId?: string | null; artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null; playlist?: Playlist | null }>>([{ tab: 'wave' }]);
+  private navHistory = $state<Array<{ tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements'; sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'; albumId?: string | null; artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null; playlist?: Playlist | null }>>([{ tab: 'wave' }]);
   private navIndex = $state<number>(0);
 
   get canGoBack(): boolean {
@@ -810,7 +812,7 @@ class PlayerStore {
   }
 
   navigate(
-    tab: 'wave' | 'search' | 'collection' | 'album' | 'artist',
+    tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements',
     opts?: {
       sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists';
       albumId?: string | null;
@@ -1101,6 +1103,7 @@ class PlayerStore {
     if (!id) return;
     this.fullscreenOpen = false;
     this.stageOpen = false;
+    achievements.recordArtistVisit();
     this.navigate('artist', { artist: { source, id } });
   }
 
@@ -1312,6 +1315,15 @@ class PlayerStore {
   async refreshStats() {
     try {
       this.stats = await invoke<ListeningStats>('get_listening_stats');
+      const platformsCount =
+        (this.account ? 1 : 0) + (this.scAccount ? 1 : 0) + (this.spAccount ? 1 : 0);
+      achievements.syncFromPlayer({
+        totalSeconds: this.stats.total_seconds,
+        likedCount: this.likedIds.size,
+        platformsCount,
+        customPlaylistsCount: this.customPlaylists.length,
+        isPlaying: this.isPlaying,
+      });
     } catch {}
   }
 
@@ -1403,6 +1415,7 @@ class PlayerStore {
   async playTrack(track: Track, list?: Track[], idx?: number, fromWave?: boolean) {
     const seq = ++this.playSeq;
     this.altSourceIndex = 0;
+    achievements.recordTrackPlay(`${track.source}:${track.id}`);
     if (list) {
       const sameQueue = list === this.queue;
       this.queue = list;

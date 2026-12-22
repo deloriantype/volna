@@ -21,6 +21,8 @@
   import LibraryView from './lib/views/LibraryView.svelte';
   import AlbumView from './lib/views/AlbumView.svelte';
   import ArtistView from './lib/views/ArtistView.svelte';
+  import AchievementsView from './lib/views/AchievementsView.svelte';
+  import AchievementToast from './lib/components/AchievementToast.svelte';
 
   onMount(() => {
     player.init();
@@ -211,6 +213,8 @@
               <AlbumView />
             {:else if player.activeTab === 'artist'}
               <ArtistView />
+            {:else if player.activeTab === 'achievements'}
+              <AchievementsView />
             {/if}
           </div>
         </main>
@@ -243,6 +247,7 @@
 {#if player.toastMsg}
   <div class="toast liquid-glass">{player.toastMsg}</div>
 {/if}
+<AchievementToast />
 
 <style>
   .shell {

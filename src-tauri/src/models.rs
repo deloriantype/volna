@@ -82,6 +82,8 @@ pub struct ArtistDetail {
     pub featured_releases: Vec<ArtistReleaseCard>,
     #[serde(default)]
     pub similar_artists: Vec<Artist>,
+    #[serde(default)]
+    pub photos: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

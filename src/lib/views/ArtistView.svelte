@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, Play, Loader2, Heart, Check, ChevronRight } from 'lucide-svelte';
+  import { ArrowLeft, Play, Loader2, Heart, Check, ChevronRight, ChevronLeft, X, ZoomIn } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { player, type ArtistDetail, type ArtistReleaseCard } from '../stores/player.svelte';
   import TrackRow from '../components/TrackRow.svelte';
@@ -28,6 +28,31 @@
   const featuredReleases = $derived(detail?.featured_releases ?? []);
   const activeRelease = $derived(featuredReleases[releaseIdx] ?? featuredReleases[0] ?? null);
   const similarArtists = $derived(detail?.similar_artists ?? []);
+
+  let photoIdx = $state<number | null>(null);
+  const artistPhotos = $derived.by(() => {
+    const out: string[] = [];
+    const push = (u?: string | null) => {
+      if (!u) return;
+      const hi = u.replace(/\/\d+x\d+$/, '/1000x1000').replace('400x400', '1000x1000');
+      if (!out.includes(hi)) out.push(hi);
+    };
+    for (const p of detail?.photos ?? []) push(p);
+    push(detail?.cover_url);
+    return out;
+  });
+
+  function onLightboxKey(e: KeyboardEvent) {
+    if (photoIdx === null) return;
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      photoIdx = null;
+    } else if (e.key === 'ArrowRight' && artistPhotos.length > 1) {
+      photoIdx = (photoIdx + 1) % artistPhotos.length;
+    } else if (e.key === 'ArrowLeft' && artistPhotos.length > 1) {
+      photoIdx = (photoIdx - 1 + artistPhotos.length) % artistPhotos.length;
+    }
+  }
 
   function formatReleaseDate(raw?: string): string {
     if (!raw) return '';
@@ -237,13 +262,26 @@
     <div class="artist-layout" class:has-rail={featuredReleases.length > 0 || similarArtists.length > 0}>
       <div class="artist-main">
     <div class="art-hero liquid-glass" class:is-switching={switchLoading}>
-      <div class="cov">
+      <button
+        type="button"
+        class="cov"
+        class:clickable={artistPhotos.length > 0}
+        disabled={artistPhotos.length === 0}
+        onclick={() => { if (artistPhotos.length > 0) photoIdx = 0; }}
+        title={artistPhotos.length > 1 ? `Открыть фото (${artistPhotos.length})` : 'Открыть фото'}
+      >
         {#if detail.cover_url}
           <img src={detail.cover_url} alt={detail.name} />
         {:else}
           <div class="no-cov">♪</div>
         {/if}
-      </div>
+        {#if artistPhotos.length > 0}
+          <span class="cov-zoom"><ZoomIn size={20} /></span>
+        {/if}
+        {#if artistPhotos.length > 1}
+          <span class="cov-count">{artistPhotos.length} фото</span>
+        {/if}
+      </button>
       <div class="meta">
         <div class="kicker-row">
           <div class="kicker">
@@ -524,6 +562,61 @@
   {/if}
 </div>
 
+<svelte:window onkeydown={onLightboxKey} />
+
+{#if photoIdx !== null && artistPhotos[photoIdx]}
+  <div
+    class="photo-lightbox"
+    role="dialog"
+    aria-modal="true"
+    tabindex="-1"
+    onclick={() => (photoIdx = null)}
+    onkeydown={onLightboxKey}
+  >
+    <button type="button" class="lb-close" onclick={() => (photoIdx = null)} title="Закрыть (Esc)">
+      <X size={20} />
+    </button>
+    {#if artistPhotos.length > 1}
+      <button
+        type="button"
+        class="lb-nav lb-prev"
+        onclick={(e) => { e.stopPropagation(); photoIdx = ((photoIdx ?? 0) - 1 + artistPhotos.length) % artistPhotos.length; }}
+        title="Предыдущее фото"
+      >
+        <ChevronLeft size={24} />
+      </button>
+    {/if}
+    <div class="lb-stage" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <img class="lb-img" src={artistPhotos[photoIdx]} alt={detail?.name ?? 'Фото'} />
+      {#if artistPhotos.length > 1}
+        <div class="lb-counter">{photoIdx + 1} / {artistPhotos.length}</div>
+        <div class="lb-thumbs">
+          {#each artistPhotos as p, idx}
+            <button
+              type="button"
+              class="lb-thumb"
+              class:active={idx === photoIdx}
+              onclick={() => (photoIdx = idx)}
+            >
+              <img src={p} alt="" />
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    {#if artistPhotos.length > 1}
+      <button
+        type="button"
+        class="lb-nav lb-next"
+        onclick={(e) => { e.stopPropagation(); photoIdx = ((photoIdx ?? 0) + 1) % artistPhotos.length; }}
+        title="Следующее фото"
+      >
+        <ChevronRight size={24} />
+      </button>
+    {/if}
+  </div>
+{/if}
+
 <style>
   .artist-view { display: flex; flex-direction: column; gap: 20px; }
   .back { width: fit-content; gap: 6px; padding: 6px 12px; font-size: 13px; }
@@ -548,9 +641,51 @@
   .art-hero.is-switching .bi-stats,
   .art-hero.is-switching .desc { opacity: 0.55; }
   .cov {
+    position: relative;
+    padding: 0;
+    border: none;
     width: 150px; height: 150px; border-radius: 50%; overflow: hidden; flex-shrink: 0;
     background: rgba(255,255,255,0.06); box-shadow: 0 18px 46px rgba(0,0,0,0.55);
   }
+  .cov.clickable { cursor: pointer; }
+  .cov-zoom {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.45); color: #fff; opacity: 0; transition: opacity 0.18s ease;
+  }
+  .cov.clickable:hover .cov-zoom { opacity: 1; }
+  .cov-count {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+    background: rgba(12, 14, 22, 0.78); color: #fff; border: 1px solid rgba(255,255,255,0.18);
+    white-space: nowrap;
+  }
+  .photo-lightbox {
+    position: fixed; inset: 0; z-index: 9000;
+    background: rgba(6, 8, 14, 0.88); backdrop-filter: blur(22px);
+    display: flex; align-items: center; justify-content: center; padding: 32px;
+  }
+  .lb-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 90vw; max-height: 90vh; }
+  .lb-img {
+    max-width: min(82vw, 760px); max-height: 74vh; border-radius: 18px; object-fit: contain;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.75);
+  }
+  .lb-counter { font-size: 12.5px; font-weight: 700; color: rgba(255,255,255,0.75); }
+  .lb-thumbs { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 80vw; }
+  .lb-thumb {
+    width: 46px; height: 46px; border-radius: 10px; overflow: hidden; padding: 0;
+    border: 2px solid transparent; background: rgba(255,255,255,0.08); cursor: pointer; opacity: 0.65;
+  }
+  .lb-thumb.active { border-color: #fff; opacity: 1; }
+  .lb-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .lb-close, .lb-nav {
+    position: fixed; width: 42px; height: 42px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.18); background: rgba(20, 22, 32, 0.8);
+    color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .lb-close { top: 22px; right: 24px; }
+  .lb-prev { left: 24px; top: 50%; transform: translateY(-50%); }
+  .lb-next { right: 24px; top: 50%; transform: translateY(-50%); }
+  .lb-close:hover, .lb-nav:hover { background: rgba(255,255,255,0.18); }
   .cov img { width: 100%; height: 100%; object-fit: cover; }
   .no-cov { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 46px; }
   .meta { flex: 1; min-width: 0; }

@@ -1055,6 +1055,23 @@ pub async fn get_artist_detail(
         }
     }
 
+    let mut photos: Vec<String> = Vec::new();
+    let mut push_photo = |raw: Option<&str>| {
+        if let Some(u) = raw.map(str::trim).filter(|s| !s.is_empty()) {
+            let formatted = format!("https://{}", u.replace("%%", "1000x1000"));
+            if !photos.contains(&formatted) {
+                photos.push(formatted);
+            }
+        }
+    };
+    push_photo(artist_obj.get("cover").and_then(|c| c.get("uri")).and_then(|u| u.as_str()));
+    push_photo(artist_obj.get("ogImage").and_then(|u| u.as_str()));
+    if let Some(arr) = res.get("allCovers").and_then(|c| c.as_array()) {
+        for item in arr {
+            push_photo(item.get("uri").and_then(|u| u.as_str()));
+        }
+    }
+
     Ok(ArtistDetail {
         id: artist_id.to_string(),
         source: TrackSource::Yandex,
@@ -1071,6 +1088,7 @@ pub async fn get_artist_detail(
         albums,
         featured_releases,
         similar_artists,
+        photos,
     })
 }
 

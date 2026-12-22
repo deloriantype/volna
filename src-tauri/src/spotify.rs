@@ -1365,6 +1365,22 @@ pub async fn get_artist_detail(
         }
     }
 
+    let mut photos: Vec<String> = Vec::new();
+    let mut push_sp_photo = |src: Option<&Value>| {
+        if let Some(u) = cover_from_sources(src) {
+            if !photos.contains(&u) {
+                photos.push(u);
+            }
+        }
+    };
+    push_sp_photo(a.pointer("/visuals/avatarImage/sources"));
+    push_sp_photo(a.pointer("/visuals/headerImage/sources"));
+    if let Some(items) = a.pointer("/visuals/gallery/items").and_then(|g| g.as_array()) {
+        for item in items {
+            push_sp_photo(item.get("sources"));
+        }
+    }
+
     Ok(ArtistDetail {
         id: clean_id.to_string(),
         source: TrackSource::Spotify,
@@ -1381,6 +1397,7 @@ pub async fn get_artist_detail(
         albums,
         featured_releases,
         similar_artists,
+        photos,
     })
 }
 

@@ -65,6 +65,23 @@
   let fsCoverCanvas: HTMLCanvasElement | undefined = $state();
   let lyricsBox: HTMLDivElement | undefined = $state();
 
+  let volHudVisible = $state(false);
+  let volHudTimer: ReturnType<typeof setTimeout> | null = null;
+  function onFsWheel(e: WheelEvent) {
+    const tg = e.target as HTMLElement | null;
+    if (tg?.closest('.lyrics-scroll, .queue-list')) return;
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    const next = Math.min(1, Math.max(0, Math.round((curVol + step) * 100) / 100));
+    player.setVolume(next);
+    volHudVisible = true;
+    if (volHudTimer) clearTimeout(volHudTimer);
+    volHudTimer = setTimeout(() => {
+      volHudVisible = false;
+      volHudTimer = null;
+    }, 1100);
+  }
+
   const hasLyrics = $derived(
     !!(player.lyrics && ((player.lyrics.synced && player.lyrics.lines.length > 0) || player.lyrics.plain))
   );
@@ -396,6 +413,7 @@
     role="dialog"
     tabindex="-1"
     onclick={() => (menuOpen = false)}
+    onwheel={onFsWheel}
     onkeydown={(e) => { if (e.key === 'Escape') player.fullscreenOpen = false; }}
   >
     {#if bgMode === 'cover' && track.cover_url}
@@ -840,10 +858,62 @@
     <button class="fs-stage-pill" onclick={openStage} title="Сцена DrainWave (Ctrl+Shift+B)">
       <Sparkles size={15} />
     </button>
+
+    {#if volHudVisible}
+      <div class="fs-vol-hud" aria-hidden="true">
+        {#if curVol === 0}
+          <VolumeX size={16} />
+        {:else}
+          <Volume2 size={16} />
+        {/if}
+        <div class="fs-vol-bar">
+          <div class="fs-vol-fill" style="width: {Math.round(curVol * 100)}%"></div>
+        </div>
+        <span class="fs-vol-pct">{Math.round(curVol * 100)}%</span>
+      </div>
+    {/if}
   </div>
 {/if}
 
 <style>
+  .fs-vol-hud {
+    position: fixed;
+    top: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 460;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(14, 16, 24, 0.86);
+    backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+  }
+  .fs-vol-bar {
+    width: 90px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.2);
+    overflow: hidden;
+  }
+  .fs-vol-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, rgb(var(--dw-a)), rgb(var(--dw-b)));
+  }
+  .fs-vol-pct {
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    min-width: 34px;
+    text-align: right;
+  }
+
   .fs-root {
     position: fixed;
     inset: 0;

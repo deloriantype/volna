@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown } from 'lucide-svelte';
+  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown, Trophy } from 'lucide-svelte';
   import { player, formatDurationReadable } from '../stores/player.svelte';
+  import { achievements } from '../stores/achievements.svelte';
   import { thumbCover } from '../utils/covers';
   import { startWindowDrag } from '../utils/windowDrag';
 
@@ -70,6 +71,18 @@
     >
       <Library size={18} />
       <span>Коллекция</span>
+    </button>
+    <button
+      class="nav-item"
+      class:active={player.activeTab === 'achievements'}
+      aria-current={player.activeTab === 'achievements' ? 'page' : undefined}
+      onclick={() => player.navigate('achievements')}
+    >
+      <Trophy size={18} />
+      <span>Достижения</span>
+      {#if achievements.unlockedCount > 0}
+        <span style="margin-left:auto;font-size:11px;opacity:.6">{achievements.unlockedCount}</span>
+      {/if}
     </button>
   </nav>
 

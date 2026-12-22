@@ -1376,6 +1376,22 @@
     seekPreviewRatio = null;
     player.seek(ratio * dur);
   }
+
+  let stageVolTimer: ReturnType<typeof setTimeout> | null = null;
+  let stageVolPct = $state<number | null>(null);
+  function onStageWheel(e: WheelEvent) {
+    e.preventDefault();
+    const cur = player.settings?.volume ?? 0.8;
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    const next = Math.min(1, Math.max(0, Math.round((cur + step) * 100) / 100));
+    player.setVolume(next);
+    stageVolPct = Math.round(next * 100);
+    if (stageVolTimer) clearTimeout(stageVolTimer);
+    stageVolTimer = setTimeout(() => {
+      stageVolPct = null;
+      stageVolTimer = null;
+    }, 1100);
+  }
 </script>
 
 {#if player.stageOpen && track}
@@ -1385,6 +1401,7 @@
     class:dws-vid-ok={vidOk}
     role="dialog"
     tabindex="-1"
+    onwheel={onStageWheel}
     ondblclick={() => (player.stageOpen = false)}
   >
     <div class="dws-top-drag" data-tauri-drag-region role="presentation"></div>
@@ -1546,6 +1563,9 @@
     {#if dw.debugHud && hudText}
       <pre class="dws-hud">{hudText}</pre>
     {/if}
+    {#if stageVolPct !== null}
+      <div class="dws-vol-hud">Громкость: {stageVolPct}%</div>
+    {/if}
 
     <button class="dws-close" onclick={() => (player.stageOpen = false)} title="Закрыть сцену (Esc / Ctrl+Shift+B)">
       <X size={18} />
@@ -1554,6 +1574,23 @@
 {/if}
 
 <style>
+  .dws-vol-hud {
+    position: fixed;
+    top: 26px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 460;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgba(14, 16, 24, 0.86);
+    backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    pointer-events: none;
+  }
+
   .dws-root {
     position: fixed;
     inset: 0;
