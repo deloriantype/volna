@@ -1710,7 +1710,8 @@ class PlayerStore {
   async openExternalUrl(rawUrl: string) {
     const trimmed = rawUrl.trim();
     if (!trimmed) return;
-    const jamMatch = trimmed.match(/^volna:\/\/jam\/([A-Za-z0-9]{4,12})/i);
+    const jamMatch = trimmed.match(/^volna:\/\/jam\/([A-Za-z0-9]{4,12})/i)
+      || trimmed.match(/^https?:\/\/[^/]+\/(?:j|jam)\/([A-Za-z0-9]{4,12})(?:[?#]|$)/i);
     if (jamMatch) {
       const { cloud } = await import('./cloud.svelte');
       cloud.joinJam(jamMatch[1]);

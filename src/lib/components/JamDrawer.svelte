@@ -23,9 +23,10 @@
         type="button"
         class="jd-btn"
         onclick={async () => {
-          if (cloud.jamCode) {
-            await writeText(`volna://jam/${cloud.jamCode}`);
-            player.showToast('Ссылка на Jam скопирована');
+          const shareUrl = cloud.getJamShareUrl();
+          if (shareUrl) {
+            await writeText(shareUrl);
+            player.showToast('Кликабельная ссылка на Jam скопирована');
           }
         }}
       >
@@ -64,6 +65,26 @@
         {/each}
       </div>
     </div>
+
+    {#if cloud.friends.length > 0}
+      <div class="jd-sec jd-friends-sec">
+        <div class="jd-lbl">ПОЗВАТЬ ДРУЗЕЙ</div>
+        <div class="jd-members">
+          {#each cloud.friends as f (f.id)}
+            {@const isOn = !!(cloud.onlineMap[f.id]?.online || f.online)}
+            <div class="jd-mem">
+              <span class="jd-fname">
+                <span class="jd-dot" class:on={isOn}></span>
+                {f.username}
+              </span>
+              <button type="button" class="jd-btn" onclick={() => cloud.inviteFriendToJam(f.id, f.username)}>
+                Позвать
+              </button>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
 
     <button type="button" class="jd-leave" onclick={() => cloud.leaveJam()}>
       <LogOut size={14} /> Покинуть Jam
@@ -116,6 +137,10 @@
     padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,0.05); font-size: 12.5px;
   }
   .host-tag { font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 99px; background: rgb(var(--dw-a)); color: #fff; }
+  .jd-friends-sec { max-height: 150px; }
+  .jd-fname { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jd-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.22); flex-shrink: 0; }
+  .jd-dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
   .jd-leave {
     display: flex; align-items: center; justify-content: center; gap: 6px;
     padding: 9px; border-radius: 10px; border: 1px solid rgba(239, 68, 68, 0.35);

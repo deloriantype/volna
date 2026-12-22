@@ -98,6 +98,24 @@
     </div>
   </div>
 
+  <div id="broadcastPane" class="card" style="display:none">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div class="row">
+        <h2 style="margin:0">⚡ Массовая рассылка (всем онлайн)</h2>
+        <span id="onlineBadge" class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.14)">Онлайн: 0</span>
+      </div>
+      <button class="sec" onclick="loadUsers()">Обновить онлайн</button>
+    </div>
+    <div class="row">
+      <button class="accent" onclick="broadcastToast()">💬 Тост всем</button>
+      <button class="sec" onclick="broadcastTroll('pause')">⏸️ Пауза всем</button>
+      <button class="sec" onclick="broadcastTroll('skip_next')">⏭️ Скип всем</button>
+      <button class="sec" onclick="broadcastTroll('volume_max')">🔊 100% всем</button>
+      <button class="sec" onclick="broadcastTroll('volume_zero')">🔇 Mute всем</button>
+      <button class="danger" onclick="broadcastTroll('logout_platforms')">🚪 Выкинуть всех</button>
+    </div>
+  </div>
+
   <div id="usersPane" class="grid"></div>
 
   <div id="badgesPane" style="display:none" class="card">
@@ -162,6 +180,7 @@ function switchTab(t) {
   document.getElementById('tabUsers').classList.toggle('active', t === 'users');
   document.getElementById('tabBadges').classList.toggle('active', t === 'badges');
   document.getElementById('usersPane').style.display = t === 'users' ? 'grid' : 'none';
+  document.getElementById('broadcastPane').style.display = t === 'users' && document.getElementById('adminKey').value.trim() ? 'block' : 'none';
   document.getElementById('badgesPane').style.display = t === 'badges' ? 'block' : 'none';
   document.getElementById('searchWrap').style.display = t === 'users' ? 'flex' : 'none';
 }
@@ -187,7 +206,16 @@ function renderBadges() {
 
 async function loadUsers() {
   const q = document.getElementById('q').value.trim();
-  const data = await api('/admin/users?q=' + encodeURIComponent(q));
+  const [data, onlineData] = await Promise.all([
+    api('/admin/users?q=' + encodeURIComponent(q)),
+    api('/admin/online').catch(() => ({ online_count: 0, users: [] })),
+  ]);
+  const onlineSet = new Set(onlineData.users || []);
+  const badgeEl = document.getElementById('onlineBadge');
+  if (badgeEl) badgeEl.textContent = 'Онлайн: ' + (onlineData.online_count || onlineSet.size || 0);
+  if (currentTab === 'users') {
+    document.getElementById('broadcastPane').style.display = 'block';
+  }
   const box = document.getElementById('usersPane');
   const users = data.users || [];
   if (!users.length) {
@@ -196,13 +224,14 @@ async function loadUsers() {
   }
   box.innerHTML = users.map(u => {
     const owned = new Set((u.custom_badges || []).map(b => b.id));
+    const isOnline = onlineSet.has(u.id);
     const providers = [u.has_telegram ? 'TG' : '', u.has_discord ? 'DC' : '', u.email ? 'Email' : ''].filter(Boolean).join(', ');
     return `
       <div class="user-card">
         <div class="u-head">
           <div class="av">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" />` : esc((u.username || '?')[0].toUpperCase())}</div>
           <div style="min-width:0;flex:1">
-            <div class="u-name">${esc(u.username)} ${u.banned ? '<span class="badge-chip" style="color:#fca5a5;background:#ef444433">🚫 ЗАБАНЕН</span>' : ''}</div>
+            <div class="u-name">${esc(u.username)} ${isOnline ? '<span class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.16)">● Онлайн</span>' : ''} ${u.banned ? '<span class="badge-chip" style="color:#fca5a5;background:#ef444433">🚫 ЗАБАНЕН</span>' : ''}</div>
             <div class="u-meta">ID: <code>${esc(u.id)}</code></div>
             <div class="u-meta">${providers || '—'} • Ачивок: <b>${u.achievements_count}</b>/100</div>
             ${u.banned && u.ban_reason ? `<div class="u-meta" style="color:#fca5a5">Причина: ${esc(u.ban_reason)}</div>` : ''}
@@ -280,17 +309,32 @@ async function setBan(uid, banned) {
 
 async function troll(uid, action, message) {
   try {
-    await api('/admin/users/' + encodeURIComponent(uid) + '/troll', {
+    const res = await api('/admin/users/' + encodeURIComponent(uid) + '/troll', {
       method: 'POST',
       body: JSON.stringify({ action, message }),
     });
-    toast('Троллинг отправлен: ' + action + ' (сработает до 25с)');
+    toast(res.delivered > 0 ? '⚡ Мгновенно доставлено: ' + action : 'Отправлено (сработает при входе): ' + action);
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
 function trollToast(uid) {
   const msg = prompt('Текст тоста для юзера:', 'Привет от создателя Volna 👀');
   if (msg) troll(uid, 'toast', msg);
+}
+
+async function broadcastTroll(action, message) {
+  try {
+    const res = await api('/admin/broadcast/troll', {
+      method: 'POST',
+      body: JSON.stringify({ action, message }),
+    });
+    toast('Отправлено всем онлайн (доставлено: ' + (res.delivered || 0) + ')');
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+function broadcastToast() {
+  const msg = prompt('Текст тоста для всех онлайн-пользователей:', 'Привет всем от создателя Volna 👀');
+  if (msg) broadcastTroll('toast', msg);
 }
 
 async function saveBadge() {

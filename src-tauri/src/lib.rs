@@ -3458,6 +3458,11 @@ fn open_browser_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_discord_rpc_jam(jam_url: Option<String>, state: State<'_, AppState>) {
+    state.discord_rpc.set_jam_url(jam_url);
+}
+
+#[tauri::command]
 async fn complete_browser_auth(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -6827,6 +6832,7 @@ pub fn run() {
             get_soundcloud_liked_tracks,
             open_spotify_auth,
             open_browser_url,
+            set_discord_rpc_jam,
             complete_browser_auth,
             verify_spotify_token,
             logout_spotify,

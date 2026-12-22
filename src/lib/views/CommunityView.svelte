@@ -514,6 +514,9 @@
         <h3>Мои друзья ({cloud.friends.length})</h3>
         <div class="people-grid">
           {#each cloud.friends as u (u.id)}
+            {@const st = cloud.onlineMap[u.id]}
+            {@const isOn = !!(st?.online || u.online)}
+            {@const fj = st?.jamCode ?? u.jam_code}
             <div class="user-card liquid-glass">
               <button type="button" class="uc-main" onclick={() => cloud.openUserProfile(u.id)}>
                 <div class="u-av sm">
@@ -524,7 +527,10 @@
                   {/if}
                 </div>
                 <div class="uc-info">
-                  <div class="uc-name">{u.username}</div>
+                  <div class="uc-name">
+                    <span class="on-dot" class:on={isOn} title={isOn ? 'В сети' : 'Не в сети'}></span>
+                    {u.username}
+                  </div>
                   {#if (u.custom_badges?.length ?? 0) > 0}
                     <div class="uc-badges">
                       {#each u.custom_badges ?? [] as cb}
@@ -532,9 +538,18 @@
                       {/each}
                     </div>
                   {/if}
-                  <div class="uc-sub">♥ {u.liked_count} лайков</div>
+                  <div class="uc-sub">♥ {u.liked_count} лайков{fj ? ` • В Jam (${fj})` : ''}</div>
                 </div>
               </button>
+              {#if fj}
+                <button type="button" class="cta sm" onclick={() => cloud.joinJam(fj)} title="Подключиться к Jam друга в 1 клик">
+                  <Radio size={13} /> В Jam
+                </button>
+              {:else}
+                <button type="button" class="sec-btn" onclick={() => cloud.inviteFriendToJam(u.id, u.username)} title="Создать/позвать в Jam в 1 клик">
+                  <Radio size={13} /> Jam
+                </button>
+              {/if}
               <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Удалить из друзей">
                 <UserCheck size={14} />
               </button>
@@ -883,6 +898,8 @@
     display: flex; align-items: center; gap: 4px;
   }
   .uc-sub { font-size: 11.5px; color: rgba(255,255,255,0.6); }
+  .on-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.2); flex-shrink: 0; }
+  .on-dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
 
   .jam-card {
     width: 270px; padding: 14px; border-radius: 16px;

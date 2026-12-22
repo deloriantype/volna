@@ -58,6 +58,7 @@ enum RpcMsg {
     },
     SetPaused(bool),
     Seek(f64),
+    SetJam(Option<String>),
     Clear,
 }
 
@@ -93,6 +94,18 @@ impl DiscordRpc {
 
     pub fn seek(&self, pos_sec: f64) {
         let _ = self.tx.send(RpcMsg::Seek(pos_sec.max(0.0)));
+    }
+
+    pub fn set_jam_url(&self, url: Option<String>) {
+        let clean = url.and_then(|u| {
+            let t = u.trim().to_string();
+            if t.starts_with("https://") || t.starts_with("http://") {
+                Some(t)
+            } else {
+                None
+            }
+        });
+        let _ = self.tx.send(RpcMsg::SetJam(clean));
     }
 
     pub fn clear(&self) {
@@ -177,6 +190,18 @@ fn clamp_discord_str(s: &str, fallback: &str, max_chars: usize) -> String {
     out
 }
 
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for b in s.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*b as char),
+            b' ' => out.push_str("%20"),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
 pub fn build_track_url(track: &Track) -> Option<String> {
     match track.source {
         TrackSource::Yandex => {
@@ -199,12 +224,23 @@ pub fn build_track_url(track: &Track) -> Option<String> {
                 Some(format!("https://open.spotify.com/track/{clean_id}"))
             }
         }
-        TrackSource::Soundcloud => track
-            .share_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| s.starts_with("https://"))
-            .map(ToString::to_string),
+        TrackSource::Soundcloud => {
+            if let Some(u) = track
+                .share_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| s.starts_with("https://"))
+            {
+                return Some(u.to_string());
+            }
+            let artist = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+            let q = format!("{artist} {}", track.title).trim().to_string();
+            if q.is_empty() {
+                None
+            } else {
+                Some(format!("https://soundcloud.com/search?q={}", percent_encode(&q)))
+            }
+        }
     }
 }
 
@@ -214,6 +250,7 @@ pub fn build_activity_payload(
     playing: bool,
     cfg: &RpcConfig,
     now_unix: u64,
+    jam_url: Option<&str>,
 ) -> Value {
     let details = clamp_discord_str(&track.title, "Volna", 128);
     let artists_joined = track
@@ -265,13 +302,28 @@ pub fn build_activity_payload(
         });
     }
 
+    let mut buttons: Vec<Value> = Vec::new();
+    if let Some(ju) = jam_url.map(str::trim).filter(|s| s.starts_with("https://")) {
+        buttons.push(json!({
+            "label": "Подключиться к Jam",
+            "url": ju,
+        }));
+    }
     if cfg.show_button {
         if let Some(url) = build_track_url(track) {
-            activity["buttons"] = json!([{
+            buttons.push(json!({
                 "label": "Открыть трек",
                 "url": url,
-            }]);
+            }));
+        } else {
+            buttons.push(json!({
+                "label": "Открыть в Volna",
+                "url": "https://deloriantype.github.io/volna",
+            }));
         }
+    }
+    if !buttons.is_empty() {
+        activity["buttons"] = Value::Array(buttons);
     }
 
     activity
@@ -333,13 +385,15 @@ fn rpc_worker(initial_cfg: RpcConfig, rx: Receiver<RpcMsg>) {
     let mut cur_track: Option<Track> = None;
     let mut pos_sec: f64 = 0.0;
     let mut playing = false;
+    let mut jam_url: Option<String> = None;
     let mut updated_at = Instant::now();
 
     let push_state = |cfg: &RpcConfig,
                       stream: &mut Option<Box<dyn IpcStream>>,
                       cur_track: &Option<Track>,
                       pos_sec: f64,
-                      playing: bool| {
+                      playing: bool,
+                      jam_url: &Option<String>| {
         if !cfg.enabled {
             if stream.is_some() {
                 send_set_activity(stream, &cfg.client_id, None);
@@ -363,7 +417,7 @@ fn rpc_worker(initial_cfg: RpcConfig, rx: Receiver<RpcMsg>) {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let act = build_activity_payload(t, pos_sec, playing, cfg, now_unix);
+        let act = build_activity_payload(t, pos_sec, playing, cfg, now_unix, jam_url.as_deref());
         send_set_activity(stream, &cfg.client_id, Some(act));
     };
 
@@ -380,7 +434,7 @@ fn rpc_worker(initial_cfg: RpcConfig, rx: Receiver<RpcMsg>) {
                 } else {
                     pos_sec
                 };
-                push_state(&cfg, &mut stream, &cur_track, eff_pos, playing);
+                push_state(&cfg, &mut stream, &cur_track, eff_pos, playing, &jam_url);
             }
             RpcMsg::SetTrack {
                 track,
@@ -391,7 +445,7 @@ fn rpc_worker(initial_cfg: RpcConfig, rx: Receiver<RpcMsg>) {
                 pos_sec = p;
                 playing = pl;
                 updated_at = Instant::now();
-                push_state(&cfg, &mut stream, &cur_track, pos_sec, playing);
+                push_state(&cfg, &mut stream, &cur_track, pos_sec, playing, &jam_url);
             }
             RpcMsg::SetPaused(paused) => {
                 if paused && playing {
@@ -401,12 +455,21 @@ fn rpc_worker(initial_cfg: RpcConfig, rx: Receiver<RpcMsg>) {
                     playing = true;
                 }
                 updated_at = Instant::now();
-                push_state(&cfg, &mut stream, &cur_track, pos_sec, playing);
+                push_state(&cfg, &mut stream, &cur_track, pos_sec, playing, &jam_url);
             }
             RpcMsg::Seek(p) => {
                 pos_sec = p;
                 updated_at = Instant::now();
-                push_state(&cfg, &mut stream, &cur_track, pos_sec, playing);
+                push_state(&cfg, &mut stream, &cur_track, pos_sec, playing, &jam_url);
+            }
+            RpcMsg::SetJam(url) => {
+                jam_url = url;
+                let eff_pos = if playing {
+                    pos_sec + updated_at.elapsed().as_secs_f64()
+                } else {
+                    pos_sec
+                };
+                push_state(&cfg, &mut stream, &cur_track, eff_pos, playing, &jam_url);
             }
             RpcMsg::Clear => {
                 cur_track = None;
@@ -481,7 +544,7 @@ mod tests {
     fn build_activity_payload_sets_listening_type_and_timestamps() {
         let t = sample_track(TrackSource::Yandex, "12345");
         let cfg = RpcConfig::default();
-        let act = build_activity_payload(&t, 30.0, true, &cfg, 1_700_000_030);
+        let act = build_activity_payload(&t, 30.0, true, &cfg, 1_700_000_030, None);
         assert_eq!(act["type"], 2);
         assert_eq!(act["details"], "Test Song");
         assert_eq!(act["state"], "Artist");
@@ -491,6 +554,27 @@ mod tests {
             act["buttons"][0]["url"],
             "https://music.yandex.ru/album/99/track/12345"
         );
+    }
+
+    #[test]
+    fn build_activity_payload_includes_jam_and_track_buttons() {
+        let mut t = sample_track(TrackSource::Soundcloud, "sc:42");
+        t.share_url = None;
+        let cfg = RpcConfig::default();
+        let act = build_activity_payload(
+            &t,
+            10.0,
+            true,
+            &cfg,
+            1_700_000_010,
+            Some("https://volna-cloud.kyuispanec.workers.dev/j/ABC123"),
+        );
+        let btns = act["buttons"].as_array().expect("buttons array");
+        assert_eq!(btns.len(), 2);
+        assert_eq!(btns[0]["label"], "Подключиться к Jam");
+        assert_eq!(btns[0]["url"], "https://volna-cloud.kyuispanec.workers.dev/j/ABC123");
+        assert_eq!(btns[1]["label"], "Открыть трек");
+        assert!(btns[1]["url"].as_str().unwrap().starts_with("https://soundcloud.com/search?q="));
     }
 
     #[test]

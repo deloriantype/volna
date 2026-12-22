@@ -106,7 +106,8 @@
       if (
         lower.startsWith('volna://') ||
         /^https?:\/\/(open\.spotify\.com|music\.yandex\.(ru|com)|([^/]+\.)?soundcloud\.com|deloriantype\.github\.io\/volna\/open\.html)\//i.test(text) ||
-        /^https?:\/\/deloriantype\.github\.io\/volna\/open\.html(\?|$)/i.test(text)
+        /^https?:\/\/deloriantype\.github\.io\/volna\/open\.html(\?|$)/i.test(text) ||
+        /^https?:\/\/[^/]+\/(?:j|jam)\/[A-Za-z0-9]{4,12}(?:[?#]|$)/i.test(text)
       ) {
         e.preventDefault();
         player.openExternalUrl(text);
@@ -311,6 +312,26 @@
   >
     <Sparkles size={16} />
   </button>
+{/if}
+
+{#if cloud.pendingJamInvite}
+  <div class="jam-invite-toast liquid-glass" role="dialog" aria-label="Приглашение в Jam">
+    <div class="ji-av">
+      {#if cloud.pendingJamInvite.from_avatar}
+        <img src={cloud.pendingJamInvite.from_avatar} alt={cloud.pendingJamInvite.from_name} />
+      {:else}
+        <span>{cloud.pendingJamInvite.from_name.slice(0, 1).toUpperCase()}</span>
+      {/if}
+    </div>
+    <div class="ji-info">
+      <div class="ji-title">{cloud.pendingJamInvite.from_name} зовёт в Volna Jam</div>
+      <div class="ji-sub">Комната {cloud.pendingJamInvite.code}</div>
+    </div>
+    <div class="ji-actions">
+      <button type="button" class="ji-btn accept" onclick={() => cloud.acceptJamInvite()}>Подключиться</button>
+      <button type="button" class="ji-btn" onclick={() => cloud.dismissJamInvite()}>✕</button>
+    </div>
+  </div>
 {/if}
 
 {#if player.toastMsg}
@@ -564,4 +585,33 @@
   .ban-btn.sec {
     background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.18);
   }
+  .jam-invite-toast {
+    position: fixed;
+    top: 48px;
+    right: 18px;
+    z-index: 260;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    border: 1px solid rgba(var(--dw-b), 0.48);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+    max-width: 390px;
+  }
+  .ji-av {
+    width: 38px; height: 38px; border-radius: 50%; overflow: hidden; flex-shrink: 0;
+    background: rgba(var(--dw-a), 0.4); display: flex; align-items: center; justify-content: center;
+    font-weight: 800; color: #fff;
+  }
+  .ji-av img { width: 100%; height: 100%; object-fit: cover; }
+  .ji-info { min-width: 0; flex: 1; }
+  .ji-title { font-size: 13px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ji-sub { font-size: 11.5px; color: rgba(255,255,255,0.65); }
+  .ji-actions { display: flex; gap: 6px; }
+  .ji-btn {
+    padding: 6px 11px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .ji-btn.accept { background: rgb(var(--dw-a)); border-color: transparent; }
 </style>

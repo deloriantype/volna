@@ -41,6 +41,16 @@ export interface PublicUserSummary {
   equipped_badges: string[];
   custom_badges?: CustomBadge[];
   liked_count: number;
+  online?: boolean;
+  jam_code?: string | null;
+}
+
+export interface JamInvite {
+  from_id: string;
+  from_name: string;
+  from_avatar: string;
+  code: string;
+  ts: number;
 }
 
 export interface PublicUserProfile {
@@ -105,6 +115,9 @@ class CloudStore {
   loadingProfile = $state<boolean>(false);
   syncingLikes = $state<boolean>(false);
   loadingMoreLikes = $state<boolean>(false);
+  liveConnected = $state<boolean>(false);
+  onlineMap = $state<Record<string, { online: boolean; jamCode: string | null }>>({});
+  pendingJamInvite = $state<JamInvite | null>(null);
 
   // Volna Jam state
   jamCode = $state<string | null>(null);
@@ -117,6 +130,10 @@ class CloudStore {
   jamCurrentTrack = $state<Track | null>(null);
 
   private ws: WebSocket | null = null;
+  private liveWs: WebSocket | null = null;
+  private livePingTimer: ReturnType<typeof setInterval> | null = null;
+  private liveReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveBackoffMs = 3000;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private mePollTimer: ReturnType<typeof setInterval> | null = null;
   private likedSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -128,6 +145,7 @@ class CloudStore {
     achievements.setCloudSyncHandler(() => this.pushAchievementsOnly());
     if (this.token) {
       this.fetchMe();
+      this.connectLiveHub();
     }
     this.mePollTimer = setInterval(() => {
       if (this.token) this.fetchMe();
@@ -177,6 +195,7 @@ class CloudStore {
     this.pushAchievementsOnly();
     this.loadFriends();
     this.syncLikedTracks();
+    this.connectLiveHub();
   }
 
   async fetchMe() {
@@ -250,6 +269,7 @@ class CloudStore {
   }
 
   logout() {
+    this.disconnectLiveHub();
     this.token = '';
     this.user = null;
     localStorage.removeItem(TOKEN_KEY);
@@ -745,6 +765,167 @@ class CloudStore {
     }
   }
 
+  // ── Live Hub (instant admin push, presence, jam invites) ──
+  private connectLiveHub() {
+    if (!this.token) return;
+    if (this.liveWs && (this.liveWs.readyState === WebSocket.OPEN || this.liveWs.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    if (this.liveReconnectTimer) {
+      clearTimeout(this.liveReconnectTimer);
+      this.liveReconnectTimer = null;
+    }
+    const wsBase = this.apiUrl.replace(/^http/i, 'ws');
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(`${wsBase}/live/ws?token=${encodeURIComponent(this.token)}`);
+    } catch {
+      return;
+    }
+    this.liveWs = ws;
+
+    ws.onopen = () => {
+      if (this.liveWs !== ws) return;
+      this.liveConnected = true;
+      this.liveBackoffMs = 3000;
+      if (this.livePingTimer) clearInterval(this.livePingTimer);
+      this.livePingTimer = setInterval(() => {
+        if (this.liveWs === ws && ws.readyState === WebSocket.OPEN) {
+          try { ws.send('{"type":"ping"}'); } catch {}
+        }
+      }, 25_000);
+      if (this.jamCode && this.jamConnected) {
+        try { ws.send(JSON.stringify({ type: 'jam_status', jamCode: this.jamCode })); } catch {}
+      }
+    };
+
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as {
+          type?: string;
+          cmd?: TrollCommand;
+          map?: Record<string, { jamCode: string | null }>;
+          userId?: string;
+          online?: boolean;
+          jamCode?: string | null;
+          from_id?: string;
+          from_name?: string;
+          from_avatar?: string;
+          code?: string;
+          ts?: number;
+        };
+        if (msg.type === 'pong') return;
+        if (msg.type === 'troll' && msg.cmd && this.user) {
+          this.handleTrollAndBan({ ...this.user, troll_cmd: msg.cmd });
+        } else if (msg.type === 'refresh_me') {
+          this.fetchMe();
+        } else if (msg.type === 'presence_snapshot' && msg.map) {
+          const next: Record<string, { online: boolean; jamCode: string | null }> = {};
+          for (const [uid, st] of Object.entries(msg.map)) {
+            next[uid] = { online: true, jamCode: st?.jamCode ?? null };
+          }
+          this.onlineMap = next;
+        } else if (msg.type === 'presence' && msg.userId) {
+          const copy = { ...this.onlineMap };
+          if (msg.online) {
+            copy[msg.userId] = { online: true, jamCode: msg.jamCode ?? null };
+          } else {
+            delete copy[msg.userId];
+          }
+          this.onlineMap = copy;
+        } else if (msg.type === 'jam_invite' && msg.code && msg.from_name) {
+          this.pendingJamInvite = {
+            from_id: msg.from_id || '',
+            from_name: msg.from_name,
+            from_avatar: msg.from_avatar || '',
+            code: msg.code,
+            ts: msg.ts || Date.now(),
+          };
+          player.showToast(`${msg.from_name} зовёт тебя в Volna Jam!`);
+        }
+      } catch {}
+    };
+
+    ws.onclose = () => {
+      if (this.liveWs !== ws) return;
+      this.liveWs = null;
+      this.liveConnected = false;
+      if (this.livePingTimer) {
+        clearInterval(this.livePingTimer);
+        this.livePingTimer = null;
+      }
+      if (this.token) {
+        const delay = this.liveBackoffMs;
+        this.liveBackoffMs = Math.min(15_000, Math.floor(this.liveBackoffMs * 1.5));
+        this.liveReconnectTimer = setTimeout(() => this.connectLiveHub(), delay);
+      }
+    };
+  }
+
+  private disconnectLiveHub() {
+    if (this.liveReconnectTimer) {
+      clearTimeout(this.liveReconnectTimer);
+      this.liveReconnectTimer = null;
+    }
+    if (this.livePingTimer) {
+      clearInterval(this.livePingTimer);
+      this.livePingTimer = null;
+    }
+    if (this.liveWs) {
+      try { this.liveWs.close(); } catch {}
+      this.liveWs = null;
+    }
+    this.liveConnected = false;
+    this.onlineMap = {};
+    this.pendingJamInvite = null;
+  }
+
+  private sendLiveJamStatus(code: string | null) {
+    if (this.liveWs && this.liveWs.readyState === WebSocket.OPEN) {
+      try { this.liveWs.send(JSON.stringify({ type: 'jam_status', jamCode: code })); } catch {}
+    }
+  }
+
+  getJamShareUrl(code = this.jamCode): string {
+    if (!code) return '';
+    return `${this.apiUrl}/j/${code}`;
+  }
+
+  async inviteFriendToJam(friendId: string, friendName?: string) {
+    if (!this.token) {
+      player.showToast('Войди в Volna ID, чтобы приглашать друзей');
+      return;
+    }
+    if (!this.jamCode) {
+      await this.createJam();
+    }
+    if (!this.jamCode) return;
+    try {
+      const res = await this.req<{ ok: boolean; delivered: number }>('/jam/invite', {
+        method: 'POST',
+        body: JSON.stringify({ to_user_id: friendId, code: this.jamCode }),
+      });
+      if (res.delivered > 0) {
+        player.showToast(`Приглашение отправлено ${friendName || 'другу'}!`);
+      } else {
+        player.showToast(`${friendName || 'Друг'} сейчас не в сети — скинь ссылку на Jam`);
+      }
+    } catch (e) {
+      player.showToast(`Приглашение: ${String(e)}`);
+    }
+  }
+
+  acceptJamInvite() {
+    const inv = this.pendingJamInvite;
+    if (!inv) return;
+    this.pendingJamInvite = null;
+    this.joinJam(inv.code);
+  }
+
+  dismissJamInvite() {
+    this.pendingJamInvite = null;
+  }
+
   // ── Volna Jam ──
   async createJam() {
     try {
@@ -758,7 +939,12 @@ class CloudStore {
   }
 
   joinJam(codeRaw: string) {
-    const code = codeRaw.trim().replace(/^volna:\/\/jam\//i, '').toUpperCase();
+    const code = codeRaw
+      .trim()
+      .replace(/^volna:\/\/jam\//i, '')
+      .replace(/^https?:\/\/[^/]+\/(?:j|jam)\//i, '')
+      .replace(/[?#].*$/, '')
+      .toUpperCase();
     if (!code) return;
     this.connectJam(code, false);
     achievements.recordEvent('jam_guest');
@@ -820,6 +1006,8 @@ class CloudStore {
         }
       }, 25_000);
       player.showToast(`Volna Jam подключён (${code})`);
+      this.sendLiveJamStatus(code);
+      invoke('set_discord_rpc_jam', { jamUrl: this.getJamShareUrl(code) }).catch(() => {});
       if (isHost && player.currentTrack) {
         this.pushJamState();
       }
@@ -926,6 +1114,8 @@ class CloudStore {
     this.jamIsHost = false;
     this.jamMembers = [];
     this.jamDrawerOpen = false;
+    this.sendLiveJamStatus(null);
+    invoke('set_discord_rpc_jam', { jamUrl: null }).catch(() => {});
     if (!silent) player.showToast('Вы вышли из Volna Jam');
   }
 }

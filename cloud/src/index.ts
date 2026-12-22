@@ -279,6 +279,42 @@ async function requireUser(req: Request, env: Env): Promise<UserRow | null> {
   return (await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(uid).first<UserRow>()) ?? null;
 }
 
+function getLiveHub(env: Env): DurableObjectStub {
+  return env.JAM_ROOM.get(env.JAM_ROOM.idFromName('__VOLNA_LIVE_HUB__'));
+}
+
+async function pushLiveHub(env: Env, payload: unknown): Promise<{ delivered: number }> {
+  try {
+    const res = await getLiveHub(env).fetch('https://hub/internal/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as { delivered?: number };
+    return { delivered: Number(data.delivered || 0) };
+  } catch {
+    return { delivered: 0 };
+  }
+}
+
+async function getLiveOnline(env: Env): Promise<{ online_count: number; map: Record<string, { jamCode: string | null }>; users: string[] }> {
+  try {
+    const res = await getLiveHub(env).fetch('https://hub/internal/online');
+    const data = (await res.json().catch(() => ({}))) as {
+      online_count?: number;
+      map?: Record<string, { jamCode: string | null }>;
+      users?: string[];
+    };
+    return {
+      online_count: Number(data.online_count || 0),
+      map: data.map || {},
+      users: data.users || [],
+    };
+  } catch {
+    return { online_count: 0, map: {}, users: [] };
+  }
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -760,8 +796,12 @@ export default {
         const outgoingRows = (await env.DB.prepare(
           "SELECT u.* FROM friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? AND f.status = 'pending' ORDER BY f.created_at DESC LIMIT 50"
         ).bind(user.id).all<UserRow>()).results;
+        const live = await getLiveOnline(env);
         return json({
-          friends: friendsRows.map((r) => summarizeUser(r, badgeMap)),
+          friends: friendsRows.map((r) => {
+            const st = live.map[r.id];
+            return { ...summarizeUser(r, badgeMap), online: !!st, jam_code: st?.jamCode ?? null };
+          }),
           incoming: incomingRows.map((r) => summarizeUser(r, badgeMap)),
           outgoing: outgoingRows.map((r) => summarizeUser(r, badgeMap)),
         });
@@ -895,6 +935,7 @@ export default {
           : [];
         await env.DB.prepare('UPDATE users SET custom_badges_json = ? WHERE id = ?')
           .bind(JSON.stringify(clean), admUserBadges[1]).run();
+        await pushLiveHub(env, { targetUserId: admUserBadges[1], event: { type: 'refresh_me' } });
         return json({ ok: true });
       }
 
@@ -907,6 +948,7 @@ export default {
         const payload = { v: 2, unlocked, progress: {}, counters: {} };
         await env.DB.prepare('UPDATE users SET achievements_json = ? WHERE id = ?')
           .bind(JSON.stringify(payload), admGrantAll[1]).run();
+        await pushLiveHub(env, { targetUserId: admGrantAll[1], event: { type: 'refresh_me' } });
         return json({ ok: true, count: ALL_ACHIEVEMENT_IDS.length });
       }
 
@@ -915,6 +957,7 @@ export default {
         if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
         await env.DB.prepare("UPDATE users SET achievements_json = '{}', ach_reset_at = ? WHERE id = ?")
           .bind(Date.now(), admResetAch[1]).run();
+        await pushLiveHub(env, { targetUserId: admResetAch[1], event: { type: 'refresh_me' } });
         return json({ ok: true });
       }
 
@@ -926,6 +969,7 @@ export default {
         const reason = isBan ? (body.reason || 'Нарушение правил').trim().slice(0, 200) : '';
         await env.DB.prepare('UPDATE users SET banned = ?, ban_reason = ? WHERE id = ?')
           .bind(isBan, reason, admBan[1]).run();
+        await pushLiveHub(env, { targetUserId: admBan[1], event: { type: 'refresh_me' } });
         return json({ ok: true, banned: !!isBan });
       }
 
@@ -944,7 +988,30 @@ export default {
         };
         await env.DB.prepare('UPDATE users SET troll_cmd_json = ? WHERE id = ?')
           .bind(JSON.stringify(cmd), admTroll[1]).run();
-        return json({ ok: true, cmd });
+        const pushRes = await pushLiveHub(env, { targetUserId: admTroll[1], event: { type: 'troll', cmd } });
+        return json({ ok: true, cmd, delivered: pushRes.delivered });
+      }
+
+      if (path === '/admin/online' && req.method === 'GET') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const live = await getLiveOnline(env);
+        return json({ online_count: live.online_count, users: live.users });
+      }
+
+      if (path === '/admin/broadcast/troll' && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json()) as { action?: string; message?: string };
+        const action = (body.action || '').trim();
+        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'skip_next', 'toast'];
+        if (!allowed.includes(action)) return json({ error: 'Unknown troll action' }, 400);
+        const cmd = {
+          id: crypto.randomUUID(),
+          action,
+          message: (body.message || '').trim().slice(0, 140),
+          ts: Date.now(),
+        };
+        const pushRes = await pushLiveHub(env, { broadcast: true, event: { type: 'troll', cmd } });
+        return json({ ok: true, delivered: pushRes.delivered, cmd });
       }
 
       // ── Community Playlists ──
@@ -1077,6 +1144,85 @@ export default {
         }
       }
 
+      // ── Live Hub & Jam Invites ──
+      if (path === '/live/ws') {
+        const tok = (url.searchParams.get('token') || '').trim();
+        const uid = tok ? await verifyJwt(tok, env.JWT_SECRET) : null;
+        if (!uid) return json({ error: 'Unauthorized' }, 401);
+        const user = await env.DB.prepare('SELECT id, username, avatar_url FROM users WHERE id = ?')
+          .bind(uid).first<{ id: string; username: string; avatar_url?: string }>();
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const headers = new Headers(req.headers);
+        headers.set('X-User-Id', user.id);
+        headers.set('X-Username', user.username);
+        headers.set('X-Avatar-Url', user.avatar_url || '');
+        const fwd = new Request('https://hub/live/ws', { headers, method: req.method });
+        return getLiveHub(env).fetch(fwd);
+      }
+
+      if (path === '/jam/invite' && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
+        const body = (await req.json()) as { to_user_id?: string; code?: string };
+        const toId = (body.to_user_id || '').trim();
+        const code = (body.code || '').trim().toUpperCase();
+        if (!toId || !/^[A-Z0-9]{4,12}$/.test(code)) {
+          return json({ error: 'Некорректные данные приглашения' }, 400);
+        }
+        const pushRes = await pushLiveHub(env, {
+          targetUserId: toId,
+          event: {
+            type: 'jam_invite',
+            from_id: user.id,
+            from_name: user.username,
+            from_avatar: user.avatar_url || '',
+            code,
+            ts: Date.now(),
+          },
+        });
+        return json({ ok: true, delivered: pushRes.delivered });
+      }
+
+      const jamRedirectMatch = path.match(/^\/(?:j|jam)\/([A-Za-z0-9]{4,12})$/);
+      if (jamRedirectMatch && req.method === 'GET') {
+        const code = jamRedirectMatch[1].toUpperCase();
+        const deepLink = `volna://jam/${code}`;
+        return html(`<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Volna Jam — Комната ${code}</title>
+  <meta property="og:title" content="Volna Jam — Комната ${code}" />
+  <meta property="og:description" content="Присоединяйся к совместному прослушиванию в Volna!" />
+  <meta name="theme-color" content="#a855f7" />
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 25% 10%,#251548 0%,#0b0d14 60%);color:#f3f4f6;font-family:'Segoe UI',system-ui,sans-serif;padding:20px}
+    .card{max-width:420px;width:100%;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:22px;padding:28px 24px;text-align:center;backdrop-filter:blur(16px)}
+    .badge{display:inline-block;padding:4px 12px;border-radius:999px;background:rgba(168,85,247,0.22);border:1px solid rgba(168,85,247,0.45);color:#d8b4fe;font-size:12px;font-weight:700;letter-spacing:.06em;margin-bottom:12px}
+    h1{margin:0 0 8px;font-size:24px}
+    .code{font-family:monospace;font-size:28px;font-weight:900;letter-spacing:.14em;background:rgba(0,0,0,0.35);padding:10px 16px;border-radius:12px;margin:14px 0}
+    .btn{display:block;width:100%;box-sizing:border-box;padding:13px 18px;border-radius:12px;background:#fff;color:#111;font-weight:800;font-size:15px;text-decoration:none;border:none;cursor:pointer;margin-top:10px}
+    .sec{background:rgba(255,255,255,0.1);color:#fff;border:1px solid rgba(255,255,255,0.16)}
+    .sub{font-size:13px;color:#9ca3af;line-height:1.5;margin-top:12px}
+    a.dl{color:#c084fc;text-decoration:none;font-weight:600}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">VOLNA JAM</div>
+    <h1>Совместное прослушивание</h1>
+    <div class="code">${code}</div>
+    <a class="btn" href="${deepLink}">Открыть в Volna</a>
+    <button class="btn sec" onclick="navigator.clipboard?.writeText('${code}');this.textContent='Код скопирован!'">Скопировать код комнаты</button>
+    <p class="sub">Если приложение не открылось автоматически, нажми кнопку выше или вставь код в разделе «Сообщество → Jam».<br/><a class="dl" href="https://deloriantype.github.io/volna" target="_blank">Скачать Volna</a></p>
+  </div>
+  <script>setTimeout(function(){window.location.href='${deepLink}';},120);</script>
+</body>
+</html>`);
+      }
+
       // ── Volna Jam ──
       if (path === '/jam/create' && req.method === 'POST') {
         const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1103,6 +1249,7 @@ export default {
 
 export class JamRoom {
   private sessions = new Map<WebSocket, { name: string; isHost: boolean }>();
+  private liveSessions = new Map<WebSocket, { userId: string; username: string; jamCode: string | null }>();
   private roomState: {
     track: unknown | null;
     isPlaying: boolean;
@@ -1118,6 +1265,104 @@ export class JamRoom {
   };
 
   async fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+
+    if (url.pathname === '/internal/online') {
+      const map: Record<string, { jamCode: string | null }> = {};
+      for (const meta of this.liveSessions.values()) {
+        const prev = map[meta.userId];
+        map[meta.userId] = { jamCode: meta.jamCode || prev?.jamCode || null };
+      }
+      const users = Object.keys(map);
+      return new Response(JSON.stringify({ online_count: users.length, map, users }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (url.pathname === '/internal/push' && req.method === 'POST') {
+      const body = (await req.json().catch(() => ({}))) as {
+        targetUserId?: string;
+        broadcast?: boolean;
+        event?: unknown;
+      };
+      const raw = JSON.stringify(body.event ?? {});
+      const deliveredUsers = new Set<string>();
+      for (const [ws, meta] of this.liveSessions.entries()) {
+        if (body.broadcast || (body.targetUserId && meta.userId === body.targetUserId)) {
+          try {
+            ws.send(raw);
+            deliveredUsers.add(meta.userId);
+          } catch {}
+        }
+      }
+      return new Response(JSON.stringify({ delivered: deliveredUsers.size }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (url.pathname === '/live/ws') {
+      if (req.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected WebSocket', { status: 426 });
+      }
+      const userId = (req.headers.get('X-User-Id') || '').trim();
+      const username = (req.headers.get('X-Username') || 'Слушатель').trim();
+      if (!userId) return new Response('Unauthorized', { status: 401 });
+
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+
+      this.liveSessions.set(server, { userId, username, jamCode: null });
+      const snapshot: Record<string, { jamCode: string | null }> = {};
+      for (const meta of this.liveSessions.values()) {
+        snapshot[meta.userId] = { jamCode: meta.jamCode || snapshot[meta.userId]?.jamCode || null };
+      }
+      try {
+        server.send(JSON.stringify({ type: 'presence_snapshot', map: snapshot }));
+      } catch {}
+      this.broadcastLive({ type: 'presence', userId, online: true, jamCode: null }, server);
+
+      server.addEventListener('message', (ev) => {
+        try {
+          const rawData = String(ev.data);
+          if (rawData.length > 4096) return;
+          const msg = JSON.parse(rawData) as { type?: string; jamCode?: string | null };
+          const meta = this.liveSessions.get(server);
+          if (!meta) return;
+          if (msg.type === 'ping') {
+            try { server.send('{"type":"pong"}'); } catch {}
+            return;
+          }
+          if (msg.type === 'jam_status') {
+            const cleanCode = typeof msg.jamCode === 'string' && /^[A-Za-z0-9]{4,12}$/.test(msg.jamCode)
+              ? msg.jamCode.toUpperCase()
+              : null;
+            meta.jamCode = cleanCode;
+            this.broadcastLive({ type: 'presence', userId: meta.userId, online: true, jamCode: cleanCode }, server);
+          }
+        } catch {}
+      });
+
+      server.addEventListener('close', () => {
+        const leaving = this.liveSessions.get(server);
+        this.liveSessions.delete(server);
+        if (leaving) {
+          let stillOnline = false;
+          for (const m of this.liveSessions.values()) {
+            if (m.userId === leaving.userId) {
+              stillOnline = true;
+              break;
+            }
+          }
+          if (!stillOnline) {
+            this.broadcastLive({ type: 'presence', userId: leaving.userId, online: false, jamCode: null });
+          }
+        }
+      });
+
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
     if (req.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });
     }
@@ -1128,7 +1373,6 @@ export class JamRoom {
     const [client, server] = Object.values(pair);
     server.accept();
 
-    const url = new URL(req.url);
     const name = (url.searchParams.get('name') || 'Слушатель').trim().slice(0, 28) || 'Слушатель';
     const isHost = this.sessions.size === 0;
     this.sessions.set(server, { name, isHost });
@@ -1190,6 +1434,14 @@ export class JamRoom {
   private broadcast(payload: unknown, exclude?: WebSocket) {
     const raw = JSON.stringify(payload);
     for (const ws of this.sessions.keys()) {
+      if (ws === exclude) continue;
+      try { ws.send(raw); } catch {}
+    }
+  }
+
+  private broadcastLive(payload: unknown, exclude?: WebSocket) {
+    const raw = JSON.stringify(payload);
+    for (const ws of this.liveSessions.keys()) {
       if (ws === exclude) continue;
       try { ws.send(raw); } catch {}
     }
