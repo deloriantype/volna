@@ -3523,7 +3523,7 @@ fn set_discord_rpc_jam(jam_url: Option<String>, state: State<'_, AppState>) {
 #[tauri::command]
 async fn complete_browser_auth(
     app: AppHandle,
-    state: State<'_, AppState>,
+    _state: State<'_, AppState>,
     platform: String,
     raw_input: String,
 ) -> Result<String, String> {
@@ -3549,24 +3549,10 @@ async fn complete_browser_auth(
         }
         "spotify" => {
             if let Some(sp_dc) = extract_param_from_raw(trimmed, &["sp_dc"]) {
-                {
-                    let mut s = state.settings.lock().unwrap();
-                    s.spotify_sp_dc = sp_dc;
-                    let _ = state.db.save_settings(&s);
-                }
-                let tok = refresh_web_token_via_cookie(&state).await?;
-                let res = finish_web_spotify_login(&app, &tok, None).await;
-                return if res == "ok" { Ok(res) } else { Err(res) };
+                return complete_spotify_sp_dc(&app, sp_dc, String::new(), String::new()).await;
             }
             if trimmed.starts_with("AQ") && !trimmed.contains('.') && trimmed.len() > 40 {
-                {
-                    let mut s = state.settings.lock().unwrap();
-                    s.spotify_sp_dc = trimmed.to_string();
-                    let _ = state.db.save_settings(&s);
-                }
-                let tok = refresh_web_token_via_cookie(&state).await?;
-                let res = finish_web_spotify_login(&app, &tok, None).await;
-                return if res == "ok" { Ok(res) } else { Err(res) };
+                return complete_spotify_sp_dc(&app, trimmed.to_string(), String::new(), String::new()).await;
             }
             let tok = extract_param_from_raw(trimmed, &["access_token", "token"])
                 .unwrap_or_else(|| trimmed.to_string());
@@ -3864,6 +3850,117 @@ async fn import_soundcloud_from_browser(app: AppHandle) -> Result<String, String
             "Не удалось найти активную сессию SoundCloud в Firefox. Войдите через встроенное окно или вставьте oauth_token.".to_string()
         })?;
     complete_soundcloud_token(&app, tok, String::new(), String::new()).await
+}
+
+fn read_firefox_spotify_cookies() -> Option<(String, String, String)> {
+    let cfg = dirs::config_dir()?;
+    let profiles_dir = cfg.join("Mozilla").join("Firefox").join("Profiles");
+    let entries = std::fs::read_dir(&profiles_dir).ok()?;
+    let mut candidates: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path().join("cookies.sqlite");
+        if let Ok(meta) = std::fs::metadata(&p) {
+            let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            candidates.push((mtime, p));
+        }
+    }
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+
+    let pid = std::process::id();
+    for (idx, (_, db_path)) in candidates.into_iter().enumerate() {
+        let tmp_db = std::env::temp_dir().join(format!("volna-ff-sp-{pid}-{idx}.sqlite"));
+        let tmp_wal = std::env::temp_dir().join(format!("volna-ff-sp-{pid}-{idx}.sqlite-wal"));
+        let tmp_shm = std::env::temp_dir().join(format!("volna-ff-sp-{pid}-{idx}.sqlite-shm"));
+        if std::fs::copy(&db_path, &tmp_db).is_err() {
+            continue;
+        }
+        let wal_src = db_path.with_file_name("cookies.sqlite-wal");
+        if wal_src.exists() {
+            let _ = std::fs::copy(&wal_src, &tmp_wal);
+        }
+        let shm_src = db_path.with_file_name("cookies.sqlite-shm");
+        if shm_src.exists() {
+            let _ = std::fs::copy(&shm_src, &tmp_shm);
+        }
+
+        let mut sp_dc = String::new();
+        let mut sp_key = String::new();
+        let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut cookie_parts: Vec<String> = Vec::new();
+
+        if let Ok(conn) = rusqlite::Connection::open(&tmp_db) {
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT host, name, value FROM moz_cookies WHERE host LIKE '%spotify.com' AND value != '' ORDER BY lastAccessed DESC",
+            ) {
+                if let Ok(rows) = stmt.query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                }) {
+                    for row in rows.flatten() {
+                        let (host, name, value) = row;
+                        let host_l = host.to_ascii_lowercase();
+                        if name == "sp_dc" && value.len() > 20 && sp_dc.is_empty() {
+                            sp_dc = value.clone();
+                        } else if name == "sp_key" && !value.is_empty() && sp_key.is_empty() {
+                            sp_key = value.clone();
+                        }
+                        if (host_l == "spotify.com" || host_l == ".spotify.com" || host_l == "open.spotify.com")
+                            && !name.starts_with("__Host-")
+                            && seen_names.insert(name.clone())
+                        {
+                            cookie_parts.push(format!("{name}={value}"));
+                        }
+                    }
+                }
+            }
+        }
+
+        let _ = std::fs::remove_file(&tmp_db);
+        let _ = std::fs::remove_file(&tmp_wal);
+        let _ = std::fs::remove_file(&tmp_shm);
+
+        if !sp_dc.is_empty() {
+            return Some((sp_dc, sp_key, cookie_parts.join("; ")));
+        }
+    }
+    None
+}
+
+async fn complete_spotify_sp_dc(
+    app: &AppHandle,
+    sp_dc: String,
+    sp_key: String,
+    cookie_header: String,
+) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    {
+        let mut s = state.settings.lock().unwrap();
+        s.spotify_sp_dc = sp_dc;
+        s.spotify_sp_key = sp_key;
+        s.spotify_web_cookies = cookie_header;
+        let _ = state.db.save_settings(&s);
+    }
+    let tok = refresh_web_token_via_cookie(&state).await?;
+    let res = finish_web_spotify_login(app, &tok, None).await;
+    if res == "ok" {
+        Ok(res)
+    } else {
+        Err(res)
+    }
+}
+
+#[tauri::command]
+async fn import_spotify_from_browser(app: AppHandle) -> Result<String, String> {
+    let (sp_dc, sp_key, cookie_header) = tokio::task::spawn_blocking(read_firefox_spotify_cookies)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| {
+            "Не удалось найти активную сессию Spotify в Firefox. Войдите через встроенное окно или вставьте sp_dc cookie.".to_string()
+        })?;
+    complete_spotify_sp_dc(&app, sp_dc, sp_key, cookie_header).await
 }
 
 #[tauri::command]
@@ -4634,9 +4731,34 @@ async fn start_spotify_auth(
     "#;
 
     if use_browser {
-        return open_in_system_browser(
+        open_in_system_browser(
             "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F%3Fvolna_auth%3D1",
-        );
+        )?;
+        let app_c = app.clone();
+        let handled_b = sp_handled.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut last_tried_sp_dc = String::new();
+            for _ in 0..45 {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                if handled_b.load(Ordering::SeqCst)
+                    || !app_c.state::<AppState>().settings.lock().unwrap().spotify_access_token.is_empty()
+                {
+                    break;
+                }
+                if let Ok(Some((sp_dc, sp_key, cookie_header))) =
+                    tokio::task::spawn_blocking(read_firefox_spotify_cookies).await
+                {
+                    if sp_dc != last_tried_sp_dc {
+                        last_tried_sp_dc = sp_dc.clone();
+                        if complete_spotify_sp_dc(&app_c, sp_dc, sp_key, cookie_header).await.is_ok() {
+                            handled_b.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        return Ok(());
     }
 
     let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
@@ -4697,6 +4819,54 @@ async fn start_spotify_auth(
         })
         .build()
         .map_err(|e| e.to_string())?;
+
+    let app_poll = app.clone();
+    let handled_poll = sp_handled.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut last_tried_sp_dc = String::new();
+        for _ in 0..300 {
+            tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+            if handled_poll.load(Ordering::SeqCst) {
+                break;
+            }
+            let Some(w) = app_poll.get_webview_window("spotify-auth") else {
+                break;
+            };
+            if let Ok(list) = w.cookies() {
+                let mut sp_dc = String::new();
+                let mut sp_key = String::new();
+                let mut cookie_parts: Vec<String> = Vec::new();
+                for c in list {
+                    let domain = c.domain().unwrap_or("").to_ascii_lowercase();
+                    if !domain.is_empty() && !domain.ends_with("spotify.com") {
+                        continue;
+                    }
+                    match c.name() {
+                        "sp_dc" if c.value().len() > 20 => sp_dc = c.value().to_string(),
+                        "sp_key" if !c.value().is_empty() => sp_key = c.value().to_string(),
+                        _ => {}
+                    }
+                    let name = c.name();
+                    if (domain == "spotify.com" || domain == ".spotify.com" || domain == "open.spotify.com")
+                        && !name.starts_with("__Host-")
+                    {
+                        cookie_parts.push(format!("{name}={}", c.value()));
+                    }
+                }
+                if !sp_dc.is_empty() && sp_dc != last_tried_sp_dc {
+                    last_tried_sp_dc = sp_dc.clone();
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    if handled_poll.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    if complete_spotify_sp_dc(&app_poll, sp_dc, sp_key, cookie_parts.join("; ")).await.is_ok() {
+                        handled_poll.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                }
+            }
+        }
+    });
 
     Ok(())
 }
@@ -7011,6 +7181,7 @@ pub fn run() {
             logout_soundcloud,
             get_soundcloud_liked_tracks,
             open_spotify_auth,
+            import_spotify_from_browser,
             open_browser_url,
             cloud_http_request,
             set_discord_rpc_jam,

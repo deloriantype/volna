@@ -68,24 +68,35 @@
   // 3) Auto-capture Spotify web-player token (initiated with ?volna_auth=1)
   if (host.includes('open.spotify.com')) {
     if (/[?&]volna_auth=1\b/i.test(url)) {
-      try { sessionStorage.setItem('__volna_sp_auth', '1'); } catch (_) {}
+      try { localStorage.setItem('__volna_sp_auth_ts', String(Date.now())); } catch (_) {}
     }
     let spAuth = false;
-    try { spAuth = sessionStorage.getItem('__volna_sp_auth') === '1'; } catch (_) {}
+    try {
+      const ts = Number(localStorage.getItem('__volna_sp_auth_ts') || '0');
+      spAuth = ts > 0 && (Date.now() - ts) < 300000;
+    } catch (_) {}
     if (spAuth) {
+      let spTimer = null;
+      const sendSpToken = (token) => {
+        if (spTimer) {
+          clearInterval(spTimer);
+          spTimer = null;
+        }
+        try { localStorage.removeItem('__volna_sp_auth_ts'); } catch (_) {}
+        const target = 'volna://auth/spotify?token=' + encodeURIComponent(token);
+        if (api && api.storage?.local) {
+          api.storage.local.get({ keepTab: false }, (cfg) => finishRedirect(target, cfg));
+        } else {
+          window.location.replace(target);
+        }
+      };
       const grabSpToken = () => {
         try {
           const el = document.getElementById('session');
           if (el && el.textContent) {
             const j = JSON.parse(el.textContent);
-            if (j && j.accessToken && j.accessToken.length > 40) {
-              try { sessionStorage.removeItem('__volna_sp_auth'); } catch (_) {}
-              const target = 'volna://auth/spotify?token=' + encodeURIComponent(j.accessToken);
-              if (api && api.storage?.local) {
-                api.storage.local.get({ keepTab: false }, (cfg) => finishRedirect(target, cfg));
-              } else {
-                window.location.replace(target);
-              }
+            if (j && j.accessToken && j.accessToken.length > 40 && j.isAnonymous === false) {
+              sendSpToken(j.accessToken);
               return true;
             }
           }
@@ -93,17 +104,19 @@
         return false;
       };
       if (grabSpToken()) return;
+      let attempts = 0;
+      spTimer = setInterval(() => {
+        attempts += 1;
+        if (grabSpToken() || attempts >= 120) {
+          clearInterval(spTimer);
+          spTimer = null;
+        }
+      }, 500);
       fetch('/get_access_token?reason=transport&productType=web_player', { credentials: 'include' })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
-          if (j && j.accessToken && j.accessToken.length > 40) {
-            try { sessionStorage.removeItem('__volna_sp_auth'); } catch (_) {}
-            const target = 'volna://auth/spotify?token=' + encodeURIComponent(j.accessToken);
-            if (api && api.storage?.local) {
-              api.storage.local.get({ keepTab: false }, (cfg) => finishRedirect(target, cfg));
-            } else {
-              window.location.replace(target);
-            }
+          if (j && j.accessToken && j.accessToken.length > 40 && j.isAnonymous === false) {
+            sendSpToken(j.accessToken);
           }
         })
         .catch(() => {});

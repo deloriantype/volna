@@ -809,9 +809,25 @@
                       {authBusy ? 'Проверка...' : 'Подтвердить'}
                     </button>
                   </div>
-                  <button type="button" class="link-fallback" onclick={() => player.loginSpotify(true)}>
-                    Открыть во встроенном окне
-                  </button>
+                  <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                    <button
+                      type="button"
+                      class="link-fallback"
+                      onclick={async () => {
+                        try {
+                          await invoke('import_spotify_from_browser');
+                          pendingAuth = null;
+                        } catch (e) {
+                          player.showToast(String(e));
+                        }
+                      }}
+                    >
+                      Подтянуть из Firefox
+                    </button>
+                    <button type="button" class="link-fallback" onclick={() => player.loginSpotify(true)}>
+                      Открыть во встроенном окне
+                    </button>
+                  </div>
                 </div>
               {/if}
             {/if}
