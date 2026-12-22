@@ -1,6 +1,6 @@
 [package]
 name = "volna"
-version = "0.2.23"
+version = "0.2.24"
 description = "Volna — fast native client for Yandex Music & SoundCloud"
 authors = ["Volna"]
 edition = "2021"
