@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS users (
   liked_tracks_json TEXT DEFAULT '[]',
   liked_count INTEGER DEFAULT 0,
   liked_public INTEGER DEFAULT 1,
+  today_seconds INTEGER DEFAULT 0,
+  total_seconds INTEGER DEFAULT 0,
+  stats_override_at INTEGER DEFAULT 0,
+  is_support INTEGER DEFAULT 0,
   banned INTEGER DEFAULT 0,
   ban_reason TEXT DEFAULT '',
   troll_cmd_json TEXT DEFAULT '',
@@ -76,4 +80,15 @@ CREATE TABLE IF NOT EXISTS user_liked_chunks (
   chunk_idx INTEGER NOT NULL,
   tracks_json TEXT NOT NULL,
   PRIMARY KEY (user_id, chunk_idx)
+);
+
+CREATE TABLE IF NOT EXISTS bug_reports (
+  id TEXT PRIMARY KEY,
+  user_id TEXT DEFAULT '',
+  username TEXT DEFAULT '',
+  category TEXT NOT NULL,
+  message TEXT NOT NULL,
+  contact TEXT DEFAULT '',
+  meta_json TEXT DEFAULT '{}',
+  created_at INTEGER NOT NULL
 );

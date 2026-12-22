@@ -1,8 +1,36 @@
 <script lang="ts">
-  import { X, Radio, Copy, LogOut, Users } from 'lucide-svelte';
+  import { X, Radio, Copy, LogOut, Users, MessageCircle, Send } from 'lucide-svelte';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { cloud } from '../stores/cloud.svelte';
   import { player } from '../stores/player.svelte';
+
+  let chatInput = $state('');
+  let chatFeed: HTMLDivElement | undefined = $state();
+
+  $effect(() => {
+    const _len = cloud.jamMessages.length;
+    const _tab = cloud.jamActiveTab;
+    if (_tab === 'chat' && chatFeed && _len >= 0) {
+      queueMicrotask(() => {
+        if (chatFeed) chatFeed.scrollTop = chatFeed.scrollHeight;
+      });
+    }
+  });
+
+  function sendChat() {
+    const txt = chatInput.trim();
+    if (!txt) return;
+    cloud.sendJamChat(txt);
+    chatInput = '';
+  }
+
+  function fmtTime(ts: number): string {
+    try {
+      return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
+    }
+  }
 </script>
 
 {#if cloud.jamDrawerOpen && cloud.jamCode}
@@ -38,8 +66,12 @@
       {#if cloud.jamError}
         <span>{cloud.jamError}</span>
         <button type="button" class="jd-btn" onclick={() => cloud.reconnectJam()}>Повторить</button>
+      {:else if cloud.jamReconnecting}
+        <span>Переподключение...</span>
       {:else}
-        {cloud.jamConnected ? 'Подключено • синхронизация активна' : 'Подключение...'}
+        {cloud.jamConnected
+          ? `Подключено • ${cloud.jamRttMs > 0 ? `${cloud.jamRttMs} мс` : 'синхронизация активна'}`
+          : 'Подключение...'}
       {/if}
     </div>
 
@@ -55,45 +87,116 @@
       </div>
     {/if}
 
-    {#if cloud.jamIsHost}
-      <label class="jd-check">
-        <input
-          type="checkbox"
-          checked={cloud.jamAllowGuestsControl}
-          onchange={(e) => cloud.setJamGuestControl(e.currentTarget.checked)}
-        />
-        <span>Гости могут управлять плеером</span>
-      </label>
-    {/if}
-
-    <div class="jd-sec">
-      <div class="jd-lbl"><Users size={12} /> УЧАСТНИКИ ({cloud.jamMembers.length})</div>
-      <div class="jd-members">
-        {#each cloud.jamMembers as m}
-          <div class="jd-mem">
-            <span>{m.name}</span>
-            {#if m.isHost}<span class="host-tag">ХОСТ</span>{/if}
-          </div>
-        {/each}
-      </div>
+    <div class="jd-tabs">
+      <button
+        type="button"
+        class="jd-tab"
+        class:active={cloud.jamActiveTab === 'members'}
+        onclick={() => (cloud.jamActiveTab = 'members')}
+      >
+        <Users size={13} /> Участники ({cloud.jamMembers.length})
+      </button>
+      <button
+        type="button"
+        class="jd-tab"
+        class:active={cloud.jamActiveTab === 'chat'}
+        onclick={() => {
+          cloud.jamActiveTab = 'chat';
+          cloud.clearJamUnread();
+        }}
+      >
+        <MessageCircle size={13} /> Чат
+        {#if cloud.jamUnread > 0}
+          <span class="jd-unread">{cloud.jamUnread}</span>
+        {/if}
+      </button>
     </div>
 
-    {#if cloud.friends.length > 0}
-      <div class="jd-sec jd-friends-sec">
-        <div class="jd-lbl">ПОЗВАТЬ ДРУЗЕЙ</div>
+    {#if cloud.jamActiveTab === 'members'}
+      {#if cloud.jamIsHost}
+        <label class="jd-check">
+          <input
+            type="checkbox"
+            checked={cloud.jamAllowGuestsControl}
+            onchange={(e) => cloud.setJamGuestControl(e.currentTarget.checked)}
+          />
+          <span>Гости могут управлять плеером</span>
+        </label>
+      {/if}
+
+      <div class="jd-sec">
+        <div class="jd-lbl"><Users size={12} /> УЧАСТНИКИ ({cloud.jamMembers.length})</div>
         <div class="jd-members">
-          {#each cloud.friends as f (f.id)}
-            {@const isOn = !!(cloud.onlineMap[f.id]?.online || f.online)}
+          {#each cloud.jamMembers as m}
+            {@const canKick = cloud.jamIsHost || !!(cloud.user?.custom_badges?.some((b) => b.id === 'creator'))}
             <div class="jd-mem">
               <span class="jd-fname">
-                <span class="jd-dot" class:on={isOn}></span>
-                {f.username}
+                <span class="jd-fname-txt">{m.name}</span>
               </span>
-              <button type="button" class="jd-btn" onclick={() => cloud.inviteFriendToJam(f.id, f.username)}>
-                Позвать
-              </button>
+              <span class="jd-tags">
+                {#if m.isCreator}<span class="creator-tag">👑</span>{/if}
+                {#if m.isHost}<span class="host-tag">ХОСТ</span>{/if}
+                {#if canKick && m.id && !m.isHost && !m.isCreator}
+                  <button
+                    type="button"
+                    class="jd-kick"
+                    title="Кикнуть из комнаты"
+                    onclick={() => m.id && cloud.kickJamMember(m.id)}
+                  >✕</button>
+                {/if}
+              </span>
             </div>
           {/each}
+        </div>
+      </div>
+
+      {#if cloud.friends.length > 0}
+        <div class="jd-sec jd-friends-sec">
+          <div class="jd-lbl">ПОЗВАТЬ ДРУЗЕЙ</div>
+          <div class="jd-members">
+            {#each cloud.friends as f (f.id)}
+              {@const isOn = !!(cloud.onlineMap[f.id]?.online || f.online)}
+              <div class="jd-mem">
+                <span class="jd-fname">
+                  <span class="jd-dot" class:on={isOn}></span>
+                  <span class="jd-fname-txt">{f.username}</span>
+                </span>
+                <button type="button" class="jd-btn" onclick={() => cloud.inviteFriendToJam(f.id, f.username)}>
+                  Позвать
+                </button>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    {:else}
+      <div class="jd-chat-wrap">
+        <div class="jd-chat-feed" bind:this={chatFeed}>
+          {#if cloud.jamMessages.length === 0}
+            <div class="jd-chat-empty">Сообщений пока нет. Напиши первым!</div>
+          {:else}
+            {#each cloud.jamMessages as msg (msg.id)}
+              <div class="jd-msg">
+                <div class="jd-msg-head">
+                  <span class="jd-msg-name">{msg.name}</span>
+                  {#if msg.isHost}<span class="host-tag">ХОСТ</span>{/if}
+                  <span class="jd-msg-time">{fmtTime(msg.ts)}</span>
+                </div>
+                <div class="jd-msg-text">{msg.text}</div>
+              </div>
+            {/each}
+          {/if}
+        </div>
+        <div class="jd-chat-in">
+          <input
+            bind:value={chatInput}
+            maxlength="300"
+            placeholder="Написать в чат..."
+            onkeydown={(e) => e.key === 'Enter' && sendChat()}
+          />
+          <button type="button" class="jd-send" onclick={sendChat} title="Отправить">
+            <Send size={14} />
+          </button>
         </div>
       </div>
     {/if}
@@ -153,16 +256,66 @@
   .jd-now-art { font-size: 11px; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .jd-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255,255,255,0.85); cursor: pointer; }
   .jd-sec { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-  .jd-members { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .jd-members { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; padding-right: 2px; }
   .jd-mem {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
     padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,0.05); font-size: 12.5px;
   }
+  .jd-tags { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
   .host-tag { font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 99px; background: rgb(var(--dw-a)); color: #fff; }
-  .jd-friends-sec { max-height: 150px; }
-  .jd-fname { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .creator-tag { font-size: 11px; line-height: 1; }
+  .jd-kick {
+    width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(239,68,68,0.35);
+    background: rgba(239,68,68,0.16); color: #fca5a5; font-size: 10px; font-weight: 800;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  }
+  .jd-friends-sec { flex: 0 1 168px; min-height: 76px; }
+  .jd-fname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .jd-fname-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .jd-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.22); flex-shrink: 0; }
   .jd-dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+  .jd-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    padding: 4px; border-radius: 12px; background: rgba(255,255,255,0.05);
+  }
+  .jd-tab {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 6px 8px; border-radius: 9px; border: none; background: transparent;
+    color: rgba(255,255,255,0.68); font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .jd-tab.active { background: rgba(255,255,255,0.14); color: #fff; }
+  .jd-unread {
+    min-width: 16px; height: 16px; padding: 0 5px; border-radius: 999px;
+    background: #ef4444; color: #fff; font-size: 10px; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .jd-chat-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .jd-chat-feed {
+    flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;
+    padding-right: 2px;
+  }
+  .jd-chat-empty {
+    margin: auto; text-align: center; font-size: 12px; color: rgba(255,255,255,0.45); padding: 16px;
+  }
+  .jd-msg {
+    padding: 7px 10px; border-radius: 11px; background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.07); display: flex; flex-direction: column; gap: 3px;
+  }
+  .jd-msg-head { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+  .jd-msg-name { font-weight: 700; color: #fff; }
+  .jd-msg-time { margin-left: auto; color: rgba(255,255,255,0.4); font-size: 10px; }
+  .jd-msg-text { font-size: 12.5px; color: rgba(255,255,255,0.9); line-height: 1.38; word-break: break-word; }
+  .jd-chat-in { display: flex; gap: 6px; }
+  .jd-chat-in input {
+    flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.32);
+    color: #fff; font-size: 12.5px; outline: none;
+  }
+  .jd-send {
+    width: 34px; height: 34px; border-radius: 10px; border: none;
+    background: rgb(var(--dw-a)); color: #fff; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
   .jd-leave {
     display: flex; align-items: center; justify-content: center; gap: 6px;
     padding: 9px; border-radius: 10px; border: 1px solid rgba(239, 68, 68, 0.35);

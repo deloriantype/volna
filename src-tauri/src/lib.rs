@@ -3226,6 +3226,16 @@ async fn get_listening_stats(state: State<'_, AppState>) -> Result<ListeningStat
     Ok(state.db.get_listening_stats())
 }
 
+#[tauri::command]
+async fn sync_cloud_stats(
+    today_seconds: u64,
+    total_seconds: u64,
+    force_exact: bool,
+    state: State<'_, AppState>,
+) -> Result<ListeningStats, String> {
+    Ok(state.db.apply_cloud_stats(today_seconds, total_seconds, force_exact))
+}
+
 fn open_in_system_browser(url: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -3789,6 +3799,73 @@ async fn logout_yandex(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+fn read_firefox_soundcloud_token() -> Option<String> {
+    let cfg = dirs::config_dir()?;
+    let profiles_dir = cfg.join("Mozilla").join("Firefox").join("Profiles");
+    let entries = std::fs::read_dir(&profiles_dir).ok()?;
+    let mut candidates: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path().join("cookies.sqlite");
+        if let Ok(meta) = std::fs::metadata(&p) {
+            let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            candidates.push((mtime, p));
+        }
+    }
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+
+    let pid = std::process::id();
+    for (idx, (_, db_path)) in candidates.into_iter().enumerate() {
+        let tmp_db = std::env::temp_dir().join(format!("volna-ff-sc-{pid}-{idx}.sqlite"));
+        let tmp_wal = std::env::temp_dir().join(format!("volna-ff-sc-{pid}-{idx}.sqlite-wal"));
+        let tmp_shm = std::env::temp_dir().join(format!("volna-ff-sc-{pid}-{idx}.sqlite-shm"));
+        if std::fs::copy(&db_path, &tmp_db).is_err() {
+            continue;
+        }
+        let wal_src = db_path.with_file_name("cookies.sqlite-wal");
+        if wal_src.exists() {
+            let _ = std::fs::copy(&wal_src, &tmp_wal);
+        }
+        let shm_src = db_path.with_file_name("cookies.sqlite-shm");
+        if shm_src.exists() {
+            let _ = std::fs::copy(&shm_src, &tmp_shm);
+        }
+
+        let found = rusqlite::Connection::open(&tmp_db)
+            .ok()
+            .and_then(|conn| {
+                conn.query_row(
+                    "SELECT value FROM moz_cookies WHERE host LIKE '%soundcloud.com' AND name = 'oauth_token' AND value != '' ORDER BY lastAccessed DESC LIMIT 1",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .ok()
+            });
+
+        let _ = std::fs::remove_file(&tmp_db);
+        let _ = std::fs::remove_file(&tmp_wal);
+        let _ = std::fs::remove_file(&tmp_shm);
+
+        if let Some(tok) = found {
+            let trimmed = tok.trim().to_string();
+            if !trimmed.is_empty() {
+                return Some(trimmed);
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+async fn import_soundcloud_from_browser(app: AppHandle) -> Result<String, String> {
+    let tok = tokio::task::spawn_blocking(read_firefox_soundcloud_token)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| {
+            "Не удалось найти активную сессию SoundCloud в Firefox. Войдите через встроенное окно или вставьте oauth_token.".to_string()
+        })?;
+    complete_soundcloud_token(&app, tok, String::new(), String::new()).await
+}
+
 #[tauri::command]
 async fn open_soundcloud_auth(
     app: AppHandle,
@@ -3796,7 +3873,22 @@ async fn open_soundcloud_auth(
     use_popup: Option<bool>,
 ) -> Result<(), String> {
     if use_popup != Some(true) {
-        return open_in_system_browser("https://soundcloud.com/signin?volna_auth=1");
+        open_in_system_browser("https://soundcloud.com/signin?volna_auth=1")?;
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            for _ in 0..45 {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                if app_c.state::<AppState>().sc_user_id.lock().unwrap().is_some() {
+                    break;
+                }
+                if let Ok(Some(tok)) = tokio::task::spawn_blocking(read_firefox_soundcloud_token).await {
+                    if complete_soundcloud_token(&app_c, tok, String::new(), String::new()).await.is_ok() {
+                        break;
+                    }
+                }
+            }
+        });
+        return Ok(());
     }
     if let Some(existing) = app.get_webview_window("soundcloud-auth") {
         let _ = existing.set_focus();
@@ -3855,6 +3947,7 @@ async fn open_soundcloud_auth(
         }
     }
 
+    let handled_nav = handled.clone();
     builder
         .on_navigation(move |url| {
             if url.host_str() == Some("volna.local") {
@@ -3872,7 +3965,7 @@ async fn open_soundcloud_auth(
                 }
 
                 if let Some(token) = found_token {
-                    if !handled.swap(true, Ordering::SeqCst) {
+                    if !handled_nav.swap(true, Ordering::SeqCst) {
                         let app_c = app_handle.clone();
                         tauri::async_runtime::spawn(async move {
                             let state = app_c.state::<AppState>();
@@ -3925,6 +4018,43 @@ async fn open_soundcloud_auth(
         })
         .build()
         .map_err(|e| e.to_string())?;
+
+    let app_poll = app.clone();
+    let handled_poll = handled.clone();
+    tauri::async_runtime::spawn(async move {
+        for _ in 0..500 {
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            if handled_poll.load(Ordering::SeqCst) {
+                break;
+            }
+            let Some(w) = app_poll.get_webview_window("soundcloud-auth") else {
+                break;
+            };
+            if let Ok(list) = w.cookies() {
+                let mut found_tok: Option<String> = None;
+                let mut cookie_parts: Vec<String> = Vec::new();
+                for c in list {
+                    let domain = c.domain().unwrap_or("").to_ascii_lowercase();
+                    if !domain.is_empty() && !domain.ends_with("soundcloud.com") {
+                        continue;
+                    }
+                    if c.name() == "oauth_token" && !c.value().trim().is_empty() {
+                        found_tok = Some(c.value().trim().to_string());
+                    }
+                    cookie_parts.push(format!("{}={}", c.name(), c.value()));
+                }
+                if let Some(tok) = found_tok {
+                    if !handled_poll.swap(true, Ordering::SeqCst) {
+                        let _ = complete_soundcloud_token(&app_poll, tok, String::new(), cookie_parts.join("; ")).await;
+                        if let Some(win) = app_poll.get_webview_window("soundcloud-auth") {
+                            let _ = win.destroy();
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    });
 
     Ok(())
 }
@@ -6871,10 +7001,12 @@ pub fn run() {
             list_fckcensor_overrides,
             check_slopless_track,
             get_listening_stats,
+            sync_cloud_stats,
             discover_sc_client_id,
             open_yandex_auth,
             logout_yandex,
             open_soundcloud_auth,
+            import_soundcloud_from_browser,
             verify_soundcloud_token,
             logout_soundcloud,
             get_soundcloud_liked_tracks,

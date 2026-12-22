@@ -10,6 +10,7 @@
     type DpiTargetProbe,
   } from '../stores/player.svelte';
   import AddonsView from '../views/AddonsView.svelte';
+  import { cloud } from '../stores/cloud.svelte';
 
   interface DpiStatus {
     running: boolean;
@@ -738,9 +739,25 @@
                       {authBusy ? 'Проверка...' : 'Подтвердить'}
                     </button>
                   </div>
-                  <button type="button" class="link-fallback" onclick={() => player.loginSoundCloud(true)}>
-                    Открыть во встроенном окне
-                  </button>
+                  <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                    <button
+                      type="button"
+                      class="link-fallback"
+                      onclick={async () => {
+                        try {
+                          await invoke('import_soundcloud_from_browser');
+                          pendingAuth = null;
+                        } catch (e) {
+                          player.showToast(String(e));
+                        }
+                      }}
+                    >
+                      Подтянуть из Firefox
+                    </button>
+                    <button type="button" class="link-fallback" onclick={() => player.loginSoundCloud(true)}>
+                      Открыть во встроенном окне
+                    </button>
+                  </div>
                 </div>
               {/if}
             {/if}
@@ -1145,7 +1162,7 @@
         {:else if tab === 'updates'}
           <div class="mod-box">
             <p class="hint">
-              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.20'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
+              Текущая версия: <b>v{updateInfo?.current_version ?? '0.2.25'}</b>. Обновления подтягиваются напрямую из GitHub Releases.
             </p>
             <label class="chk" style="margin: 2px 0 6px;">
               <input
@@ -1197,6 +1214,18 @@
               2. Открой <code>chrome://extensions</code> (или <code>edge://extensions</code>) и включи «Режим разработчика».<br />
               3. Нажми «Загрузить распакованное расширение» и выбери открывшуюся папку.
             </p>
+          </div>
+
+          <div class="mod-box" style="margin-top:12px;">
+            <p class="hint" style="margin-bottom:8px;">
+              <b>О программе и правовая информация</b>
+            </p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="sec-btn" onclick={() => (cloud.legalModalDoc = 'terms')}>Пользовательское соглашение</button>
+              <button class="sec-btn" onclick={() => (cloud.legalModalDoc = 'privacy')}>Политика конфиденциальности</button>
+              <button class="sec-btn" onclick={() => (cloud.legalModalDoc = 'license')}>Лицензия MIT</button>
+              <button class="sec-btn" onclick={() => (cloud.bugReportOpen = true)}>Сообщить о проблеме</button>
+            </div>
           </div>
         {/if}
       </div>

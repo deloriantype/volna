@@ -1,4 +1,5 @@
 import { ADMIN_HTML } from './adminHtml';
+import { REMOTE_HTML } from './remoteHtml';
 
 export interface Env {
   DB: D1Database;
@@ -44,6 +45,10 @@ interface UserRow {
   liked_tracks_json?: string;
   liked_count?: number;
   liked_public?: number;
+  today_seconds?: number;
+  total_seconds?: number;
+  stats_override_at?: number;
+  is_support?: number;
   banned?: number;
   ban_reason?: string;
   troll_cmd_json?: string;
@@ -232,6 +237,10 @@ function publicUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
     has_telegram: !!u.telegram_id,
     has_email: !!u.email,
     liked_public: (u.liked_public ?? 1) !== 0,
+    today_seconds: u.today_seconds || 0,
+    total_seconds: u.total_seconds || 0,
+    stats_override_at: u.stats_override_at || 0,
+    is_support: !!(u.is_support),
     banned: !!(u.banned),
     ban_reason: u.ban_reason || '',
     troll_cmd: trollCmd,
@@ -256,6 +265,8 @@ function summarizeUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
     equipped_badges: badges,
     custom_badges: badgeMap ? resolveCustomBadges(u.custom_badges_json, badgeMap) : [],
     liked_count: likedCount,
+    today_seconds: u.today_seconds || 0,
+    total_seconds: u.total_seconds || 0,
   };
 }
 
@@ -297,22 +308,42 @@ async function pushLiveHub(env: Env, payload: unknown): Promise<{ delivered: num
   }
 }
 
-async function getLiveOnline(env: Env): Promise<{ online_count: number; map: Record<string, { jamCode: string | null }>; users: string[] }> {
+async function getLiveOnline(env: Env): Promise<{
+  online_count: number;
+  map: Record<string, { jamCode: string | null; username?: string }>;
+  users: string[];
+  active_jams: { code: string; members: string[] }[];
+}> {
   try {
     const res = await getLiveHub(env).fetch('https://hub/internal/online');
     const data = (await res.json().catch(() => ({}))) as {
       online_count?: number;
-      map?: Record<string, { jamCode: string | null }>;
+      map?: Record<string, { jamCode: string | null; username?: string }>;
       users?: string[];
+      active_jams?: { code: string; members: string[] }[];
     };
     return {
       online_count: Number(data.online_count || 0),
       map: data.map || {},
       users: data.users || [],
+      active_jams: data.active_jams || [],
     };
   } catch {
-    return { online_count: 0, map: {}, users: [] };
+    return { online_count: 0, map: {}, users: [], active_jams: [] };
   }
+}
+
+async function resolveRemoteTarget(env: Env, requestedUid: string): Promise<string> {
+  const clean = requestedUid.trim();
+  if (clean) return clean;
+  const live = await getLiveOnline(env);
+  if (live.users.length === 0) return '';
+  for (const uid of live.users) {
+    const row = await env.DB.prepare('SELECT custom_badges_json FROM users WHERE id = ?')
+      .bind(uid).first<{ custom_badges_json?: string }>();
+    if (row?.custom_badges_json?.includes('"creator"')) return uid;
+  }
+  return live.users[0];
 }
 
 export default {
@@ -578,6 +609,8 @@ export default {
           liked_public?: boolean;
           equipped_badges?: unknown[];
           achievements?: Record<string, unknown>;
+          today_seconds?: number;
+          total_seconds?: number;
         };
         const nextName =
           typeof body.username === 'string' && body.username.trim().length > 0
@@ -614,9 +647,17 @@ export default {
           }
           nextAch = serialized;
         }
+        const nextTodaySec =
+          typeof body.today_seconds === 'number' && Number.isFinite(body.today_seconds)
+            ? Math.max(user.today_seconds || 0, Math.min(86_400, Math.floor(body.today_seconds)))
+            : (user.today_seconds || 0);
+        const nextTotalSec =
+          typeof body.total_seconds === 'number' && Number.isFinite(body.total_seconds)
+            ? Math.max(user.total_seconds || 0, Math.min(100_000_000, Math.floor(body.total_seconds)))
+            : (user.total_seconds || 0);
         await env.DB.prepare(
-          'UPDATE users SET username = ?, avatar_url = ?, liked_public = ?, equipped_badges = ?, achievements_json = ? WHERE id = ?'
-        ).bind(nextName, nextAvatar, nextLikedPublic, nextBadges, nextAch, user.id).run();
+          'UPDATE users SET username = ?, avatar_url = ?, liked_public = ?, equipped_badges = ?, achievements_json = ?, today_seconds = ?, total_seconds = ? WHERE id = ?'
+        ).bind(nextName, nextAvatar, nextLikedPublic, nextBadges, nextAch, nextTodaySec, nextTotalSec, user.id).run();
         if (nextName !== user.username) {
           await env.DB.prepare('UPDATE community_playlists SET author_name = ? WHERE author_id = ?')
             .bind(nextName, user.id).run().catch(() => {});
@@ -740,6 +781,8 @@ export default {
             custom_badges: resolveCustomBadges(target.custom_badges_json, badgeMap),
             achievements_count: countAchievements(target.achievements_json),
             liked_public: likedPublic,
+            today_seconds: target.today_seconds || 0,
+            total_seconds: target.total_seconds || 0,
           },
           playlists,
           liked_tracks: likedTracks,
@@ -897,6 +940,9 @@ export default {
             has_discord: !!u.discord_id,
             custom_badges: resolveCustomBadges(u.custom_badges_json, badgeMap),
             achievements_count: countAchievements(u.achievements_json),
+            today_seconds: u.today_seconds || 0,
+            total_seconds: u.total_seconds || 0,
+            is_support: !!(u.is_support),
             banned: !!(u.banned),
             ban_reason: u.ban_reason || '',
             created_at: u.created_at,
@@ -978,7 +1024,7 @@ export default {
         if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { action?: string; message?: string };
         const action = (body.action || '').trim();
-        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'skip_next', 'toast'];
+        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'resume', 'skip_next', 'toast'];
         if (!allowed.includes(action)) return json({ error: 'Unknown troll action' }, 400);
         const cmd = {
           id: crypto.randomUUID(),
@@ -995,14 +1041,19 @@ export default {
       if (path === '/admin/online' && req.method === 'GET') {
         if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
         const live = await getLiveOnline(env);
-        return json({ online_count: live.online_count, users: live.users });
+        return json({
+          online_count: live.online_count,
+          users: live.users,
+          map: live.map,
+          active_jams: live.active_jams,
+        });
       }
 
       if (path === '/admin/broadcast/troll' && req.method === 'POST') {
         if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { action?: string; message?: string };
         const action = (body.action || '').trim();
-        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'skip_next', 'toast'];
+        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'resume', 'skip_next', 'toast'];
         if (!allowed.includes(action)) return json({ error: 'Unknown troll action' }, 400);
         const cmd = {
           id: crypto.randomUUID(),
@@ -1012,6 +1063,178 @@ export default {
         };
         const pushRes = await pushLiveHub(env, { broadcast: true, event: { type: 'troll', cmd } });
         return json({ ok: true, delivered: pushRes.delivered, cmd });
+      }
+
+      if (path === '/remote' && req.method === 'GET') {
+        return html(REMOTE_HTML);
+      }
+
+      if (path === '/admin/remote/state' && req.method === 'GET') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const uid = await resolveRemoteTarget(env, url.searchParams.get('user_id') || '');
+        if (!uid) return json({ online: false, user_id: '', username: '', state: null });
+        const res = await getLiveHub(env).fetch(`https://hub/internal/remote-state?user_id=${encodeURIComponent(uid)}`);
+        const data = await res.json().catch(() => ({ online: false, user_id: uid, username: '', state: null }));
+        return json(data);
+      }
+
+      if (path === '/admin/remote/cmd' && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json()) as { user_id?: string; action?: string; value?: number };
+        const action = (body.action || '').trim();
+        const allowed = ['toggle_play', 'next', 'prev', 'seek', 'volume', 'like', 'dislike', 'mute'];
+        if (!allowed.includes(action)) return json({ error: 'Unknown remote action' }, 400);
+        const uid = await resolveRemoteTarget(env, body.user_id || '');
+        if (!uid) return json({ ok: false, delivered: 0, error: 'Нет онлайн-клиентов' }, 404);
+        const pushRes = await pushLiveHub(env, {
+          targetUserId: uid,
+          event: { type: 'remote_cmd', action, value: body.value },
+        });
+        return json({ ok: true, delivered: pushRes.delivered, user_id: uid });
+      }
+
+      const admUserStats = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/stats$/);
+      if (admUserStats && req.method === 'PATCH') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const uid = admUserStats[1];
+        const body = (await req.json()) as { total_seconds?: number; today_seconds?: number };
+        const totalSec = Math.max(0, Math.min(100_000_000, Math.floor(Number(body.total_seconds ?? 0))));
+        const todaySec = Math.max(0, Math.min(totalSec, Math.floor(Number(body.today_seconds ?? 0))));
+        await env.DB.prepare('UPDATE users SET total_seconds = ?, today_seconds = ?, stats_override_at = ? WHERE id = ?')
+          .bind(totalSec, todaySec, Date.now(), uid).run();
+        await pushLiveHub(env, { targetUserId: uid, event: { type: 'refresh_me' } });
+        return json({ ok: true, total_seconds: totalSec, today_seconds: todaySec });
+      }
+
+      // ── Admin Moderation (Users, Playlists, Reports) ──
+      const admModUser = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/moderate$/);
+      if (admModUser && req.method === 'PATCH') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const uid = admModUser[1];
+        const body = (await req.json()) as { username?: string; clear_avatar?: boolean; is_support?: boolean };
+        if (typeof body.username === 'string' && body.username.trim().length > 0) {
+          const cleanName = body.username.trim().slice(0, 32);
+          await env.DB.prepare('UPDATE users SET username = ? WHERE id = ?').bind(cleanName, uid).run();
+          await env.DB.prepare('UPDATE community_playlists SET author_name = ? WHERE author_id = ?')
+            .bind(cleanName, uid).run().catch(() => {});
+        }
+        if (body.clear_avatar) {
+          await env.DB.prepare("UPDATE users SET avatar_url = '' WHERE id = ?").bind(uid).run();
+        }
+        if (typeof body.is_support === 'boolean') {
+          await env.DB.prepare('UPDATE users SET is_support = ? WHERE id = ?').bind(body.is_support ? 1 : 0, uid).run();
+        }
+        await pushLiveHub(env, { targetUserId: uid, event: { type: 'refresh_me' } });
+        return json({ ok: true });
+      }
+
+      if (path === '/admin/playlists' && req.method === 'GET') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const rows = (await env.DB.prepare(
+          'SELECT id, author_id, author_name, title, description, cover_url, track_count, likes_count, plays_count, created_at FROM community_playlists ORDER BY created_at DESC LIMIT 100'
+        ).all<Record<string, unknown>>()).results;
+        return json({ playlists: rows });
+      }
+
+      const admPlCover = path.match(/^\/admin\/playlists\/([a-zA-Z0-9_-]+)\/clear-cover$/);
+      if (admPlCover && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        await env.DB.prepare("UPDATE community_playlists SET cover_url = '' WHERE id = ?").bind(admPlCover[1]).run();
+        return json({ ok: true });
+      }
+
+      const admPlDel = path.match(/^\/admin\/playlists\/([a-zA-Z0-9_-]+)$/);
+      if (admPlDel && req.method === 'DELETE') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        await env.DB.prepare('DELETE FROM community_playlists WHERE id = ?').bind(admPlDel[1]).run();
+        await env.DB.prepare('DELETE FROM playlist_likes WHERE playlist_id = ?').bind(admPlDel[1]).run().catch(() => {});
+        return json({ ok: true });
+      }
+
+      if (path === '/admin/reports' && req.method === 'GET') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const rows = (await env.DB.prepare(
+          'SELECT * FROM bug_reports ORDER BY created_at DESC LIMIT 50'
+        ).all<Record<string, unknown>>()).results;
+        return json({ reports: rows });
+      }
+
+      const admRepDel = path.match(/^\/admin\/reports\/([a-zA-Z0-9_-]+)$/);
+      if (admRepDel && req.method === 'DELETE') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        await env.DB.prepare('DELETE FROM bug_reports WHERE id = ?').bind(admRepDel[1]).run();
+        return json({ ok: true });
+      }
+
+      // ── Support / Bug Reports ──
+      if (path === '/support/report' && req.method === 'POST') {
+        const viewer = await requireUser(req, env);
+        const body = (await req.json()) as {
+          category?: string;
+          message?: string;
+          contact?: string;
+          version?: string;
+          meta?: Record<string, unknown>;
+        };
+        const category = (body.category || 'Баг / Ошибка').trim().slice(0, 48);
+        const message = (body.message || '').trim().slice(0, 1500);
+        const contact = (body.contact || '').trim().slice(0, 100);
+        const version = (body.version || '').trim().slice(0, 32);
+        if (message.length < 5) {
+          return json({ error: 'Опиши проблему чуть подробнее (минимум 5 символов)' }, 400);
+        }
+        const repId = crypto.randomUUID().slice(0, 12);
+        const metaObj = { version, ...(body.meta && typeof body.meta === 'object' ? body.meta : {}) };
+        await env.DB.prepare(
+          'INSERT INTO bug_reports (id, user_id, username, category, message, contact, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(
+          repId,
+          viewer?.id ?? '',
+          viewer?.username ?? 'Гость',
+          category,
+          message,
+          contact,
+          JSON.stringify(metaObj).slice(0, 2000),
+          now
+        ).run();
+
+        const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        let notified = 0;
+        if (env.TELEGRAM_BOT_TOKEN) {
+          const recRows = (await env.DB.prepare(
+            "SELECT DISTINCT telegram_id FROM users WHERE telegram_id IS NOT NULL AND telegram_id != '' AND (is_support = 1 OR custom_badges_json LIKE '%\"creator\"%' OR custom_badges_json LIKE '%\"support\"%')"
+          ).all<{ telegram_id: string }>()).results;
+
+          const senderLine = viewer
+            ? `${escHtml(viewer.username)} (<code>${escHtml(viewer.id)}</code>)`
+            : 'Не авторизован в Volna ID';
+          const trackInfo = typeof metaObj['track'] === 'string' && metaObj['track'] ? `\n🎵 Трек: ${escHtml(String(metaObj['track']))}` : '';
+          const platInfo = typeof metaObj['platforms'] === 'string' && metaObj['platforms'] ? `\n🔌 Площадки: ${escHtml(String(metaObj['platforms']))}` : '';
+          const tgText =
+            `🐞 <b>Новый баг-репорт Volna</b> <code>#${repId}</code>\n` +
+            `📂 Категория: <b>${escHtml(category)}</b>\n` +
+            `👤 От: ${senderLine}\n` +
+            (contact ? `📬 Контакт: <code>${escHtml(contact)}</code>\n` : '') +
+            (version ? `📦 Версия: <code>v${escHtml(version)}</code>` : '') +
+            platInfo +
+            trackInfo +
+            `\n\n💬 <b>Описание:</b>\n${escHtml(message)}`;
+
+          await Promise.all(
+            recRows.map((r) =>
+              fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ chat_id: r.telegram_id, text: tgText, parse_mode: 'HTML' }),
+              })
+                .then((resp) => {
+                  if (resp.ok) notified += 1;
+                })
+                .catch(() => {})
+            )
+          );
+        }
+        return json({ ok: true, id: repId, notified });
       }
 
       // ── Community Playlists ──
@@ -1235,8 +1458,25 @@ export default {
       const jamWsMatch = path.match(/^\/jam\/([A-Za-z0-9]{4,12})\/ws$/);
       if (jamWsMatch) {
         const code = jamWsMatch[1].toUpperCase();
+        const tok = (url.searchParams.get('token') || '').trim();
+        const uid = tok ? await verifyJwt(tok, env.JWT_SECRET) : null;
+        let isCreator = false;
+        if (uid) {
+          const u = await env.DB.prepare('SELECT custom_badges_json FROM users WHERE id = ?')
+            .bind(uid).first<{ custom_badges_json?: string }>();
+          if (u?.custom_badges_json) {
+            try {
+              const arr = JSON.parse(u.custom_badges_json);
+              if (Array.isArray(arr) && arr.includes('creator')) isCreator = true;
+            } catch {}
+          }
+        }
+        const headers = new Headers(req.headers);
+        if (uid) headers.set('X-User-Id', uid);
+        headers.set('X-Is-Creator', isCreator ? '1' : '0');
+        const fwd = new Request(req.url, { headers, method: req.method });
         const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(code));
-        return stub.fetch(req);
+        return stub.fetch(fwd);
       }
 
       return json({ error: 'Not Found' }, 404);
@@ -1248,8 +1488,10 @@ export default {
 };
 
 export class JamRoom {
-  private sessions = new Map<WebSocket, { name: string; isHost: boolean }>();
+  private sessions = new Map<WebSocket, { id: string; userId: string; name: string; isHost: boolean; isCreator: boolean }>();
   private liveSessions = new Map<WebSocket, { userId: string; username: string; jamCode: string | null }>();
+  private remoteStates = new Map<string, { state: unknown; updatedAt: number; username: string }>();
+  private chatHistory: { id: string; name: string; text: string; isHost: boolean; ts: number }[] = [];
   private roomState: {
     track: unknown | null;
     isPlaying: boolean;
@@ -1268,15 +1510,49 @@ export class JamRoom {
     const url = new URL(req.url);
 
     if (url.pathname === '/internal/online') {
-      const map: Record<string, { jamCode: string | null }> = {};
+      const map: Record<string, { jamCode: string | null; username: string }> = {};
+      const jamGroups = new Map<string, Set<string>>();
       for (const meta of this.liveSessions.values()) {
         const prev = map[meta.userId];
-        map[meta.userId] = { jamCode: meta.jamCode || prev?.jamCode || null };
+        const jc = meta.jamCode || prev?.jamCode || null;
+        map[meta.userId] = { jamCode: jc, username: meta.username };
+        if (jc) {
+          if (!jamGroups.has(jc)) jamGroups.set(jc, new Set());
+          jamGroups.get(jc)!.add(meta.username);
+        }
       }
       const users = Object.keys(map);
-      return new Response(JSON.stringify({ online_count: users.length, map, users }), {
+      const active_jams = Array.from(jamGroups.entries()).map(([code, set]) => ({
+        code,
+        members: Array.from(set),
+      }));
+      return new Response(JSON.stringify({ online_count: users.length, map, users, active_jams }), {
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    if (url.pathname === '/internal/remote-state') {
+      const uid = (url.searchParams.get('user_id') || '').trim();
+      let online = false;
+      let username = '';
+      for (const meta of this.liveSessions.values()) {
+        if (meta.userId === uid) {
+          online = true;
+          username = meta.username;
+          break;
+        }
+      }
+      const saved = this.remoteStates.get(uid);
+      return new Response(
+        JSON.stringify({
+          online,
+          user_id: uid,
+          username: username || saved?.username || '',
+          state: saved?.state ?? null,
+          updatedAt: saved?.updatedAt ?? 0,
+        }),
+        { headers: { 'Content-Type': 'application/json' } }
+      );
     }
 
     if (url.pathname === '/internal/push' && req.method === 'POST') {
@@ -1326,11 +1602,19 @@ export class JamRoom {
         try {
           const rawData = String(ev.data);
           if (rawData.length > 4096) return;
-          const msg = JSON.parse(rawData) as { type?: string; jamCode?: string | null };
+          const msg = JSON.parse(rawData) as { type?: string; jamCode?: string | null; state?: unknown };
           const meta = this.liveSessions.get(server);
           if (!meta) return;
           if (msg.type === 'ping') {
             try { server.send('{"type":"pong"}'); } catch {}
+            return;
+          }
+          if (msg.type === 'remote_state' && msg.state !== undefined) {
+            this.remoteStates.set(meta.userId, {
+              state: msg.state,
+              updatedAt: Date.now(),
+              username: meta.username,
+            });
             return;
           }
           if (msg.type === 'jam_status') {
@@ -1374,10 +1658,17 @@ export class JamRoom {
     server.accept();
 
     const name = (url.searchParams.get('name') || 'Слушатель').trim().slice(0, 28) || 'Слушатель';
+    const userId = (req.headers.get('X-User-Id') || '').trim();
+    const isCreator = req.headers.get('X-Is-Creator') === '1';
+    const memberId = crypto.randomUUID().slice(0, 8);
     const isHost = this.sessions.size === 0;
-    this.sessions.set(server, { name, isHost });
+    this.sessions.set(server, { id: memberId, userId, name, isHost, isCreator });
 
+    server.send(JSON.stringify({ type: 'welcome', memberId, isHost, isCreator }));
     server.send(JSON.stringify({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() }));
+    if (this.chatHistory.length > 0) {
+      server.send(JSON.stringify({ type: 'chat_history', messages: this.chatHistory }));
+    }
     this.broadcast({ type: 'members', members: this.memberList() });
 
     server.addEventListener('message', (ev) => {
@@ -1386,15 +1677,52 @@ export class JamRoom {
         if (rawData.length > 16384) return;
         const msg = JSON.parse(rawData) as {
           type: string;
+          t?: number;
           track?: unknown;
           isPlaying?: boolean;
           positionSec?: number;
           allowGuestsControl?: boolean;
+          text?: string;
+          memberId?: string;
         };
         const meta = this.sessions.get(server);
         if (!meta) return;
         if (msg.type === 'ping') {
-          try { server.send('{"type":"pong"}'); } catch {}
+          try {
+            server.send(JSON.stringify({ type: 'pong', t: msg.t ?? null, serverNowMs: Date.now() }));
+          } catch {}
+          return;
+        }
+        if (msg.type === 'kick' && msg.memberId && (meta.isHost || meta.isCreator)) {
+          for (const [targetWs, targetMeta] of this.sessions.entries()) {
+            if (targetMeta.id === msg.memberId) {
+              if (targetMeta.isCreator) {
+                try { server.send(JSON.stringify({ type: 'system', text: 'Нельзя кикнуть Создателя 👑' })); } catch {}
+                return;
+              }
+              if (targetWs === server) return;
+              try { targetWs.send(JSON.stringify({ type: 'kicked', by: meta.name })); } catch {}
+              this.sessions.delete(targetWs);
+              try { targetWs.close(4001, 'Kicked'); } catch {}
+              this.broadcast({ type: 'members', members: this.memberList() });
+              return;
+            }
+          }
+          return;
+        }
+        if (msg.type === 'chat') {
+          const text = String(msg.text || '').trim().slice(0, 300);
+          if (!text) return;
+          const chatMsg = {
+            id: crypto.randomUUID().slice(0, 8),
+            name: meta.name,
+            text,
+            isHost: meta.isHost,
+            ts: Date.now(),
+          };
+          this.chatHistory.push(chatMsg);
+          if (this.chatHistory.length > 50) this.chatHistory.shift();
+          this.broadcast({ type: 'chat', message: chatMsg });
           return;
         }
         const canControl = meta.isHost || this.roomState.allowGuestsControl;
@@ -1414,28 +1742,45 @@ export class JamRoom {
       } catch {}
     });
 
-    server.addEventListener('close', () => {
-      const leaving = this.sessions.get(server);
-      this.sessions.delete(server);
-      if (leaving?.isHost && this.sessions.size > 0) {
-        const next = this.sessions.values().next().value;
-        if (next) next.isHost = true;
-      }
-      this.broadcast({ type: 'members', members: this.memberList() });
-    });
+    server.addEventListener('close', () => this.cleanupSession(server));
+    server.addEventListener('error', () => this.cleanupSession(server));
 
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  private cleanupSession(ws: WebSocket) {
+    const leaving = this.sessions.get(ws);
+    if (!leaving) return;
+    this.sessions.delete(ws);
+    if (leaving.isHost && this.sessions.size > 0) {
+      const next = this.sessions.values().next().value;
+      if (next) next.isHost = true;
+    }
+    this.broadcast({ type: 'members', members: this.memberList() });
+  }
+
   private memberList() {
-    return Array.from(this.sessions.values()).map((s) => ({ name: s.name, isHost: s.isHost }));
+    return Array.from(this.sessions.values()).map((s) => ({
+      id: s.id,
+      name: s.name,
+      isHost: s.isHost,
+      isCreator: s.isCreator,
+    }));
   }
 
   private broadcast(payload: unknown, exclude?: WebSocket) {
     const raw = JSON.stringify(payload);
+    const dead: WebSocket[] = [];
     for (const ws of this.sessions.keys()) {
       if (ws === exclude) continue;
-      try { ws.send(raw); } catch {}
+      try {
+        ws.send(raw);
+      } catch {
+        dead.push(ws);
+      }
+    }
+    for (const d of dead) {
+      this.cleanupSession(d);
     }
   }
 

@@ -26,7 +26,7 @@
     Clock,
     Copy,
   } from 'lucide-svelte';
-  import { player } from '../stores/player.svelte';
+  import { player, formatDurationReadable } from '../stores/player.svelte';
   import { cloud } from '../stores/cloud.svelte';
   import TrackRow from '../components/TrackRow.svelte';
 
@@ -235,7 +235,7 @@
           <div style="flex:1;min-width:180px">
             <h1>{prof.user.username}</h1>
             <div class="u-sub">
-              Ачивок: {prof.user.achievements_count} • Плейлистов: {prof.playlists.length} • Лайков: {prof.liked_total ?? prof.liked_tracks.length}
+              Ачивок: {prof.user.achievements_count} • Плейлистов: {prof.playlists.length} • Лайков: {prof.liked_total ?? prof.liked_tracks.length} • Прослушано: {formatDurationReadable(prof.user.total_seconds || 0)}
             </div>
             {#if (prof.user.custom_badges?.length ?? 0) > 0 || prof.user.equipped_badges.length > 0}
               <div class="badges-row">
@@ -531,13 +531,6 @@
                     <span class="on-dot" class:on={isOn} title={isOn ? 'В сети' : 'Не в сети'}></span>
                     {u.username}
                   </div>
-                  {#if (u.custom_badges?.length ?? 0) > 0}
-                    <div class="uc-badges">
-                      {#each u.custom_badges ?? [] as cb}
-                        <span class="cbadge sm" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66">{cb.icon} {cb.label}</span>
-                      {/each}
-                    </div>
-                  {/if}
                   <div class="uc-sub">♥ {u.liked_count} лайков{fj ? ` • В Jam (${fj})` : ''}</div>
                 </div>
               </button>
@@ -608,13 +601,6 @@
                 </div>
                 <div class="uc-info">
                   <div class="uc-name">{u.username}</div>
-                  {#if (u.custom_badges?.length ?? 0) > 0}
-                    <div class="uc-badges">
-                      {#each u.custom_badges ?? [] as cb}
-                        <span class="cbadge sm" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66">{cb.icon} {cb.label}</span>
-                      {/each}
-                    </div>
-                  {/if}
                   <div class="uc-sub">♥ {u.liked_count} лайков</div>
                 </div>
               </button>
@@ -869,8 +855,6 @@
     display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700;
     padding: 2px 9px; border-radius: 999px; border: 1px solid;
   }
-  .cbadge.sm { font-size: 10px; padding: 1px 6px; }
-  .uc-badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
   .prof-name-btn {
     background: none; border: none; padding: 0; color: inherit; cursor: pointer; text-align: left;
   }

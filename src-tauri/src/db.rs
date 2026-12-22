@@ -287,6 +287,56 @@ impl Database {
         }
     }
 
+    pub fn apply_cloud_stats(&self, cloud_today: u64, cloud_total: u64, force_exact: bool) -> ListeningStats {
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        {
+            let conn = self.conn.lock().unwrap();
+            if force_exact {
+                let _ = conn.execute("DELETE FROM listening_time", []);
+                if cloud_today > 0 {
+                    let _ = conn.execute(
+                        "INSERT INTO listening_time (date, seconds) VALUES (?1, ?2)",
+                        params![today, cloud_today as i64],
+                    );
+                }
+                let base_prev = cloud_total.saturating_sub(cloud_today);
+                if base_prev > 0 {
+                    let _ = conn.execute(
+                        "INSERT INTO listening_time (date, seconds) VALUES ('0000-cloud-sync', ?1)",
+                        params![base_prev as i64],
+                    );
+                }
+            } else {
+                let cur_today: i64 = conn
+                    .query_row(
+                        "SELECT seconds FROM listening_time WHERE date = ?1",
+                        params![today],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(0);
+                if (cloud_today as i64) > cur_today {
+                    let _ = conn.execute(
+                        "INSERT INTO listening_time (date, seconds) VALUES (?1, ?2)
+                         ON CONFLICT(date) DO UPDATE SET seconds = excluded.seconds",
+                        params![today, cloud_today as i64],
+                    );
+                }
+                let cur_total: i64 = conn
+                    .query_row("SELECT COALESCE(SUM(seconds), 0) FROM listening_time", [], |r| r.get(0))
+                    .unwrap_or(0);
+                if (cloud_total as i64) > cur_total {
+                    let diff = (cloud_total as i64) - cur_total;
+                    let _ = conn.execute(
+                        "INSERT INTO listening_time (date, seconds) VALUES ('0000-cloud-sync', ?1)
+                         ON CONFLICT(date) DO UPDATE SET seconds = seconds + excluded.seconds",
+                        params![diff],
+                    );
+                }
+            }
+        }
+        self.get_listening_stats()
+    }
+
     pub fn get_slopless_cache(&self, key: &str, max_age_secs: i64) -> Option<String> {
         let now = chrono::Utc::now().timestamp();
         let conn = self.conn.lock().unwrap();

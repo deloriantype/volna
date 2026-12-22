@@ -13,6 +13,8 @@
   import DrainWaveStage from './lib/components/DrainWaveStage.svelte';
   import BetterInfoDrawer from './lib/components/BetterInfoDrawer.svelte';
   import QueueDrawer from './lib/components/QueueDrawer.svelte';
+  import BugReportModal from './lib/components/BugReportModal.svelte';
+  import LegalModal from './lib/components/LegalModal.svelte';
   import SettingsModal from './lib/components/SettingsModal.svelte';
   import EqModal from './lib/components/EqModal.svelte';
   import MiniPlayer from './lib/components/MiniPlayer.svelte';
@@ -286,6 +288,8 @@
 {#if player.betterInfoOpen}<BetterInfoDrawer />{/if}
 <QueueDrawer />
 <JamDrawer />
+<BugReportModal />
+<LegalModal />
 {#if player.settingsOpen}<SettingsModal />{/if}
 {#if player.eqOpen}<EqModal />{/if}
 {/if}

@@ -318,7 +318,7 @@ fn norm_artist_key(s: &str) -> String {
 fn split_sc_artist_list(raw: &str) -> Vec<String> {
     let stop_re = Regex::new(r"(?i)\s*(?:[\(\[]\s*)?(?:\bprod\.?\b|\bprod\s+by\b|\bbeat\s+by\b|\bremix\b|\bslowed\b|\bsped\s+up\b|\bnightcore\b|\bbass\s+boosted\b|\||//).*$").unwrap();
     let cleaned = stop_re.replace(raw, "");
-    let sep_re = Regex::new(r"(?i)\s*(?:,|&|;|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bw/\b)\s*|\s*\+\s*").unwrap();
+    let sep_re = Regex::new(r"(?i)\s*(?:,|&|;|×|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b|\bw/|\bw\.|/w\b)\s*|\s*\+\s*").unwrap();
     let mut out = Vec::new();
     for part in sep_re.split(cleaned.trim()) {
         let name = part
@@ -401,7 +401,7 @@ pub fn extract_sc_artists(v: &Value, raw_title: &str) -> Vec<Artist> {
 
     // Extract feats from title:
     // 1) Bracketed: (feat. A), [ft. A & B], (+akiko!), (+akiko! +boba)
-    let bracket_re = Regex::new(r"(?i)[\(\[]\s*(?:(?:feat\.?|ft\.?|featuring|w/|with)\s+|\+)([^\)\]]+)[\)\]]").unwrap();
+    let bracket_re = Regex::new(r"(?i)[\(\[]\s*(?:(?:feat\.?|ft\.?|featuring|w/|/w|w\.|with)\s+|\+|w/|/w)([^\)\]]+)[\)\]]").unwrap();
     for cap in bracket_re.captures_iter(raw_title) {
         if let Some(m) = cap.get(1) {
             for name in split_sc_artist_list(m.as_str()) {
@@ -412,7 +412,7 @@ pub fn extract_sc_artists(v: &Value, raw_title: &str) -> Vec<Artist> {
 
     // 2) Unbracketed after removing bracketed chunks: "track feat. A", "track +akiko!", "track + akiko! + boba"
     let without_brackets = Regex::new(r"[\(\[][^\)\]]*[\)\]]").unwrap().replace_all(raw_title, " ");
-    let feat_tail_re = Regex::new(r"(?i)(?:^|\s)(?:feat\.?|ft\.?|featuring|w/)\s+(.+)$").unwrap();
+    let feat_tail_re = Regex::new(r"(?i)(?:^|\s)(?:(?:feat\.?|ft\.?|featuring|w/|/w|w\.|with)\s+|(?:w/|/w))([^\s].+)$").unwrap();
     if let Some(cap) = feat_tail_re.captures(&without_brackets) {
         if let Some(m) = cap.get(1) {
             for name in split_sc_artist_list(m.as_str()) {
@@ -1752,5 +1752,40 @@ mod tests {
         assert_eq!(t3.artists.len(), 2);
         assert_eq!(t3.artists[0].id, "33");
         assert_eq!(t3.artists[1].name, "Guest One");
+    }
+
+    #[test]
+    fn parse_sc_slash_w_and_with_variants() {
+        let a = serde_json::json!({
+            "id": 201,
+            "title": "track /w akiko!",
+            "user": { "id": 1, "username": "host" }
+        });
+        let ta = parse_sc_track(&a).unwrap();
+        assert_eq!(ta.artists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["host", "akiko!"]);
+
+        let b = serde_json::json!({
+            "id": 202,
+            "title": "song (w/boba & kiki)",
+            "user": { "id": 2, "username": "host2" }
+        });
+        let tb = parse_sc_track(&b).unwrap();
+        assert_eq!(tb.artists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["host2", "boba", "kiki"]);
+
+        let c = serde_json::json!({
+            "id": 203,
+            "title": "vibe (/w guest)",
+            "user": { "id": 3, "username": "host3" }
+        });
+        let tc = parse_sc_track(&c).unwrap();
+        assert_eq!(tc.artists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["host3", "guest"]);
+
+        let d = serde_json::json!({
+            "id": 204,
+            "title": "night w. guest2",
+            "user": { "id": 4, "username": "host4" }
+        });
+        let td = parse_sc_track(&d).unwrap();
+        assert_eq!(td.artists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["host4", "guest2"]);
     }
 }

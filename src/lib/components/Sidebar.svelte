@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown, Trophy, Users, Radio } from 'lucide-svelte';
+  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown, Trophy, Users, Radio, Bug } from 'lucide-svelte';
   import { player, formatDurationReadable } from '../stores/player.svelte';
   import { achievements } from '../stores/achievements.svelte';
   import { cloud } from '../stores/cloud.svelte';
@@ -289,13 +289,7 @@
     {#if cloud.user}
       <button class="cloud-mini-card" onclick={() => { cloud.openUserProfile(cloud.user!.id); player.navigate('community'); }} title="Открыть мой профиль Volna ID">
         <span class="cmc-name">{cloud.user.username}</span>
-        {#if (cloud.user.custom_badges?.length ?? 0) > 0}
-          <span class="cmc-badges">
-            {#each cloud.user.custom_badges ?? [] as cb}
-              <span class="cmc-b" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}55" title={cb.label}>{cb.icon} {cb.label}</span>
-            {/each}
-          </span>
-        {/if}
+        <span class="cmc-sub">Профиль Volna ID</span>
       </button>
     {/if}
 
@@ -322,6 +316,11 @@
           title={player.scAccount ? `SoundCloud: ${player.scAccount.username}` : 'SoundCloud: не подключён'}
         ></span>
       </span>
+    </button>
+
+    <button class="nav-item settings-btn" onclick={() => (cloud.bugReportOpen = true)}>
+      <Bug size={17} />
+      <span>Сообщить о проблеме</span>
     </button>
 
     <button class="nav-item settings-btn" onclick={() => player.openSettings('addons')}>
@@ -811,16 +810,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .cmc-badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .cmc-b {
-    font-size: 10px;
-    font-weight: 700;
-    padding: 1px 6px;
-    border-radius: 999px;
-    border: 1px solid;
+  .cmc-sub {
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.55);
   }
 </style>

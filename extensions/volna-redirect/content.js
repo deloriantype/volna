@@ -39,16 +39,19 @@
   // 2) Auto-capture SoundCloud login (initiated with ?volna_auth=1)
   if (host.includes('soundcloud.com')) {
     if (/[?&]volna_auth=1\b/i.test(url)) {
-      try { sessionStorage.setItem('__volna_sc_auth', '1'); } catch (_) {}
+      try { localStorage.setItem('__volna_sc_auth_ts', String(Date.now())); } catch (_) {}
     }
     let scAuth = false;
-    try { scAuth = sessionStorage.getItem('__volna_sc_auth') === '1'; } catch (_) {}
+    try {
+      const ts = Number(localStorage.getItem('__volna_sc_auth_ts') || '0');
+      scAuth = ts > 0 && (Date.now() - ts) < 300000;
+    } catch (_) {}
     if (scAuth) {
       const scTimer = setInterval(() => {
         const m = document.cookie.match(/(?:^|;\s*)oauth_token=([^;]+)/);
         if (m && m[1]) {
           clearInterval(scTimer);
-          try { sessionStorage.removeItem('__volna_sc_auth'); } catch (_) {}
+          try { localStorage.removeItem('__volna_sc_auth_ts'); } catch (_) {}
           const tok = decodeURIComponent(m[1]);
           const target = 'volna://auth/soundcloud?token=' + encodeURIComponent(tok) + '&cookies=' + encodeURIComponent(document.cookie || '');
           if (api && api.storage?.local) {
