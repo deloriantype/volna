@@ -17,6 +17,7 @@
     Maximize2,
     Sparkles,
     Eye,
+    Volume1,
     Volume2,
     VolumeX,
     ListOrdered,
@@ -43,6 +44,25 @@
   let titleBox: HTMLDivElement | undefined = $state();
   let titleOverflow = $state(false);
   let moreOpen = $state(false);
+  let volHover = $state(false);
+  let volDragging = $state(false);
+  let volWheelActive = $state(false);
+  let volWheelTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const volValue = $derived(player.settings?.volume ?? 0.8);
+  const volPct = $derived(Math.round(volValue * 100));
+  const volOpen = $derived(volHover || volDragging || volWheelActive);
+
+  $effect(() => {
+    if (!volDragging) return;
+    const stop = () => { volDragging = false; };
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('blur', stop);
+    return () => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('blur', stop);
+    };
+  });
   let moreBtn: HTMLButtonElement | undefined = $state();
   let morePos = $state({ right: 12, bottom: 80 });
 
@@ -153,6 +173,19 @@
   function onVolumeInput(e: Event) {
     const v = Number((e.target as HTMLInputElement).value);
     player.setVolume(v);
+  }
+
+  function onVolumeWheel(e: WheelEvent) {
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    const next = Math.min(1, Math.max(0, Math.round((volValue + step) * 100) / 100));
+    player.setVolume(next);
+    volWheelActive = true;
+    if (volWheelTimer) clearTimeout(volWheelTimer);
+    volWheelTimer = setTimeout(() => {
+      volWheelActive = false;
+      volWheelTimer = null;
+    }, 900);
   }
 
   function toggleRepeat() {
@@ -402,27 +435,44 @@
           <ListOrdered size={16} />
         </button>
       {/if}
-      <button
-        class="btn-ghost icon-sm"
-        onclick={() => player.setVolume((player.settings?.volume ?? 0.8) > 0 ? 0 : 0.8)}
-        title="Звук"
-      >
-        {#if (player.settings?.volume ?? 0.8) === 0}
-          <VolumeX size={16} />
-        {:else}
-          <Volume2 size={16} />
-        {/if}
-      </button>
-      <input
-        type="range"
-        min="0"
-        max="1"
-        step="0.01"
-        value={player.settings?.volume ?? 0.8}
-        oninput={onVolumeInput}
-        class="slider vol-slider"
+      <div
+        class="vol-control"
+        class:open={volOpen}
+        role="group"
         aria-label="Громкость"
-      />
+        onmouseenter={() => (volHover = true)}
+        onmouseleave={() => (volHover = false)}
+        onwheel={onVolumeWheel}
+      >
+        <div class="vol-pct-pill" class:visible={volOpen} aria-hidden="true">{volPct}%</div>
+        <button
+          class="btn-ghost icon-sm"
+          onclick={() => player.setVolume(volValue > 0 ? 0 : 0.8)}
+          title="Звук"
+        >
+          {#if volPct === 0}
+            <VolumeX size={16} />
+          {:else if volPct < 50}
+            <Volume1 size={16} />
+          {:else}
+            <Volume2 size={16} />
+          {/if}
+        </button>
+        <div class="vol-slider-wrap">
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value={volValue}
+            oninput={onVolumeInput}
+            onpointerdown={() => (volDragging = true)}
+            class="slider vol-slider"
+            style={`--vol-pct: ${volPct}%`}
+            aria-label="Громкость"
+          />
+        </div>
+      </div>
       <div class="pb-more-wrap">
         <button
           bind:this={moreBtn}
@@ -887,8 +937,75 @@
     flex-wrap: nowrap;
   }
 
+  .vol-control {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 99px;
+    padding: 2px;
+    transition: background-color 0.22s ease, padding 0.22s ease;
+  }
+
+  .vol-control.open {
+    background: rgba(255, 255, 255, 0.08);
+    padding-right: 8px;
+  }
+
+  .vol-slider-wrap {
+    width: 0;
+    opacity: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    margin-left: 0;
+    transition:
+      width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.18s ease,
+      margin-left 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .vol-control.open .vol-slider-wrap {
+    width: 88px;
+    opacity: 1;
+    margin-left: 4px;
+  }
+
   .vol-slider {
-    width: 86px;
+    width: 88px;
+    flex-shrink: 0;
+    background: linear-gradient(
+      90deg,
+      rgb(var(--dw-a)) 0%,
+      rgb(var(--dw-b)) var(--vol-pct, 80%),
+      rgba(255, 255, 255, 0.18) var(--vol-pct, 80%)
+    );
+  }
+
+  .vol-pct-pill {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%) translateY(6px) scale(0.9);
+    opacity: 0;
+    pointer-events: none;
+    padding: 4px 9px;
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+    background: rgba(16, 18, 26, 0.88);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+    transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    white-space: nowrap;
+  }
+
+  .vol-pct-pill.visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
   }
 
   .icon-sm {
@@ -936,8 +1053,11 @@
     .right-controls {
       gap: 3px;
     }
+    .vol-control.open .vol-slider-wrap {
+      width: 68px;
+    }
     .vol-slider {
-      width: 58px;
+      width: 68px;
     }
     .qual-chip {
       padding: 3px 7px;
@@ -959,8 +1079,11 @@
       width: 40px;
       height: 40px;
     }
+    .vol-control.open .vol-slider-wrap {
+      width: 56px;
+    }
     .vol-slider {
-      display: none;
+      width: 56px;
     }
     .qual-chip span {
       display: none;
