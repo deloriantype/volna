@@ -1,0 +1,191 @@
+import { LyricLineItem } from "types.slint";
+
+export component FullscreenOverlay inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    in property <string> source;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <bool> is-playing;
+    in property <bool> liked;
+    in property <float> progress;
+    in property <string> time-pos;
+    in property <string> time-dur;
+    in property <float> volume;
+    in property <float> bass-pulse;
+    in property <color> accent-a: #8a63b3;
+    in property <color> accent-b: #50a0ff;
+    in property <[LyricLineItem]> lyrics: [];
+
+    callback close();
+    callback toggle-play();
+    callback prev-track();
+    callback next-track();
+    callback toggle-like();
+    callback seek(float);
+    callback seek-ms(int);
+    callback set-volume(float);
+
+    background: @linear-gradient(135deg, #10121af8 0%, root.accent-a.darker(0.65) 50%, #090b10f8 100%);
+
+    TouchArea { } // block clicks through
+
+    // Close button
+    Rectangle {
+        x: parent.width - 54px;
+        y: 18px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: cta.has-hover ? #ffffff28 : #ffffff14;
+        cta := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+        Text { text: "✕"; color: #ffffff; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+
+    HorizontalLayout {
+        padding: 48px;
+        spacing: 48px;
+
+        // Left column: Cover + metadata + controls
+        VerticalLayout {
+            width: 380px;
+            alignment: center;
+            spacing: 18px;
+
+            Rectangle {
+                width: 310px;
+                height: 310px;
+                border-radius: 22px;
+                clip: true;
+                background: #ffffff14;
+                drop-shadow-blur: 36px;
+                drop-shadow-color: #000000aa;
+                if root.has-cover: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.cover;
+                    image-fit: ImageFit.cover;
+                }
+                if !root.has-cover: Text {
+                    text: "♪";
+                    color: #ffffff50;
+                    font-size: 72px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.title;
+                        color: #ffffff;
+                        font-size: 22px;
+                        font-weight: 800;
+                        overflow: elide;
+                    }
+                    if root.source != "": Rectangle {
+                        width: 32px; height: 18px; y: (parent.height - self.height)/2;
+                        border-radius: 6px;
+                        background: root.source == "YM" ? #ffdb4d : root.source == "SP" ? #1db954 : #fb923c;
+                        Text { text: root.source; color: #111; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                Text {
+                    text: root.artist;
+                    color: #ffffffa8;
+                    font-size: 15px;
+                    overflow: elide;
+                }
+            }
+
+            // Progress
+            VerticalLayout {
+                spacing: 6px;
+                Rectangle {
+                    height: 6px; border-radius: 3px; background: #ffffff28;
+                    fprog := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { if (self.width > 0px) { root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0)); } }
+                    }
+                    Rectangle {
+                        x: 0; y: 0; height: parent.height;
+                        width: parent.width * clamp(root.progress, 0.0, 1.0);
+                        border-radius: 3px;
+                        background: #ffffff;
+                    }
+                }
+                HorizontalLayout {
+                    Text { text: root.time-pos; color: #ffffff80; font-size: 11.5px; horizontal-stretch: 1; }
+                    Text { text: root.time-dur; color: #ffffff80; font-size: 11.5px; }
+                }
+            }
+
+            // Transport
+            HorizontalLayout {
+                alignment: center;
+                spacing: 20px;
+                Rectangle {
+                    width: 42px; height: 42px; border-radius: 21px;
+                    background: fprev.has-hover ? #ffffff1e : transparent;
+                    fprev := TouchArea { mouse-cursor: pointer; clicked => { root.prev-track(); } }
+                    Text { text: "⏮"; color: #ffffff; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                Rectangle {
+                    width: 56px; height: 56px; border-radius: 28px;
+                    background: fplay.has-hover ? #ffffff : #ffffffeb;
+                    fplay := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-play(); } }
+                    Text { text: root.is-playing ? "⏸" : "▶"; color: #0e1018; font-size: 20px; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                Rectangle {
+                    width: 42px; height: 42px; border-radius: 21px;
+                    background: fnext.has-hover ? #ffffff1e : transparent;
+                    fnext := TouchArea { mouse-cursor: pointer; clicked => { root.next-track(); } }
+                    Text { text: "⏭"; color: #ffffff; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                Rectangle {
+                    width: 42px; height: 42px; border-radius: 21px;
+                    background: flike.has-hover ? #ffffff1e : transparent;
+                    flike := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-like(); } }
+                    Text { text: root.liked ? "♥" : "♡"; color: root.liked ? #ec4899 : #ffffffc8; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+        }
+
+        // Right column: Apple Music style lyrics
+        Flickable {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding-top: 40px;
+                padding-bottom: 80px;
+                spacing: 14px;
+                if root.lyrics.length == 0: Text {
+                    text: "Текст песни не найден";
+                    color: #ffffff55;
+                    font-size: 22px;
+                    font-weight: 700;
+                }
+                for ln in root.lyrics: Rectangle {
+                    height: 44px;
+                    border-radius: 10px;
+                    background: lta.has-hover ? #ffffff10 : transparent;
+                    lta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.seek-ms(ln.time-ms); }
+                    }
+                    Text {
+                        text: ln.text;
+                        color: ln.active ? #ffffff : ln.near ? #ffffff70 : #ffffff30;
+                        font-size: ln.active ? 26px : 21px;
+                        font-weight: ln.active ? 900 : 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}
