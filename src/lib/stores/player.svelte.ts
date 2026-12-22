@@ -1378,8 +1378,11 @@ class PlayerStore {
     return this.waveExtendPromise;
   }
 
+  private altSourceIndex = 0;
+
   async playTrack(track: Track, list?: Track[], idx?: number, fromWave?: boolean) {
     const seq = ++this.playSeq;
+    this.altSourceIndex = 0;
     if (list) {
       const sameQueue = list === this.queue;
       this.queue = list;
@@ -1452,6 +1455,32 @@ class PlayerStore {
           this.isPlaying = false;
         }
       }
+    } finally {
+      if (seq === this.playSeq) {
+        this.isLoadingTrack = false;
+      }
+    }
+  }
+
+  async switchAudioSource() {
+    const track = this.currentTrack;
+    if (!track) return;
+    const seq = ++this.playSeq;
+    this.altSourceIndex += 1;
+    this.isLoadingTrack = true;
+    this.showToast(`Пробую другой источник аудио (#${this.altSourceIndex})...`);
+    try {
+      const updated = await invoke<Track>('play_track', {
+        track,
+        altIndex: this.altSourceIndex,
+      });
+      if (seq !== this.playSeq) return;
+      this.currentTrack = updated;
+      this.isPlaying = true;
+      this.showToast('Источник аудио переключён');
+    } catch (e) {
+      if (seq !== this.playSeq) return;
+      this.showToast(`Другой источник не найден: ${String(e)}`);
     } finally {
       if (seq === this.playSeq) {
         this.isLoadingTrack = false;

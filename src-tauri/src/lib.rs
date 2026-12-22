@@ -1399,7 +1399,13 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
 }
 
 #[tauri::command]
-async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track) -> Result<Track, String> {
+async fn play_track(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut track: Track,
+    alt_index: Option<usize>,
+) -> Result<Track, String> {
+    let alt = alt_index.unwrap_or(0);
     let my_seq = state.play_seq.fetch_add(1, Ordering::SeqCst) + 1;
     state.audio.stop();
     let settings = state.settings.lock().unwrap().clone();
@@ -1470,12 +1476,14 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
         track.source, track.id, settings.audio_quality, yandex_auth_tag
     );
 
-    let cached = {
+    let cached = if alt == 0 {
         let guard = state.audio_cache.lock().unwrap();
         guard
             .iter()
             .find(|(k, _, _, _)| k == &cache_key)
             .map(|(_, b, c, br)| (b.clone(), c.clone(), *br))
+    } else {
+        None
     };
 
     if track.source == TrackSource::Spotify && track.background_video_url.is_none() {
@@ -1500,6 +1508,15 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
     } else {
         let raw_bytes: Vec<u8> = match track.source {
         TrackSource::Soundcloud => {
+            if alt > 0 {
+                let (fb_bytes, fb_codec, fb_br) =
+                    resolve_soundcloud_fallback_audio(&state, &settings, &track).await?;
+                track.codec = Some(fb_codec);
+                if fb_br.is_some() {
+                    track.bitrate = fb_br;
+                }
+                fb_bytes
+            } else {
             let (sc_c, sc_alt) = sc_clients(&state);
             let mut cid = settings.soundcloud_client_id.clone();
             if cid.is_empty() {
@@ -1562,6 +1579,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                     }
                 }
             }
+            }
         }
         TrackSource::Yandex => {
             let override_url = if settings.fckcensor_enabled {
@@ -1622,7 +1640,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
                 sc_b
             }
         }
-        TrackSource::Spotify => resolve_spotify_audio_bytes(&state, &settings, &mut track, Some(my_seq)).await?,
+        TrackSource::Spotify => resolve_spotify_audio_bytes(&state, &settings, &mut track, Some(my_seq), alt).await?,
         };
         Arc::from(raw_bytes)
     };
@@ -1634,6 +1652,9 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
     {
         const MAX_AUDIO_CACHE_BYTES: usize = 48 * 1024 * 1024;
         let mut guard = state.audio_cache.lock().unwrap();
+        if alt > 0 {
+            guard.retain(|(k, _, _, _)| k != &cache_key);
+        }
         if !guard.iter().any(|(k, _, _, _)| k == &cache_key) {
             guard.push((cache_key, Arc::clone(&bytes), track.codec.clone(), track.bitrate));
             while guard.len() > 3
@@ -1806,7 +1827,7 @@ async fn download_track(
             }
         }
         TrackSource::Spotify => {
-            let b = resolve_spotify_audio_bytes(&state, &settings, &mut track, None).await?;
+            let b = resolve_spotify_audio_bytes(&state, &settings, &mut track, None, 0).await?;
             let codec = track.codec.clone().unwrap_or_else(|| "mp3".to_string());
             (b, codec)
         }
@@ -4554,6 +4575,7 @@ async fn resolve_spotify_audio_bytes(
     settings: &AppSettings,
     track: &mut Track,
     my_seq: Option<u64>,
+    alt_index: usize,
 ) -> Result<Vec<u8>, String> {
     let check_cancelled = || -> Result<(), String> {
         if let Some(seq) = my_seq {
@@ -4592,7 +4614,7 @@ async fn resolve_spotify_audio_bytes(
 
     // 1) Yandex Music with a token: full track / chosen quality (skip if only 30s preview returned).
     let mut ym_preview_fallback: Option<(Vec<u8>, u32, String)> = None;
-    if !settings.yandex_token.is_empty() {
+    if alt_index == 0 && !settings.yandex_token.is_empty() {
         let mut ym_queries = vec![q.as_str()];
         if !q_clean.is_empty() && q_clean != q {
             ym_queries.push(q_clean.as_str());
@@ -4645,7 +4667,7 @@ async fn resolve_spotify_audio_bytes(
     // 2) SoundCloud with strict matching (dual-client DPI/Direct fallback).
     check_cancelled()?;
     let mut sc_preview_fallback: Option<(Vec<u8>, String, Option<String>)> = None;
-    {
+    if alt_index == 0 || alt_index >= 3 {
         let (sc_c, sc_alt) = sc_clients(state);
         let mut cid = settings.soundcloud_client_id.clone();
         if cid.is_empty() {
@@ -4722,7 +4744,7 @@ async fn resolve_spotify_audio_bytes(
 
     // 3) Audius API fallback (free 320 kbps MP3 without subscription)
     check_cancelled()?;
-    {
+    if alt_index == 0 || alt_index >= 3 {
         let (sc_c, sc_alt) = sc_clients(state);
         let mut aud_queries = vec![q.as_str()];
         if !q_clean.is_empty() && q_clean != q {
@@ -4753,6 +4775,7 @@ async fn resolve_spotify_audio_bytes(
     check_cancelled()?;
     {
         let (sc_c, sc_alt) = sc_clients(state);
+        let skip_yt = if alt_index >= 1 { alt_index - 1 } else { 0 };
         let q_yt = if !clean_title.is_empty() {
             format!("{artist_first} {clean_title}").trim().to_string()
         } else {
@@ -4765,6 +4788,7 @@ async fn resolve_spotify_audio_bytes(
         if !yt_queries.contains(&q_third) {
             yt_queries.push(q_third);
         }
+        let mut yt_seen_skip = 0usize;
         for yq in &yt_queries {
             check_cancelled()?;
             for yt_client in [&sc_c, &sc_alt] {
@@ -4773,6 +4797,10 @@ async fn resolve_spotify_audio_bytes(
                         .into_iter()
                         .take(3)
                     {
+                        if yt_seen_skip < skip_yt {
+                            yt_seen_skip += 1;
+                            continue;
+                        }
                         let Some(best) = found.get(idx) else { continue; };
                         if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
                             track.bitrate = Some(160);

@@ -306,7 +306,24 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
     if is_mv {
         score -= 0.22;
     }
-    if cand_art_lower.contains("- topic") || cand_lower.contains("official audio") {
+    let is_fan_lyrics = [
+        "(lyrics)",
+        "[lyrics]",
+        "lyric video",
+        "lyrics video",
+        "sub español",
+        "theme song",
+        "リリックビデオ",
+        "歌詞",
+    ]
+    .iter()
+    .any(|m| cand_lower.contains(m) && !q_lower.contains(m));
+    if is_fan_lyrics {
+        score -= 0.16;
+    }
+    if cand_art_lower.contains("- topic") {
+        score += 0.15;
+    } else if cand_lower.contains("official audio") {
         score += 0.10;
     }
     score.max(0.0)
@@ -538,6 +555,23 @@ mod tests {
                 231_000,
             ),
             Some(2)
+        );
+    }
+
+    #[test]
+    fn prefers_topic_over_fan_lyrics_upload() {
+        let candidates = vec![
+            track("STRANGER THAN HEAVEN - Theme Song by Snoop Dogg (Lyrics)", "FanChannel", 231_000),
+            track("STRANGER THAN HEAVEN", "Snoop Dogg - Topic", 231_000),
+        ];
+        assert_eq!(
+            pick_best_match(
+                &candidates,
+                "STRANGER THAN HEAVEN",
+                "Snoop Dogg, Tori Kelly, Satoshi Fujihara, Ado",
+                231_000,
+            ),
+            Some(1)
         );
     }
 }
