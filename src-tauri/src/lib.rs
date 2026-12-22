@@ -4516,6 +4516,8 @@ async fn resolve_spotify_audio_bytes(
         artist_all
     };
     let q = format!("{artist_first} {}", track.title).trim().to_string();
+    let clean_title = matching::normalize_text(&track.title);
+    let q_clean = format!("{artist_first} {clean_title}").trim().to_string();
     if q.is_empty() {
         return Err("Не удалось определить название трека Spotify".into());
     }
@@ -4523,41 +4525,49 @@ async fn resolve_spotify_audio_bytes(
     // 1) Yandex Music with a token: full track / chosen quality (skip if only 30s preview returned).
     let mut ym_preview_fallback: Option<(Vec<u8>, u32, String)> = None;
     if !settings.yandex_token.is_empty() {
-        if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
-            if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                .and_then(|i| found.get(i))
-            {
-                if let Ok((url, bitrate, codec, flagged_preview)) = yandex::get_stream_url_ex(
-                    &state.ym_client,
-                    &settings.yandex_token,
-                    &best.id,
-                    &settings.audio_quality,
-                )
-                .await
+        let mut ym_queries = vec![q.as_str()];
+        if !q_clean.is_empty() && q_clean != q {
+            ym_queries.push(q_clean.as_str());
+        }
+        'ym_loop: for yq in ym_queries {
+            if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, yq).await {
+                if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                    .and_then(|i| found.get(i))
                 {
-                    if let Ok(resp) = state.ym_client.get(&url).send().await {
-                        if resp.status().is_success() {
-                            if let Ok(b) = resp.bytes().await {
-                                let bytes_vec = b.to_vec();
-                                if is_truncated_preview(&bytes_vec, &codec, track.duration_ms, flagged_preview) {
-                                    ym_preview_fallback = Some((bytes_vec, bitrate, codec));
-                                } else {
-                                    track.bitrate = Some(bitrate);
-                                    track.codec = Some(codec);
-                                    if track.background_video_url.is_none() {
-                                        track.background_video_url = best.background_video_url.clone();
+                    if let Ok((url, bitrate, codec, flagged_preview)) = yandex::get_stream_url_ex(
+                        &state.ym_client,
+                        &settings.yandex_token,
+                        &best.id,
+                        &settings.audio_quality,
+                    )
+                    .await
+                    {
+                        if let Ok(resp) = state.ym_client.get(&url).send().await {
+                            if resp.status().is_success() {
+                                if let Ok(b) = resp.bytes().await {
+                                    let bytes_vec = b.to_vec();
+                                    if is_truncated_preview(&bytes_vec, &codec, track.duration_ms, flagged_preview) {
+                                        ym_preview_fallback = Some((bytes_vec, bitrate, codec));
+                                    } else {
+                                        track.bitrate = Some(bitrate);
+                                        track.codec = Some(codec);
+                                        if track.background_video_url.is_none() {
+                                            track.background_video_url = best.background_video_url.clone();
+                                        }
+                                        return Ok(bytes_vec);
                                     }
-                                    return Ok(bytes_vec);
                                 }
                             }
                         }
                     }
+                    break 'ym_loop;
                 }
             }
         }
     }
 
     // 2) SoundCloud with strict matching (dual-client DPI/Direct fallback).
+    let mut sc_preview_fallback: Option<(Vec<u8>, String, Option<String>)> = None;
     {
         let (sc_c, sc_alt) = sc_clients(state);
         let mut cid = settings.soundcloud_client_id.clone();
@@ -4569,33 +4579,44 @@ async fn resolve_spotify_audio_bytes(
             }
         }
         if !cid.is_empty() {
-            let found_res = match soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, &q).await {
-                Ok(v) => Ok(v),
-                Err(_) => soundcloud::search_tracks(&sc_alt, &cid, &settings.soundcloud_oauth_token, &q).await,
-            };
-            if let Ok(mut found) = found_res {
-                for t in found.iter_mut() {
-                    t.available = true;
-                }
-                if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                    .and_then(|i| found.get(i))
-                {
-                    if let Ok((sc_b, sc_codec)) = soundcloud::fetch_track_audio_bytes_with_fallback(
-                        &sc_c,
-                        Some(&sc_alt),
-                        &cid,
-                        &settings.soundcloud_oauth_token,
-                        &best.id,
-                        best.stream_url.as_deref(),
-                    )
-                    .await
+            let mut sc_queries = vec![q.as_str()];
+            if !q_clean.is_empty() && q_clean != q {
+                sc_queries.push(q_clean.as_str());
+            }
+            'sc_loop: for sq in sc_queries {
+                let found_res = match soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, sq).await {
+                    Ok(v) => Ok(v),
+                    Err(_) => soundcloud::search_tracks(&sc_alt, &cid, &settings.soundcloud_oauth_token, sq).await,
+                };
+                if let Ok(mut found) = found_res {
+                    for t in found.iter_mut() {
+                        t.available = true;
+                    }
+                    if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                        .and_then(|i| found.get(i))
                     {
-                        track.bitrate = Some(128);
-                        track.codec = Some(sc_codec);
-                        if track.background_video_url.is_none() {
-                            track.background_video_url = best.background_video_url.clone();
+                        if let Ok((sc_b, sc_codec)) = soundcloud::fetch_track_audio_bytes_with_fallback(
+                            &sc_c,
+                            Some(&sc_alt),
+                            &cid,
+                            &settings.soundcloud_oauth_token,
+                            &best.id,
+                            best.stream_url.as_deref(),
+                        )
+                        .await
+                        {
+                            if is_truncated_preview(&sc_b, &sc_codec, track.duration_ms, false) {
+                                sc_preview_fallback = Some((sc_b, sc_codec, best.background_video_url.clone()));
+                            } else {
+                                track.bitrate = Some(128);
+                                track.codec = Some(sc_codec);
+                                if track.background_video_url.is_none() {
+                                    track.background_video_url = best.background_video_url.clone();
+                                }
+                                return Ok(sc_b);
+                            }
                         }
-                        return Ok(sc_b);
+                        break 'sc_loop;
                     }
                 }
             }
@@ -4605,19 +4626,39 @@ async fn resolve_spotify_audio_bytes(
     // 3) YouTube Audio fallback (full track for labels/remixes/missing YM+SC releases).
     {
         let (sc_c, sc_alt) = sc_clients(state);
-        for yt_client in [&sc_c, &sc_alt] {
-            if let Ok(found) = youtube::search_tracks(yt_client, &q).await {
-                if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
-                    .and_then(|i| found.get(i))
-                {
-                    if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
-                        track.bitrate = Some(160);
-                        track.codec = Some(yt_codec);
-                        return Ok(yt_b);
+        let q_yt = if !clean_title.is_empty() {
+            format!("{artist_first} {clean_title} audio").trim().to_string()
+        } else {
+            format!("{q} audio")
+        };
+        let mut yt_queries = vec![q_yt.as_str()];
+        if q_yt != q {
+            yt_queries.push(q.as_str());
+        }
+        for yq in yt_queries {
+            for yt_client in [&sc_c, &sc_alt] {
+                if let Ok(found) = youtube::search_tracks(yt_client, yq).await {
+                    if let Some(best) = matching::pick_best_match(&found, &track.title, &artist_all, track.duration_ms)
+                        .and_then(|i| found.get(i))
+                    {
+                        if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
+                            track.bitrate = Some(160);
+                            track.codec = Some(yt_codec);
+                            return Ok(yt_b);
+                        }
                     }
                 }
             }
         }
+    }
+
+    if let Some((b, sc_codec, bg_vid)) = sc_preview_fallback {
+        track.bitrate = Some(128);
+        track.codec = Some(sc_codec);
+        if track.background_video_url.is_none() {
+            track.background_video_url = bg_vid;
+        }
+        return Ok(b);
     }
 
     if let Some((b, bitrate, codec)) = ym_preview_fallback {

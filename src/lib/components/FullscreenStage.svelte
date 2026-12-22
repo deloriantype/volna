@@ -1521,14 +1521,11 @@
     color: #fff;
     cursor: pointer;
     opacity: 0.16;
-    filter: blur(4px);
-    content-visibility: auto;
-    contain-intrinsic-size: auto 64px;
+    filter: blur(4.8px);
     transform: translate3d(0, 0, 0) scale(0.94);
     transform-origin: center center;
     will-change: transform, opacity;
-    contain: layout style;
-    transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1), filter 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .fs-line.near {
     transition:
@@ -1537,26 +1534,30 @@
       filter 0.36s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .fs-line.inactive.near[data-dist='1'] {
-    opacity: 0.38;
-    filter: blur(1.4px);
+    opacity: 0.42;
+    filter: blur(1.6px);
   }
   .fs-line.inactive.near[data-dist='2'] {
-    opacity: 0.25;
-    filter: blur(2.6px);
+    opacity: 0.28;
+    filter: blur(3px);
   }
   .fs-line.inactive.near[data-dist='3'] {
-    opacity: 0.16;
-    filter: blur(4px);
+    opacity: 0.18;
+    filter: blur(4.4px);
   }
   .fs-line.inactive:not(.near) {
     opacity: 0.16;
-    filter: blur(4px);
+    filter: blur(4.8px);
   }
 
-  .fs-lyrics-scroller:hover .fs-line,
-  .fs-lyrics-scroller.user-scrolling .fs-line {
-    opacity: 0.78;
-    filter: blur(0px);
+  .fs-lyrics-scroller:hover .fs-line.inactive,
+  .fs-lyrics-scroller.user-scrolling .fs-line.inactive {
+    opacity: 0.78 !important;
+    filter: blur(0px) !important;
+  }
+
+  .fs-lyrics-scroller:hover .fs-line.inactive:hover {
+    opacity: 0.96 !important;
   }
 
   .fs-line.active {
@@ -1564,7 +1565,7 @@
     filter: blur(0px) !important;
     color: #fff !important;
     transform: translate3d(0, 0, 0) scale(1.12);
-    text-shadow: 0 0 34px var(--dw-glowc), 0 2px 22px rgba(0, 0, 0, 0.65);
+    text-shadow: 0 0 8px rgba(255, 255, 255, 0.32), 0 0 18px var(--dw-glowc);
   }
 
   .lp-pulse .fs-line.active {

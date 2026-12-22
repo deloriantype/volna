@@ -110,6 +110,14 @@ const VARIANT_TOKENS: &[(&str, u32)] = &[
     ("orchestral", 2048),
     ("acapella", 4096),
     ("cappella", 4096),
+    ("tutorial", 8192),
+    ("reaction", 16384),
+    ("parody", 32768),
+    ("snippet", 65536),
+    ("teaser", 65536),
+    ("trailer", 65536),
+    ("concert", 64),
+    ("lesson", 8192),
 ];
 
 const VARIANT_PHRASES: &[(&str, u32)] = &[
@@ -118,6 +126,9 @@ const VARIANT_PHRASES: &[(&str, u32)] = &[
     ("in the style of", 1),
     ("speed up", 128),
     ("piano version", 2048),
+    ("type beat", 8192),
+    ("1 hour", 128),
+    ("slowed + reverb", 128),
 ];
 
 fn variant_flags(s: &str) -> u32 {
@@ -179,8 +190,48 @@ pub fn candidate_score(candidate: &Track, title: &str, artist: &str, duration_ms
         .join(" ");
     let c_artist = normalize_text(&cand_artists);
 
-    let title_sim = similarity(&q_title, &c_title);
-    if title_sim < 0.5 {
+    let calc_title_sim = |qt: &str, ct: &str| -> f32 {
+        let ta = tokens(qt);
+        let tb = tokens(ct);
+        if ta.is_empty() || tb.is_empty() {
+            return 0.0;
+        }
+        let inter = ta.intersection(&tb).count() as f32;
+        let union = ta.union(&tb).count() as f32;
+        0.65 * (inter / union.max(1.0)) + 0.35 * (inter / ta.len() as f32)
+    };
+    let mut title_sim = calc_title_sim(&q_title, &c_title);
+    for sep in [" - ", " — "] {
+        if let Some((left, right)) = title.split_once(sep) {
+            let nl = normalize_text(left);
+            let nr = normalize_text(right);
+            if !nl.is_empty() {
+                title_sim = title_sim.max(calc_title_sim(&nl, &c_title));
+            }
+            if !nr.is_empty() {
+                title_sim = title_sim.max(calc_title_sim(&nr, &c_title));
+            }
+        }
+    }
+    if !q_artist.is_empty() && !q_title.is_empty() {
+        let art_toks = tokens(&q_artist);
+        let title_toks = tokens(&q_title);
+        let stripped: Vec<&str> = c_title
+            .split_whitespace()
+            .filter(|w| !art_toks.contains(w) || title_toks.contains(w))
+            .collect();
+        if !stripped.is_empty() && stripped.len() < c_title.split_whitespace().count() {
+            let ta = title_toks;
+            let tb: HashSet<&str> = stripped.into_iter().collect();
+            let inter = ta.intersection(&tb).count() as f32;
+            let union = ta.union(&tb).count() as f32;
+            let sim2 = 0.65 * (inter / union.max(1.0)) + 0.35 * (inter / ta.len() as f32);
+            if sim2 > title_sim {
+                title_sim = sim2;
+            }
+        }
+    }
+    if title_sim < 0.65 {
         return 0.0;
     }
     let artist_sim = if q_artist.is_empty() {
@@ -395,5 +446,11 @@ mod tests {
         assert_eq!(pick_best_match(&candidates, "Song", "Artist", 200_000), None);
         let ok = vec![track("Song", "Artist", 203_000)];
         assert_eq!(pick_best_match(&ok, "Song", "Artist", 200_000), Some(0));
+    }
+
+    #[test]
+    fn rejects_short_title_inside_different_song() {
+        let candidates = vec![track("Run This Town", "Artist", 200_000)];
+        assert_eq!(pick_best_match(&candidates, "Run", "Artist", 200_000), None);
     }
 }
