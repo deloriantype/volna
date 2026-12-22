@@ -28,7 +28,19 @@
   } from 'lucide-svelte';
   import { player, formatDurationReadable } from '../stores/player.svelte';
   import { cloud } from '../stores/cloud.svelte';
+  import { ACHIEVEMENTS, achievements, type AchievementDef } from '../stores/achievements.svelte';
   import TrackRow from '../components/TrackRow.svelte';
+
+  const achById = new Map<string, AchievementDef>(ACHIEVEMENTS.map((a) => [a.id, a]));
+  function resolveEquipped(ids?: string[]): AchievementDef[] {
+    if (!Array.isArray(ids)) return [];
+    const out: AchievementDef[] = [];
+    for (const id of ids) {
+      const def = achById.get(id);
+      if (def) out.push(def);
+    }
+    return out;
+  }
 
   let subTab = $state<'popular' | 'recommended' | 'new' | 'people'>('popular');
   let searchQ = $state('');
@@ -237,15 +249,15 @@
             <div class="u-sub">
               Ачивок: {prof.user.achievements_count} • Плейлистов: {prof.playlists.length} • Лайков: {prof.liked_total ?? prof.liked_tracks.length} • Прослушано: {formatDurationReadable(prof.user.total_seconds || 0)}
             </div>
-            {#if (prof.user.custom_badges?.length ?? 0) > 0 || prof.user.equipped_badges.length > 0}
+            {#if (prof.user.custom_badges?.length ?? 0) > 0 || resolveEquipped(prof.user.equipped_badges).length > 0}
               <div class="badges-row">
                 {#each prof.user.custom_badges ?? [] as cb}
                   <span class="cbadge" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66" title={cb.description || cb.label}>
                     {cb.icon} {cb.label}
                   </span>
                 {/each}
-                {#each prof.user.equipped_badges as b}
-                  <span class="b-chip">{b}</span>
+                {#each resolveEquipped(prof.user.equipped_badges) as a}
+                  <span class="b-chip r-{a.rarity}" title="{a.title} — {a.desc}">{a.icon} {a.badgeLabel || a.title}</span>
                 {/each}
               </div>
             {/if}
@@ -364,12 +376,15 @@
               <h1>{cloud.user.username}</h1>
             </button>
             <div class="u-sub">Volna ID подключён • синхронизация ачивок, лайков и плейлистов</div>
-            {#if (cloud.user.custom_badges?.length ?? 0) > 0}
+            {#if (cloud.user.custom_badges?.length ?? 0) > 0 || resolveEquipped(achievements.equipped.length ? achievements.equipped : cloud.user.equipped_badges).length > 0}
               <div class="badges-row">
                 {#each cloud.user.custom_badges ?? [] as cb}
                   <span class="cbadge" style="color:{cb.color};background:{cb.color}22;border-color:{cb.color}66" title={cb.description || cb.label}>
                     {cb.icon} {cb.label}
                   </span>
+                {/each}
+                {#each resolveEquipped(achievements.equipped.length ? achievements.equipped : cloud.user.equipped_badges) as a}
+                  <span class="b-chip r-{a.rarity}" title="{a.title} — {a.desc}">{a.icon} {a.badgeLabel || a.title}</span>
                 {/each}
               </div>
             {/if}
@@ -495,6 +510,13 @@
                 <div class="uc-info">
                   <div class="uc-name">{u.username}</div>
                   <div class="uc-sub">Хочет добавить тебя в друзья</div>
+                  {#if resolveEquipped(u.equipped_badges).length > 0}
+                    <div class="uc-badges">
+                      {#each resolveEquipped(u.equipped_badges) as a}
+                        <span class="b-chip sm r-{a.rarity}" title="{a.title} — {a.desc}">{a.icon} {a.badgeLabel || a.title}</span>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               </button>
               <button type="button" class="cta sm" onclick={() => cloud.acceptFriendRequest(u.id)} title="Принять">
@@ -532,6 +554,13 @@
                     {u.username}
                   </div>
                   <div class="uc-sub">♥ {u.liked_count} лайков{fj ? ` • В Jam (${fj})` : ''}</div>
+                  {#if resolveEquipped(u.equipped_badges).length > 0}
+                    <div class="uc-badges">
+                      {#each resolveEquipped(u.equipped_badges) as a}
+                        <span class="b-chip sm r-{a.rarity}" title="{a.title} — {a.desc}">{a.icon} {a.badgeLabel || a.title}</span>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               </button>
               {#if fj}
@@ -569,6 +598,13 @@
                 <div class="uc-info">
                   <div class="uc-name">{u.username}</div>
                   <div class="uc-sub">Ожидает подтверждения</div>
+                  {#if resolveEquipped(u.equipped_badges).length > 0}
+                    <div class="uc-badges">
+                      {#each resolveEquipped(u.equipped_badges) as a}
+                        <span class="b-chip sm r-{a.rarity}" title="{a.title} — {a.desc}">{a.icon} {a.badgeLabel || a.title}</span>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               </button>
               <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Отменить заявку">
@@ -602,6 +638,13 @@
                 <div class="uc-info">
                   <div class="uc-name">{u.username}</div>
                   <div class="uc-sub">♥ {u.liked_count} лайков</div>
+                  {#if resolveEquipped(u.equipped_badges).length > 0}
+                    <div class="uc-badges">
+                      {#each resolveEquipped(u.equipped_badges) as a}
+                        <span class="b-chip sm r-{a.rarity}" title="{a.title} — {a.desc}">{a.icon} {a.badgeLabel || a.title}</span>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               </button>
               {#if cloud.user && cloud.user.id !== u.id}
@@ -850,7 +893,17 @@
   .u-av img { width: 100%; height: 100%; object-fit: cover; }
   .hero-actions { margin-top: 6px; }
   .badges-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .b-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.1); }
+  .b-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.16); color: #f3f4f6;
+  }
+  .b-chip.sm { font-size: 10px; padding: 1px 7px; }
+  .b-chip.r-common { background: rgba(148,163,184,0.16); border-color: rgba(148,163,184,0.34); color: #e2e8f0; }
+  .b-chip.r-rare { background: rgba(59,130,246,0.18); border-color: rgba(96,165,250,0.45); color: #bfdbfe; }
+  .b-chip.r-epic { background: rgba(168,85,247,0.2); border-color: rgba(192,132,252,0.48); color: #e9d5ff; }
+  .b-chip.r-legendary { background: rgba(245,158,11,0.2); border-color: rgba(251,191,36,0.52); color: #fde68a; }
+  .uc-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .cbadge {
     display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700;
     padding: 2px 9px; border-radius: 999px; border: 1px solid;
