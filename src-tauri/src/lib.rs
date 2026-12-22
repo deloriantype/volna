@@ -3472,9 +3472,120 @@ async fn complete_browser_auth(
     }
 }
 
+static YM_DEVICE_AUTH_SEQ: AtomicU64 = AtomicU64::new(0);
+
 #[tauri::command]
-async fn open_yandex_auth(app: AppHandle, use_popup: Option<bool>) -> Result<(), String> {
+async fn open_yandex_auth(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    use_popup: Option<bool>,
+) -> Result<(), String> {
     if use_popup != Some(true) {
+        let client = state.ym_client.clone();
+        let resp = client
+            .post("https://oauth.yandex.ru/device/code")
+            .form(&[("client_id", "23cabbbdc6cd418abb4b39c32c41195d")])
+            .send()
+            .await;
+
+        if let Ok(r) = resp {
+            if r.status().is_success() {
+                if let Ok(v) = r.json::<serde_json::Value>().await {
+                    let device_code = v
+                        .get("device_code")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let user_code = v
+                        .get("user_code")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let verification_url = v
+                        .get("verification_url")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("https://ya.ru/device")
+                        .to_string();
+                    let interval = v.get("interval").and_then(|x| x.as_u64()).unwrap_or(5).clamp(3, 10);
+                    let expires_in = v.get("expires_in").and_then(|x| x.as_u64()).unwrap_or(300);
+
+                    if !device_code.is_empty() && !user_code.is_empty() {
+                        let open_url = format!(
+                            "{}?user_code={}",
+                            verification_url,
+                            url_encode(&user_code)
+                        );
+                        open_in_system_browser(&open_url)?;
+                        let _ = app.emit(
+                            "yandex-device-code",
+                            serde_json::json!({
+                                "user_code": user_code,
+                                "verification_url": verification_url,
+                                "expires_in": expires_in,
+                            }),
+                        );
+
+                        let seq = YM_DEVICE_AUTH_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+                        let app_c = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let deadline = tokio::time::Instant::now()
+                                + std::time::Duration::from_secs(expires_in.min(600));
+                            loop {
+                                tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
+                                if YM_DEVICE_AUTH_SEQ.load(Ordering::SeqCst) != seq
+                                    || tokio::time::Instant::now() >= deadline
+                                {
+                                    break;
+                                }
+                                let st = app_c.state::<AppState>();
+                                let ym_c = st.ym_client.clone();
+                                let poll_res = ym_c
+                                    .post("https://oauth.yandex.ru/token")
+                                    .form(&[
+                                        ("grant_type", "device_code"),
+                                        ("code", device_code.as_str()),
+                                        ("client_id", "23cabbbdc6cd418abb4b39c32c41195d"),
+                                        ("client_secret", "53bc75238f0c4d08a118e51fe9203300"),
+                                    ])
+                                    .send()
+                                    .await;
+
+                                let Ok(resp) = poll_res else {
+                                    continue;
+                                };
+                                let Ok(body) = resp.json::<serde_json::Value>().await else {
+                                    continue;
+                                };
+                                if let Some(tok) = body
+                                    .get("access_token")
+                                    .and_then(|x| x.as_str())
+                                    .filter(|s| !s.is_empty())
+                                {
+                                    let _ = complete_yandex_token(&app_c, tok.to_string()).await;
+                                    break;
+                                }
+                                let err = body
+                                    .get("error")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or("");
+                                if err == "authorization_pending" || err == "slow_down" || err.is_empty() {
+                                    continue;
+                                }
+                                let desc = body
+                                    .get("error_description")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or(err);
+                                let _ = app_c.emit("yandex-auth-error", desc.to_string());
+                                break;
+                            }
+                        });
+
+                        return Ok(());
+                    }
+                }
+            }
+        }
+
         return open_in_system_browser(
             "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d",
         );

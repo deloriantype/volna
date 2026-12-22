@@ -386,6 +386,7 @@ class PlayerStore {
   private consecutiveErrors = 0;
   private prevVolume = 0.8;
   private autoUpdateChecked = false;
+  ymDeviceCode = $state<{ user_code: string; verification_url: string; expires_in?: number } | null>(null);
   likedIds = $state.raw<Set<string>>(new Set());
   likedYm = $state.raw<Track[]>([]);
   likedSc = $state.raw<Track[]>([]);
@@ -542,7 +543,15 @@ class PlayerStore {
       }
     });
 
+    await listen<{ user_code: string; verification_url: string; expires_in?: number }>(
+      'yandex-device-code',
+      (ev) => {
+        this.ymDeviceCode = ev.payload;
+      }
+    );
+
     await listen<{ token: string; account: YandexAccountInfo }>('yandex-auth-success', (ev) => {
+      this.ymDeviceCode = null;
       this.account = ev.payload.account;
       if (this.settings) {
         this.settings = { ...this.settings, yandex_token: ev.payload.token };
@@ -553,6 +562,7 @@ class PlayerStore {
     });
 
     await listen<string>('yandex-auth-error', (ev) => {
+      this.ymDeviceCode = null;
       this.showToast(`Ошибка входа Яндекс ID: ${ev.payload}`);
     });
 

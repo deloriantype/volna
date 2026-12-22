@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X, RefreshCw, DownloadCloud, LogIn, LogOut, ShieldCheck, Copy, Zap, Plus, Trash2, ChevronDown } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import {
     player,
     type AppSettings,
@@ -595,15 +596,37 @@
               </div>
               {#if pendingAuth === 'yandex'}
                 <div class="browser-auth-box">
-                  <div class="browser-auth-hint">
-                    Открыто в вашем браузере. Если расширение Volna Redirect не установлено, вставьте итоговую ссылку или токен ниже:
-                  </div>
-                  <div class="row-inline">
-                    <input bind:value={authPaste} placeholder="https://...#access_token=... или y0_..." />
-                    <button class="sec-btn" disabled={authBusy || !authPaste.trim()} onclick={() => submitBrowserAuth('yandex')}>
-                      {authBusy ? 'Проверка...' : 'Подтвердить'}
-                    </button>
-                  </div>
+                  {#if player.ymDeviceCode}
+                    <div class="browser-auth-hint">
+                      Браузер открыт! Подтвердите вход с кодом ниже (токен подхватится автоматически без расширений):
+                    </div>
+                    <div class="device-code-row">
+                      <span class="device-code-val">{player.ymDeviceCode.user_code}</span>
+                      <button
+                        type="button"
+                        class="sec-btn"
+                        onclick={async () => {
+                          if (player.ymDeviceCode) {
+                            await writeText(player.ymDeviceCode.user_code);
+                            player.showToast('Код скопирован');
+                          }
+                        }}
+                      >
+                        <Copy size={13} /> Копировать
+                      </button>
+                    </div>
+                    <div class="browser-auth-hint">Ожидание подтверждения в браузере...</div>
+                  {:else}
+                    <div class="browser-auth-hint">
+                      Открыто в вашем браузере. Если расширение Volna Redirect не установлено, вставьте итоговую ссылку или токен ниже:
+                    </div>
+                    <div class="row-inline">
+                      <input bind:value={authPaste} placeholder="https://...#access_token=... или y0_..." />
+                      <button class="sec-btn" disabled={authBusy || !authPaste.trim()} onclick={() => submitBrowserAuth('yandex')}>
+                        {authBusy ? 'Проверка...' : 'Подтвердить'}
+                      </button>
+                    </div>
+                  {/if}
                   <button type="button" class="link-fallback" onclick={() => player.loginYandex(true)}>
                     Открыть во встроенном окне
                   </button>
@@ -1624,6 +1647,25 @@
 
   .link-fallback:hover {
     color: #fff;
+  }
+
+  .device-code-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(255, 219, 77, 0.08);
+    border: 1px solid rgba(255, 219, 77, 0.28);
+  }
+
+  .device-code-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: #ffdb4d;
   }
 
   .dot-on.dot-off {
