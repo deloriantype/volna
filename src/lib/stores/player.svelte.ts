@@ -1629,27 +1629,8 @@ class PlayerStore {
     }
   }
 
-  getTrackRedirectUrl(track: Track): string {
-    if (track.source === 'yandex') {
-      const cleanId = track.id.replace(/^ym:/, '');
-      return `https://deloriantype.github.io/volna/open.html?s=yandex&id=${encodeURIComponent(cleanId)}`;
-    }
-    if (track.source === 'spotify') {
-      const cleanId = track.id.replace(/^sp:/, '').replace(/^spotify:track:/, '');
-      return `https://deloriantype.github.io/volna/open.html?s=spotify&id=${encodeURIComponent(cleanId)}`;
-    }
-    const cleanId = track.id.replace(/^sc:/, '');
-    if (/^\d+$/.test(cleanId)) {
-      return `https://deloriantype.github.io/volna/open.html?s=soundcloud&id=${encodeURIComponent(cleanId)}`;
-    }
-    if (track.share_url && track.share_url.trim().length > 0) {
-      return `https://deloriantype.github.io/volna/open.html?url=${encodeURIComponent(track.share_url.trim())}`;
-    }
-    return `https://deloriantype.github.io/volna/open.html?s=soundcloud&id=${encodeURIComponent(cleanId)}`;
-  }
-
   async shareTrack(track: Track) {
-    const url = this.getTrackRedirectUrl(track);
+    const url = this.getTrackShareUrl(track);
     try {
       await writeText(url);
     } catch {
