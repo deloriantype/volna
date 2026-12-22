@@ -4,6 +4,7 @@ export interface Env {
   JWT_SECRET: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_BOT_USERNAME?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
 }
@@ -55,7 +56,17 @@ function b64urlDecode(str: string): Uint8Array {
   return out;
 }
 
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 async function signJwt(sub: string, secret: string): Promise<string> {
+  if (!secret) throw new Error('JWT_SECRET is not configured');
   const enc = new TextEncoder();
   const header = b64url(enc.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
   const payload = b64url(
@@ -64,7 +75,7 @@ async function signJwt(sub: string, secret: string): Promise<string> {
   const data = `${header}.${payload}`;
   const key = await crypto.subtle.importKey(
     'raw',
-    enc.encode(secret || 'volna-dev-secret'),
+    enc.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
@@ -74,13 +85,16 @@ async function signJwt(sub: string, secret: string): Promise<string> {
 }
 
 async function verifyJwt(token: string, secret: string): Promise<string | null> {
+  if (!secret) return null;
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
+    const header = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
+    if (header?.alg !== 'HS256') return null;
     const enc = new TextEncoder();
     const key = await crypto.subtle.importKey(
       'raw',
-      enc.encode(secret || 'volna-dev-secret'),
+      enc.encode(secret),
       { name: 'HMAC', hash: 'SHA-256' },
       false,
       ['verify']
@@ -93,7 +107,9 @@ async function verifyJwt(token: string, secret: string): Promise<string | null> 
     );
     if (!ok) return null;
     const payload = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
-    if (!payload.sub || (payload.exp && payload.exp < Math.floor(Date.now() / 1000))) return null;
+    if (!payload.sub || typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
     return String(payload.sub);
   } catch {
     return null;
@@ -117,7 +133,7 @@ async function hashPassword(password: string, existingSalt?: string): Promise<st
 async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [salt] = stored.split('.');
   if (!salt) return false;
-  return (await hashPassword(password, salt)) === stored;
+  return timingSafeEqual(await hashPassword(password, salt), stored);
 }
 
 function publicUser(u: UserRow) {
@@ -163,8 +179,8 @@ export default {
         const email = (body.email || '').trim().toLowerCase();
         const password = body.password || '';
         const username = (body.username || email.split('@')[0] || 'Слушатель').trim().slice(0, 32);
-        if (!email.includes('@') || password.length < 6) {
-          return json({ error: 'Нужен корректный email и пароль от 6 символов' }, 400);
+        if (!email.includes('@') || password.length < 6 || password.length > 128) {
+          return json({ error: 'Нужен корректный email и пароль от 6 до 128 символов' }, 400);
         }
         const exists = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
         if (exists) return json({ error: 'Этот email уже зарегистрирован' }, 409);
@@ -182,8 +198,12 @@ export default {
       if (path === '/auth/email/login' && req.method === 'POST') {
         const body = (await req.json()) as { email?: string; password?: string };
         const email = (body.email || '').trim().toLowerCase();
+        const password = body.password || '';
+        if (password.length > 128) {
+          return json({ error: 'Неверный email или пароль' }, 401);
+        }
         const user = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<UserRow>();
-        if (!user || !user.password_hash || !(await verifyPassword(body.password || '', user.password_hash))) {
+        if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
           return json({ error: 'Неверный email или пароль' }, 401);
         }
         const token = await signJwt(user.id, env.JWT_SECRET);
@@ -201,6 +221,12 @@ export default {
       }
 
       if (path === '/webhook/telegram' && req.method === 'POST') {
+        if (env.TELEGRAM_WEBHOOK_SECRET) {
+          const gotSecret = req.headers.get('X-Telegram-Bot-Api-Secret-Token') || '';
+          if (!timingSafeEqual(gotSecret, env.TELEGRAM_WEBHOOK_SECRET)) {
+            return json({ error: 'Forbidden' }, 403);
+          }
+        }
         const update = (await req.json()) as {
           message?: {
             chat: { id: number };
@@ -213,7 +239,7 @@ export default {
         if (msg && msg.from && text.startsWith('/start login_')) {
           const nonce = text.slice('/start login_'.length).trim();
           const row = await env.DB.prepare(
-            'SELECT nonce FROM auth_nonces WHERE nonce = ? AND provider = ? AND expires_at > ?'
+            'SELECT nonce FROM auth_nonces WHERE nonce = ? AND provider = ? AND expires_at > ? AND token IS NULL'
           ).bind(nonce, 'telegram', now).first();
           if (row) {
             const tgId = String(msg.from.id);
@@ -248,9 +274,12 @@ export default {
 
       // ── Discord OAuth2 Auth ──
       if (path === '/auth/discord/start' && req.method === 'GET') {
-        const nonce = url.searchParams.get('nonce') || crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+        const rawNonce = url.searchParams.get('nonce') || '';
+        const nonce = /^[a-zA-Z0-9_-]{20,64}$/.test(rawNonce)
+          ? rawNonce
+          : crypto.randomUUID().replace(/-/g, '').slice(0, 24);
         await env.DB.prepare(
-          'INSERT OR REPLACE INTO auth_nonces (nonce, provider, expires_at) VALUES (?, ?, ?)'
+          'INSERT OR IGNORE INTO auth_nonces (nonce, provider, expires_at) VALUES (?, ?, ?)'
         ).bind(nonce, 'discord', now + 600).run();
         const cid = env.DISCORD_CLIENT_ID || '';
         const redirectUri = `${url.origin}/auth/discord/callback`;
@@ -263,6 +292,12 @@ export default {
         const nonce = url.searchParams.get('state') || '';
         if (!code || !nonce || !env.DISCORD_CLIENT_SECRET || !env.DISCORD_CLIENT_ID) {
           return html('<h2>Ошибка авторизации Discord</h2>', 400);
+        }
+        const pendingNonce = await env.DB.prepare(
+          'SELECT nonce FROM auth_nonces WHERE nonce = ? AND provider = ? AND expires_at > ? AND token IS NULL'
+        ).bind(nonce, 'discord', now).first();
+        if (!pendingNonce) {
+          return html('<h2>Сессия входа устарела или уже использована</h2>', 400);
         }
         const tokRes = await fetch('https://discord.com/api/oauth2/token', {
           method: 'POST',
@@ -306,6 +341,7 @@ export default {
 
       if (path === '/auth/poll' && req.method === 'GET') {
         const nonce = url.searchParams.get('nonce') || '';
+        await env.DB.prepare('DELETE FROM auth_nonces WHERE expires_at < ?').bind(now).run().catch(() => {});
         const row = await env.DB.prepare('SELECT * FROM auth_nonces WHERE nonce = ?').bind(nonce).first<{
           token: string | null;
           user_id: string | null;
@@ -314,6 +350,7 @@ export default {
         if (!row || row.expires_at < now) return json({ status: 'expired' });
         if (!row.token || !row.user_id) return json({ status: 'pending' });
         const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first<UserRow>();
+        await env.DB.prepare('DELETE FROM auth_nonces WHERE nonce = ?').bind(nonce).run().catch(() => {});
         return json({ status: 'done', token: row.token, user: user ? publicUser(user) : null });
       }
 
@@ -329,14 +366,27 @@ export default {
         if (!user) return json({ error: 'Unauthorized' }, 401);
         const body = (await req.json()) as {
           username?: string;
-          equipped_badges?: string[];
+          equipped_badges?: unknown[];
           achievements?: Record<string, unknown>;
         };
         const nextName = body.username ? body.username.trim().slice(0, 32) : user.username;
-        const nextBadges = Array.isArray(body.equipped_badges)
-          ? JSON.stringify(body.equipped_badges.slice(0, 3))
-          : user.equipped_badges;
-        const nextAch = body.achievements ? JSON.stringify(body.achievements) : user.achievements_json;
+        let nextBadges = user.equipped_badges;
+        if (Array.isArray(body.equipped_badges)) {
+          const cleanBadges = body.equipped_badges
+            .filter((b): b is string => typeof b === 'string')
+            .map((b) => b.trim().slice(0, 40))
+            .filter(Boolean)
+            .slice(0, 3);
+          nextBadges = JSON.stringify(cleanBadges);
+        }
+        let nextAch = user.achievements_json;
+        if (body.achievements && typeof body.achievements === 'object' && !Array.isArray(body.achievements)) {
+          const serialized = JSON.stringify(body.achievements);
+          if (serialized.length > 32768) {
+            return json({ error: 'Achievements payload too large' }, 400);
+          }
+          nextAch = serialized;
+        }
         await env.DB.prepare(
           'UPDATE users SET username = ?, equipped_badges = ?, achievements_json = ? WHERE id = ?'
         ).bind(nextName, nextBadges, nextAch, user.id).run();
@@ -398,9 +448,15 @@ export default {
         const title = (body.title || '').trim().slice(0, 80);
         const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 500) : [];
         if (!title || tracks.length === 0) return json({ error: 'Нужно название и хотя бы 1 трек' }, 400);
+        const rawCover = typeof body.cover_url === 'string' ? body.cover_url.trim() : '';
+        const coverUrl = rawCover === '' || (rawCover.startsWith('https://') && rawCover.length <= 500) ? rawCover : '';
+        const tracksJson = JSON.stringify(tracks);
+        if (tracksJson.length > 524288) {
+          return json({ error: 'Плейлист слишком большой (максимум 512 КБ)' }, 400);
+        }
 
         const id = crypto.randomUUID().slice(0, 12);
-        const tags = (body.tags || []).map((t) => t.trim().replace(/^#/, '')).filter(Boolean).slice(0, 8);
+        const tags = (body.tags || []).map((t) => String(t).trim().replace(/^#/, '')).filter(Boolean).slice(0, 8);
         await env.DB.prepare(
           'INSERT INTO community_playlists (id, author_id, author_name, author_badges, title, description, cover_url, tags_json, tracks_json, track_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         ).bind(
@@ -410,9 +466,9 @@ export default {
           user.equipped_badges || '[]',
           title,
           (body.description || '').trim().slice(0, 240),
-          body.cover_url || '',
+          coverUrl,
           JSON.stringify(tags),
-          JSON.stringify(tracks),
+          tracksJson,
           tracks.length,
           now
         ).run();
@@ -431,13 +487,18 @@ export default {
         if (!action && req.method === 'DELETE') {
           const user = await requireUser(req, env);
           if (!user) return json({ error: 'Unauthorized' }, 401);
-          await env.DB.prepare('DELETE FROM community_playlists WHERE id = ? AND author_id = ?')
+          const delRes = await env.DB.prepare('DELETE FROM community_playlists WHERE id = ? AND author_id = ?')
             .bind(plId, user.id).run();
+          if ((delRes.meta?.changes ?? 0) > 0) {
+            await env.DB.prepare('DELETE FROM playlist_likes WHERE playlist_id = ?').bind(plId).run().catch(() => {});
+          }
           return json({ ok: true });
         }
         if (action === 'like' && req.method === 'POST') {
           const user = await requireUser(req, env);
           if (!user) return json({ error: 'Войдите в Volna ID' }, 401);
+          const plExists = await env.DB.prepare('SELECT id FROM community_playlists WHERE id = ?').bind(plId).first();
+          if (!plExists) return json({ error: 'Плейлист не найден' }, 404);
           const existing = await env.DB.prepare(
             'SELECT 1 FROM playlist_likes WHERE playlist_id = ? AND user_id = ?'
           ).bind(plId, user.id).first();
@@ -480,7 +541,8 @@ export default {
 
       return json({ error: 'Not Found' }, 404);
     } catch (err) {
-      return json({ error: String(err) }, 500);
+      console.error(err);
+      return json({ error: 'Internal Server Error' }, 500);
     }
   },
 };
@@ -505,13 +567,16 @@ export class JamRoom {
     if (req.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });
     }
+    if (this.sessions.size >= 50) {
+      return new Response('Room full', { status: 429 });
+    }
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     server.accept();
 
     const url = new URL(req.url);
-    const name = (url.searchParams.get('name') || 'Слушатель').slice(0, 28);
-    const isHost = url.searchParams.get('host') === '1' || this.sessions.size === 0;
+    const name = (url.searchParams.get('name') || 'Слушатель').trim().slice(0, 28) || 'Слушатель';
+    const isHost = this.sessions.size === 0;
     this.sessions.set(server, { name, isHost });
 
     server.send(JSON.stringify({ type: 'state', ...this.roomState, members: this.memberList() }));
@@ -519,7 +584,9 @@ export class JamRoom {
 
     server.addEventListener('message', (ev) => {
       try {
-        const msg = JSON.parse(String(ev.data)) as {
+        const rawData = String(ev.data);
+        if (rawData.length > 16384) return;
+        const msg = JSON.parse(rawData) as {
           type: string;
           track?: unknown;
           isPlaying?: boolean;
@@ -536,7 +603,9 @@ export class JamRoom {
         } else if (msg.type === 'sync_state' && canControl) {
           if (msg.track !== undefined) this.roomState.track = msg.track;
           if (msg.isPlaying !== undefined) this.roomState.isPlaying = msg.isPlaying;
-          if (msg.positionSec !== undefined) this.roomState.positionSec = msg.positionSec;
+          if (msg.positionSec !== undefined && typeof msg.positionSec === 'number') {
+            this.roomState.positionSec = msg.positionSec;
+          }
           this.roomState.updatedAtMs = Date.now();
           this.broadcast({ type: 'state', ...this.roomState, members: this.memberList() }, server);
         }
@@ -544,7 +613,12 @@ export class JamRoom {
     });
 
     server.addEventListener('close', () => {
+      const leaving = this.sessions.get(server);
       this.sessions.delete(server);
+      if (leaving?.isHost && this.sessions.size > 0) {
+        const next = this.sessions.values().next().value;
+        if (next) next.isHost = true;
+      }
       this.broadcast({ type: 'members', members: this.memberList() });
     });
 

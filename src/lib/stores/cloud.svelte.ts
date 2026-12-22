@@ -83,7 +83,9 @@ class CloudStore {
     const resp = await fetch(`${this.apiUrl}${path}`, { ...init, headers });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data.error || `HTTP ${resp.status}`);
+      const err = new Error(data.error || `HTTP ${resp.status}`) as Error & { status?: number };
+      err.status = resp.status;
+      throw err;
     }
     return data as T;
   }
@@ -100,8 +102,10 @@ class CloudStore {
     try {
       const res = await this.req<{ user: CloudUser }>('/me');
       this.user = res.user;
-    } catch {
-      this.logout();
+    } catch (e) {
+      if ((e as { status?: number })?.status === 401) {
+        this.logout();
+      }
     }
   }
 
@@ -147,7 +151,9 @@ class CloudStore {
   }
 
   startDiscordAuth() {
-    const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     this.openUrl(`${this.apiUrl}/auth/discord/start?nonce=${encodeURIComponent(nonce)}`);
     this.startPollingNonce(nonce);
   }

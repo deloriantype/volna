@@ -308,6 +308,130 @@ pub async fn get_related_tracks(
     Ok(tracks)
 }
 
+fn norm_artist_key(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_lowercase()
+}
+
+fn split_sc_artist_list(raw: &str) -> Vec<String> {
+    let stop_re = Regex::new(r"(?i)\s*(?:[\(\[]\s*)?(?:\bprod\.?\b|\bprod\s+by\b|\bbeat\s+by\b|\bremix\b|\bslowed\b|\bsped\s+up\b|\bnightcore\b|\bbass\s+boosted\b|\||//).*$").unwrap();
+    let cleaned = stop_re.replace(raw, "");
+    let sep_re = Regex::new(r"(?i)\s*(?:,|&|;|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bw/\b)\s*|\s*\+\s*").unwrap();
+    let mut out = Vec::new();
+    for part in sep_re.split(cleaned.trim()) {
+        let name = part
+            .trim()
+            .trim_start_matches('+')
+            .trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | '"' | '\''))
+            .trim();
+        let low = name.to_lowercase();
+        if name.chars().count() < 2
+            || matches!(
+                low.as_str(),
+                "prod" | "remix" | "edit" | "vip" | "demo" | "snippet" | "leak" | "with"
+            )
+            || name.chars().all(|c| c.is_ascii_digit())
+        {
+            continue;
+        }
+        out.push(name.to_string());
+    }
+    out
+}
+
+pub fn extract_sc_artists(v: &Value, raw_title: &str) -> Vec<Artist> {
+    let user = v.get("user");
+    let uploader_name = user
+        .and_then(|u| u.get("username"))
+        .and_then(|n| n.as_str())
+        .unwrap_or("SoundCloud Artist")
+        .trim()
+        .to_string();
+    let uploader_id = user
+        .and_then(|u| u.get("id"))
+        .and_then(|i| i.as_u64())
+        .map(|n| n.to_string())
+        .unwrap_or_default();
+    let uploader_key = norm_artist_key(&uploader_name);
+
+    let mut artists: Vec<Artist> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    let mut push_artist = |name: String, prefer_uploader_id: bool| {
+        let key = name.trim().to_lowercase();
+        if key.is_empty() || !seen.insert(key) {
+            return;
+        }
+        let id = if prefer_uploader_id
+            && !uploader_id.is_empty()
+            && !uploader_key.is_empty()
+            && norm_artist_key(&name) == uploader_key
+        {
+            uploader_id.clone()
+        } else {
+            format!("scname:{}", name.trim())
+        };
+        artists.push(Artist {
+            id,
+            name: name.trim().to_string(),
+            cover_url: None,
+        });
+    };
+
+    let pub_artist = v
+        .pointer("/publisher_metadata/artist")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if let Some(pa) = pub_artist {
+        let parsed = split_sc_artist_list(pa);
+        if parsed.is_empty() {
+            push_artist(pa.to_string(), true);
+        } else {
+            for name in parsed {
+                push_artist(name, true);
+            }
+        }
+    } else {
+        push_artist(uploader_name.clone(), true);
+    }
+
+    // Extract feats from title:
+    // 1) Bracketed: (feat. A), [ft. A & B], (+akiko!), (+akiko! +boba)
+    let bracket_re = Regex::new(r"(?i)[\(\[]\s*(?:(?:feat\.?|ft\.?|featuring|w/|with)\s+|\+)([^\)\]]+)[\)\]]").unwrap();
+    for cap in bracket_re.captures_iter(raw_title) {
+        if let Some(m) = cap.get(1) {
+            for name in split_sc_artist_list(m.as_str()) {
+                push_artist(name, false);
+            }
+        }
+    }
+
+    // 2) Unbracketed after removing bracketed chunks: "track feat. A", "track +akiko!", "track + akiko! + boba"
+    let without_brackets = Regex::new(r"[\(\[][^\)\]]*[\)\]]").unwrap().replace_all(raw_title, " ");
+    let feat_tail_re = Regex::new(r"(?i)(?:^|\s)(?:feat\.?|ft\.?|featuring|w/)\s+(.+)$").unwrap();
+    if let Some(cap) = feat_tail_re.captures(&without_brackets) {
+        if let Some(m) = cap.get(1) {
+            for name in split_sc_artist_list(m.as_str()) {
+                push_artist(name, false);
+            }
+        }
+    }
+    let plus_tail_re = Regex::new(r"(?:^|\s)\+\s*([^\s].+)$").unwrap();
+    if let Some(cap) = plus_tail_re.captures(&without_brackets) {
+        if let Some(m) = cap.get(1) {
+            for name in split_sc_artist_list(m.as_str()) {
+                push_artist(name, false);
+            }
+        }
+    }
+
+    artists
+}
+
 pub fn parse_sc_track(v: &Value) -> Option<Track> {
     let raw_id = v.get("id").and_then(|i| i.as_u64())?;
     let title = v
@@ -316,16 +440,7 @@ pub fn parse_sc_track(v: &Value) -> Option<Track> {
         .unwrap_or("Untitled")
         .to_string();
     let user = v.get("user");
-    let artist_name = user
-        .and_then(|u| u.get("username"))
-        .and_then(|n| n.as_str())
-        .unwrap_or("SoundCloud Artist")
-        .to_string();
-    let artist_id = user
-        .and_then(|u| u.get("id"))
-        .and_then(|i| i.as_u64())
-        .map(|n| n.to_string())
-        .unwrap_or_default();
+    let artists = extract_sc_artists(v, &title);
 
     let cover_url = v
         .get("artwork_url")
@@ -376,11 +491,7 @@ pub fn parse_sc_track(v: &Value) -> Option<Track> {
         source: TrackSource::Soundcloud,
         title,
         version: None,
-        artists: vec![Artist {
-            id: artist_id,
-            name: artist_name,
-            cover_url: None,
-        }],
+        artists,
         album: None,
         cover_url,
         duration_ms,
@@ -905,11 +1016,19 @@ pub async fn get_artist_detail(
     oauth_token: &str,
     user_id: &str,
 ) -> Result<ArtistDetail> {
+    let resolved_id = if let Some(name) = user_id.strip_prefix("scname:") {
+        search_artist_id(client, client_id, oauth_token, name)
+            .await?
+            .ok_or_else(|| anyhow!("Артист «{name}» не найден на SoundCloud"))?
+    } else {
+        user_id.to_string()
+    };
+
     let mut u_req = client
-        .get(format!("{SC_API_V2}/users/{user_id}"))
+        .get(format!("{SC_API_V2}/users/{resolved_id}"))
         .query(&[("client_id", client_id)]);
     let mut t_req = client
-        .get(format!("{SC_API_V2}/users/{user_id}/tracks"))
+        .get(format!("{SC_API_V2}/users/{resolved_id}/tracks"))
         .query(&[("client_id", client_id), ("limit", "40")]);
     if !oauth_token.trim().is_empty() {
         let auth = format!("OAuth {oauth_token}");
@@ -992,7 +1111,7 @@ pub async fn get_artist_detail(
     }
 
     Ok(ArtistDetail {
-        id: user_id.to_string(),
+        id: resolved_id,
         source: TrackSource::Soundcloud,
         name,
         cover_url,
@@ -1036,6 +1155,7 @@ pub async fn search_artist_id(
         return Ok(None);
     };
     let needle = q.to_lowercase();
+    let needle_norm = norm_artist_key(q);
     let mut exact: Option<(String, u64)> = None;
     let mut contains: Option<(String, u64)> = None;
     let mut first: Option<String> = None;
@@ -1054,12 +1174,19 @@ pub async fn search_artist_id(
             .unwrap_or("")
             .trim()
             .to_lowercase();
+        let permalink = item
+            .get("permalink")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        let uname_norm = norm_artist_key(&uname);
         let followers = item.get("followers_count").and_then(|v| v.as_u64()).unwrap_or(0);
-        if uname == needle {
+        if uname == needle || permalink == needle || (!needle_norm.is_empty() && uname_norm == needle_norm) {
             if exact.as_ref().is_none_or(|(_, f)| followers > *f) {
                 exact = Some((id, followers));
             }
-        } else if (uname.contains(&needle) || needle.contains(&uname))
+        } else if (uname.contains(&needle) || needle.contains(&uname) || (!needle_norm.is_empty() && uname_norm.contains(&needle_norm)))
             && contains.as_ref().is_none_or(|(_, f)| followers > *f)
         {
             contains = Some((id, followers));
@@ -1377,5 +1504,44 @@ mod tests {
 
         let dec = decrypt_aes128_cbc_segment(buf, &key, &iv).expect("decrypt should succeed");
         assert_eq!(dec, plain);
+    }
+
+    #[test]
+    fn parse_sc_plus_feat_and_publisher_artist() {
+        let v1 = serde_json::json!({
+            "id": 101,
+            "title": "track name +akiko!",
+            "user": { "id": 11, "username": "mainuser" }
+        });
+        let t1 = parse_sc_track(&v1).unwrap();
+        assert_eq!(t1.artists.len(), 2);
+        assert_eq!(t1.artists[0].name, "mainuser");
+        assert_eq!(t1.artists[0].id, "11");
+        assert_eq!(t1.artists[1].name, "akiko!");
+        assert_eq!(t1.artists[1].id, "scname:akiko!");
+
+        let v2 = serde_json::json!({
+            "id": 102,
+            "title": "song (+akiko! & boba) [prod. xyz]",
+            "user": { "id": 22, "username": "reupload_acc" },
+            "publisher_metadata": { "artist": "Real Artist" }
+        });
+        let t2 = parse_sc_track(&v2).unwrap();
+        assert_eq!(t2.artists.len(), 3);
+        assert_eq!(t2.artists[0].name, "Real Artist");
+        assert_eq!(t2.artists[0].id, "scname:Real Artist");
+        assert_eq!(t2.artists[1].name, "akiko!");
+        assert_eq!(t2.artists[2].name, "boba");
+
+        let v3 = serde_json::json!({
+            "id": 103,
+            "title": "anthem (feat. Guest One)",
+            "user": { "id": 33, "username": "Artist Main" },
+            "publisher_metadata": { "artist": "Artist Main" }
+        });
+        let t3 = parse_sc_track(&v3).unwrap();
+        assert_eq!(t3.artists.len(), 2);
+        assert_eq!(t3.artists[0].id, "33");
+        assert_eq!(t3.artists[1].name, "Guest One");
     }
 }
