@@ -49,6 +49,7 @@
   let jamInput = $state('');
   let serverOpen = $state(false);
   let serverInput = $state(cloud.apiUrl);
+  let avatarPreview = $state<{ url: string; name: string } | null>(null);
 
   // Auth modal
   let authOpen = $state(false);
@@ -237,13 +238,20 @@
 
       <div class="comm-hero liquid-glass">
         <div class="user-row" style="width:100%">
-          <div class="u-av lg">
-            {#if prof.user.avatar_url}
+          {#if prof.user.avatar_url}
+            <button
+              type="button"
+              class="u-av lg clickable"
+              onclick={() => (avatarPreview = { url: prof.user.avatar_url, name: prof.user.username })}
+              title="Открыть аватарку"
+            >
               <img src={prof.user.avatar_url} alt={prof.user.username} />
-            {:else}
+            </button>
+          {:else}
+            <div class="u-av lg">
               <span>{prof.user.username.slice(0, 1).toUpperCase()}</span>
-            {/if}
-          </div>
+            </div>
+          {/if}
           <div style="flex:1;min-width:180px">
             <h1>{prof.user.username}</h1>
             <div class="u-sub">
@@ -875,6 +883,25 @@
   </div>
 {/if}
 
+{#if avatarPreview}
+  <div
+    class="av-lb-bg"
+    role="dialog"
+    aria-modal="true"
+    tabindex="-1"
+    onclick={() => (avatarPreview = null)}
+    onkeydown={(e) => e.key === 'Escape' && (avatarPreview = null)}
+  >
+    <div class="av-lb-card" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <button type="button" class="av-lb-close" onclick={() => (avatarPreview = null)} title="Закрыть">
+        <X size={18} />
+      </button>
+      <img src={avatarPreview.url} alt={avatarPreview.name} />
+      <div class="av-lb-name">{avatarPreview.name}</div>
+    </div>
+  </div>
+{/if}
+
 <style>
   .comm-view { display: flex; flex-direction: column; gap: 18px; }
   .comm-hero { border-radius: 20px; padding: 22px 24px; display: flex; gap: 20px; flex-wrap: wrap; align-items: stretch; }
@@ -889,6 +916,27 @@
     display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px; flex-shrink: 0;
   }
   .u-av.lg { width: 72px; height: 72px; font-size: 26px; }
+  .u-av.clickable { border: none; padding: 0; cursor: zoom-in; transition: transform 0.15s ease; }
+  .u-av.clickable:hover { transform: scale(1.05); }
+  .av-lb-bg {
+    position: fixed; inset: 0; z-index: 9700;
+    background: rgba(5, 7, 12, 0.84); backdrop-filter: blur(12px);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .av-lb-card {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  }
+  .av-lb-card img {
+    max-width: min(86vw, 480px); max-height: 78vh; border-radius: 22px;
+    object-fit: contain; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .av-lb-name { font-size: 15px; font-weight: 800; color: #fff; }
+  .av-lb-close {
+    position: absolute; top: -12px; right: -12px; width: 34px; height: 34px; border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(18, 20, 30, 0.92); color: #fff;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
   .u-av.sm { width: 42px; height: 42px; font-size: 16px; }
   .u-av img { width: 100%; height: 100%; object-fit: cover; }
   .hero-actions { margin-top: 6px; }

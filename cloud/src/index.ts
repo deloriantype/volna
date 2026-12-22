@@ -15,7 +15,7 @@ export interface Env {
 }
 
 const ALL_ACHIEVEMENT_IDS = [
-  'warm_up_5m','first_wave','meloman_10h','meloman_50h','meloman_100h','headphones_legend','ears_of_steel_500h','sound_god_1000h','night_shift','night_owl_5h','night_watch','dead_inside_50h','early_bird_1h','coffee_vibes_10h','weekend_warrior_5h','tracks_10','tracks_100','tracks_1000','stuck_record','officially_dolboeb','repeat_maniac_50','bipolar_skips_25','skip_machine_200','skip_god_1000','vibe_killer_10','vibe_killer_50','neighbors_hate_1','neighbors_hate_15','mute_ninja_10','mute_ninja_50','pause_master_50','pause_master_300','shuffle_dj_10','repeat_lover_10','eq_wizard_1','audiophile_flac','betterinfo_spy','copy_pasta_5','hoarder_dl_1','hoarder_dl_20','cover_art_lover','stalker_50','photo_viewer_5','night_poet','volna_id_login','jam_first','party_dj','jam_king_25','jam_host_1','jam_host_10','jam_guest_1','jam_guest_10','jam_crowd_3','jam_crowd_5','jam_democracy','community_star','community_producer_5','community_liker_1','community_liker_15','community_saver_1','share_dealer_1','share_dealer_25','ym_listener_25','ym_listener_300','sp_listener_25','sp_listener_300','sc_listener_10','sc_listener_100','sc_listener_500','multiverse','dpi_hacker','sc_feat_hunter','wave_rider_1','wave_rider_20','fckcensor_fan','album_explorer_10','first_like','collector_50','collector_200','collector_500','collector_1000','archivist_2000','collector_5000','first_playlist','curator_playlists','curator_10','explorer_artists','explorer_150','fs_first','fs_20','stage_first','stage_10','stage_50','lyrics_reader_1','lyrics_reader_25','search_detective_10','search_detective_100','zen_master','style_changer','badge_flexer','bug_snitch_1','bug_uncle_2','bug_free_qa_3','bug_crash_hunter_5','bug_dev_nightmare_10','bug_breaker_20','bug_dushnila_50','ticket_hello_1','ticket_talk_3','ticket_psychologist_10','ticket_spam_25','ticket_resident_50','ticket_twitch_100','ticket_fixed_itself_1','ticket_false_alarm_3','ticket_fixer_5','ticket_closer_10','troll_victim_1','troll_rat_3','troll_clown_5','meme_skip_1','meme_skip_5','meme_skip_10','meme_skip_50','meme_skip_100','meme_skip_350','meme_skip_500','meme_skip_1500','meme_skip_3000','meme_skip_5000','meme_fast_1','meme_fast_3','meme_fast_5','meme_fast_20','meme_fast_35','meme_fast_100','meme_fast_250','meme_fast_500','meme_pause_1','meme_pause_5','meme_pause_15','meme_pause_25','meme_pause_100','meme_pause_200','meme_pause_500','meme_pause_1000','meme_volmax_3','meme_volmax_5','meme_volmax_10','meme_volmax_25','meme_volmax_50','meme_volmax_100','meme_mute_1','meme_mute_3','meme_mute_5','meme_mute_25','meme_mute_100','meme_mute_250','meme_rep_3','meme_rep_5','meme_rep_10','meme_rep_15','meme_rep_20','meme_rep_40','meme_rep_75','meme_rep_100','meme_shuf_1','meme_shuf_3','meme_shuf_25','meme_shuf_50','meme_shuf_100','meme_repmode_1','meme_repmode_3','meme_repmode_25','meme_repmode_50','soc_jchat_1','soc_jchat_5','soc_jchat_15','soc_jchat_50','soc_jchat_100','soc_jchat_250','soc_jchat_500','soc_kick_1','soc_kick_3','soc_kick_10','soc_kick_25','soc_kicked_1','soc_kicked_3','soc_kicked_5','soc_kicked_10','soc_friend_1','soc_friend_3','soc_friend_10','soc_friend_25','soc_friend_50','soc_prof_1','soc_prof_5','soc_prof_15','soc_prof_50','soc_prof_100','soc_prof_250','soc_jam_3','soc_jam_10','soc_jam_50','soc_jam_100','lis_play_1','lis_play_5','lis_play_25','lis_play_50','lis_play_250','lis_play_500','lis_play_2500','lis_play_5000','lis_play_10000','lis_night_10m','lis_night_30m','lis_night_2h','lis_night_10h','lis_night_30h','lis_night_100h','lis_morn_10m','lis_morn_2h','lis_morn_5h','lis_morn_20h','lis_wknd_1h','lis_wknd_10h','lis_wknd_30h','lis_tot_30m','lis_tot_5h','lis_tot_25h','lis_tot_100h_2','lis_tot_200h','col_like_5','col_like_15','col_like_30','col_like_100','col_like_300','col_like_750','col_like_1500','col_like_3000','col_like_10000','src_1','src_3','src_25','src_50','src_250','src_500','wav_5','wav_50','wav_100',
+  'warm_up_5m','first_wave','meloman_10h','meloman_50h','meloman_100h','headphones_legend','ears_of_steel_500h','sound_god_1000h','night_shift','night_owl_5h','night_watch','dead_inside_50h','early_bird_1h','coffee_vibes_10h','weekend_warrior_5h','tracks_10','tracks_100','tracks_1000','stuck_record','officially_dolboeb','repeat_maniac_50','bipolar_skips_25','skip_machine_200','skip_god_1000','vibe_killer_10','vibe_killer_50','neighbors_hate_1','neighbors_hate_15','mute_ninja_10','mute_ninja_50','pause_master_50','pause_master_300','shuffle_dj_10','repeat_lover_10','eq_wizard_1','audiophile_flac','betterinfo_spy','copy_pasta_5','hoarder_dl_1','hoarder_dl_20','cover_art_lover','stalker_50','photo_viewer_5','night_poet','volna_id_login','jam_first','party_dj','jam_king_25','jam_host_1','jam_host_10','jam_guest_1','jam_guest_10','jam_crowd_3','jam_crowd_5','jam_democracy','community_star','community_producer_5','community_liker_1','community_liker_15','community_saver_1','share_dealer_1','share_dealer_25','ym_listener_25','ym_listener_300','sp_listener_25','sp_listener_300','sc_listener_10','sc_listener_100','sc_listener_500','multiverse','dpi_hacker','sc_feat_hunter','wave_rider_1','wave_rider_20','fckcensor_fan','album_explorer_10','first_like','collector_50','collector_200','collector_500','collector_1000','archivist_2000','collector_5000','first_playlist','curator_playlists','curator_10','explorer_artists','explorer_150','fs_first','fs_20','stage_first','stage_10','stage_50','lyrics_reader_1','lyrics_reader_25','search_detective_10','search_detective_100','zen_master','style_changer','badge_flexer','bug_snitch_1','bug_uncle_2','bug_free_qa_3','bug_crash_hunter_5','bug_dev_nightmare_10','bug_breaker_20','bug_dushnila_50','ticket_hello_1','ticket_talk_3','ticket_psychologist_10','ticket_spam_25','ticket_resident_50','ticket_twitch_100','ticket_fixed_itself_1','ticket_false_alarm_3','ticket_fixer_5','ticket_closer_10','troll_victim_1','troll_rat_3','troll_clown_5','meme_skip_1','meme_skip_5','meme_skip_10','meme_skip_50','meme_skip_100','meme_skip_350','meme_skip_500','meme_skip_1500','meme_skip_3000','meme_skip_5000','meme_fast_1','meme_fast_3','meme_fast_5','meme_fast_20','meme_fast_35','meme_fast_100','meme_fast_250','meme_fast_500','meme_pause_1','meme_pause_5','meme_pause_15','meme_pause_25','meme_pause_100','meme_pause_200','meme_pause_500','meme_pause_1000','meme_volmax_3','meme_volmax_5','meme_volmax_10','meme_volmax_25','meme_volmax_50','meme_volmax_100','meme_mute_1','meme_mute_3','meme_mute_5','meme_mute_25','meme_mute_100','meme_mute_250','meme_rep_3','meme_rep_5','meme_rep_10','meme_rep_15','meme_rep_20','meme_rep_40','meme_rep_75','meme_rep_100','meme_shuf_1','meme_shuf_3','meme_shuf_25','meme_shuf_50','meme_shuf_100','meme_repmode_1','meme_repmode_3','meme_repmode_25','meme_repmode_50','soc_jchat_1','soc_jchat_5','soc_jchat_15','soc_jchat_50','soc_jchat_100','soc_jchat_250','soc_jchat_500','soc_kick_1','soc_kick_3','soc_kick_10','soc_kick_25','soc_kicked_1','soc_kicked_3','soc_kicked_5','soc_kicked_10','soc_friend_1','soc_friend_3','soc_friend_10','soc_friend_25','soc_friend_50','soc_prof_1','soc_prof_5','soc_prof_15','soc_prof_50','soc_prof_100','soc_prof_250','soc_jam_3','soc_jam_10','soc_jam_50','soc_jam_100','lis_play_1','lis_play_5','lis_play_25','lis_play_50','lis_play_250','lis_play_500','lis_play_2500','lis_play_5000','lis_play_10000','lis_night_10m','lis_night_30m','lis_night_2h','lis_night_10h','lis_night_30h','lis_night_100h','lis_morn_10m','lis_morn_2h','lis_morn_5h','lis_morn_20h','lis_wknd_1h','lis_wknd_10h','lis_wknd_30h','lis_tot_30m','lis_tot_5h','lis_tot_25h','lis_tot_100h_2','lis_tot_200h','col_like_5','col_like_15','col_like_30','col_like_100','col_like_300','col_like_750','col_like_1500','col_like_3000','col_like_10000','src_1','src_3','src_25','src_50','src_250','src_500','wav_5','wav_50','wav_100','serega_pirat_1','serega_pirat_knight','dynasty_1','dynasty_knight',
 ];
 
 interface UserRow {
@@ -186,6 +186,38 @@ async function getAdminAuth(req: Request, env: Env): Promise<{ ok: boolean; user
   const user = await requireUser(req, env);
   if (isUserAdmin(user)) return { ok: true, user: user! };
   return { ok: false };
+}
+
+const STAFF_VOICE_ROOMS = [
+  { id: 'staff-hq', name: '🎙️ Штаб' },
+  { id: 'staff-reports', name: '🐞 Разбор репортов' },
+  { id: 'staff-chill', name: '☕ Чилл' },
+];
+
+async function getModAuthFromToken(
+  token: string,
+  env: Env,
+): Promise<{ ok: boolean; role: 'admin' | 'mod'; user?: UserRow } | null> {
+  const tok = token.trim();
+  if (!tok) return null;
+  if (env.ADMIN_SECRET && timingSafeEqual(tok, env.ADMIN_SECRET)) {
+    return { ok: true, role: 'admin' };
+  }
+  if (tok.startsWith('vmod_')) {
+    const user = await env.DB.prepare("SELECT * FROM users WHERE mod_token = ? AND mod_token != ''")
+      .bind(tok).first<UserRow>();
+    if (user && isUserMod(user)) {
+      return { ok: true, role: isUserAdmin(user) ? 'admin' : 'mod', user };
+    }
+    return null;
+  }
+  const uid = await verifyJwt(tok, env.JWT_SECRET);
+  if (!uid) return null;
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(uid).first<UserRow>();
+  if (user && isUserMod(user)) {
+    return { ok: true, role: isUserAdmin(user) ? 'admin' : 'mod', user };
+  }
+  return null;
 }
 
 async function getModAuth(req: Request, env: Env): Promise<{ ok: boolean; role: 'admin' | 'mod'; user?: UserRow } | null> {
@@ -917,6 +949,7 @@ export default {
           chunk_index?: number;
           total_chunks?: number;
           total_count?: number;
+          force?: boolean;
         };
         const chunkIndex = Math.floor(Number(body.chunk_index ?? 0));
         const totalChunks = Math.floor(Number(body.total_chunks ?? 1));
@@ -924,6 +957,10 @@ export default {
           return json({ error: 'Некорректный индекс чанка' }, 400);
         }
         const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 300) : [];
+        const declaredTotal = Math.max(0, Math.min(15000, Math.floor(Number(body.total_count ?? tracks.length))));
+        if (!body.force && (user.liked_count || 0) > 50 && declaredTotal < Math.floor((user.liked_count || 0) * 0.3)) {
+          return json({ ok: true, skipped: 'shrink_guard', existing: user.liked_count });
+        }
         const serialized = JSON.stringify(tracks);
         if (serialized.length > 450_000) {
           return json({ error: 'Чанк лайков слишком большой' }, 400);
@@ -2103,6 +2140,42 @@ export default {
 </html>`);
       }
 
+      if (path === '/mod/voice/rooms' && req.method === 'GET') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const rooms = await Promise.all(
+          STAFF_VOICE_ROOMS.map(async (r) => {
+            try {
+              const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(`__VOLNA_VOICE_${r.id}__`));
+              const res = await stub.fetch('https://voice/voice/status');
+              const data = (await res.json().catch(() => ({ count: 0, peers: [] }))) as { count: number; peers: unknown[] };
+              return { id: r.id, name: r.name, count: data.count || 0, peers: data.peers || [] };
+            } catch {
+              return { id: r.id, name: r.name, count: 0, peers: [] };
+            }
+          })
+        );
+        return json({ rooms });
+      }
+
+      const modVoiceWs = path.match(/^\/mod\/voice\/([a-z0-9-]+)\/ws$/);
+      if (modVoiceWs) {
+        const roomId = modVoiceWs[1];
+        if (!STAFF_VOICE_ROOMS.some((r) => r.id === roomId)) {
+          return json({ error: 'Unknown voice room' }, 404);
+        }
+        const tok = (url.searchParams.get('token') || '').trim();
+        const staff = await getModAuthFromToken(tok, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(`__VOLNA_VOICE_${roomId}__`));
+        const headers = new Headers(req.headers);
+        headers.set('X-User-Id', staff.user?.id || 'admin');
+        headers.set('X-User-Name', staff.user?.username || 'Admin');
+        headers.set('X-User-Avatar', staff.user?.avatar_url || '');
+        headers.set('X-User-Role', staff.role);
+        return stub.fetch(new Request('https://voice/voice/ws', { headers }));
+      }
+
       // ── Volna Jam ──
       if (path === '/jam/create' && req.method === 'POST') {
         const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2147,6 +2220,10 @@ export default {
 export class JamRoom {
   private sessions = new Map<WebSocket, { id: string; userId: string; name: string; isHost: boolean; isCreator: boolean }>();
   private liveSessions = new Map<WebSocket, { userId: string; username: string; jamCode: string | null }>();
+  private voiceSessions = new Map<
+    WebSocket,
+    { peerId: string; userId: string; name: string; avatar: string; role: string; muted: boolean; cam: boolean; deafened: boolean }
+  >();
   private remoteStates = new Map<string, { state: unknown; updatedAt: number; username: string }>();
   private chatHistory: { id: string; name: string; text: string; isHost: boolean; ts: number }[] = [];
   private roomState: {
@@ -2165,6 +2242,91 @@ export class JamRoom {
 
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
+
+    if (url.pathname === '/voice/status') {
+      const peers = Array.from(this.voiceSessions.values());
+      return new Response(JSON.stringify({ count: peers.length, peers }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (url.pathname === '/voice/ws') {
+      if (req.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected WebSocket', { status: 426 });
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+
+      const peerId = crypto.randomUUID().slice(0, 10);
+      const userId = req.headers.get('X-User-Id') || peerId;
+      const name = (req.headers.get('X-User-Name') || 'Модератор').slice(0, 32);
+      const avatar = req.headers.get('X-User-Avatar') || '';
+      const role = req.headers.get('X-User-Role') || 'mod';
+
+      const peerMeta = { peerId, userId, name, avatar, role, muted: false, cam: false, deafened: false };
+      const existingPeers = Array.from(this.voiceSessions.values());
+      this.voiceSessions.set(server, peerMeta);
+
+      server.send(JSON.stringify({ type: 'voice_welcome', peerId, peers: existingPeers }));
+      for (const ws of this.voiceSessions.keys()) {
+        if (ws === server) continue;
+        try { ws.send(JSON.stringify({ type: 'voice_peer_joined', peer: peerMeta })); } catch {}
+      }
+
+      server.addEventListener('message', (ev) => {
+        try {
+          const msg = JSON.parse(String(ev.data)) as {
+            type?: string;
+            to?: string;
+            data?: unknown;
+            muted?: boolean;
+            cam?: boolean;
+            deafened?: boolean;
+            t?: unknown;
+          };
+          const me = this.voiceSessions.get(server);
+          if (!me) return;
+          if (msg.type === 'ping') {
+            try { server.send(JSON.stringify({ type: 'pong', t: msg.t ?? null })); } catch {}
+            return;
+          }
+          if (msg.type === 'voice_state') {
+            if (typeof msg.muted === 'boolean') me.muted = msg.muted;
+            if (typeof msg.cam === 'boolean') me.cam = msg.cam;
+            if (typeof msg.deafened === 'boolean') me.deafened = msg.deafened;
+            const raw = JSON.stringify({ type: 'voice_state', peerId: me.peerId, muted: me.muted, cam: me.cam, deafened: me.deafened });
+            for (const ws of this.voiceSessions.keys()) {
+              if (ws === server) continue;
+              try { ws.send(raw); } catch {}
+            }
+            return;
+          }
+          if (msg.type === 'signal' && msg.to) {
+            for (const [targetWs, targetMeta] of this.voiceSessions.entries()) {
+              if (targetMeta.peerId === msg.to) {
+                try { targetWs.send(JSON.stringify({ type: 'signal', from: me.peerId, data: msg.data })); } catch {}
+                break;
+              }
+            }
+          }
+        } catch {}
+      });
+
+      const cleanupVoice = () => {
+        const left = this.voiceSessions.get(server);
+        if (!left) return;
+        this.voiceSessions.delete(server);
+        const raw = JSON.stringify({ type: 'voice_peer_left', peerId: left.peerId });
+        for (const ws of this.voiceSessions.keys()) {
+          try { ws.send(raw); } catch {}
+        }
+      };
+      server.addEventListener('close', cleanupVoice);
+      server.addEventListener('error', cleanupVoice);
+
+      return new Response(null, { status: 101, webSocket: client });
+    }
 
     if (url.pathname === '/internal/online') {
       const map: Record<string, { jamCode: string | null; username: string }> = {};

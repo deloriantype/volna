@@ -18,6 +18,28 @@
   </div>
 {/if}
 
+{#if achievements.specialPopup}
+  {@const sp = achievements.specialPopup}
+  <div
+    class="sp-bg"
+    role="dialog"
+    aria-modal="true"
+    tabindex="-1"
+    onclick={() => achievements.dismissSpecialPopup()}
+    onkeydown={(e) => e.key === 'Escape' && achievements.dismissSpecialPopup()}
+  >
+    <div class="sp-card liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <div class="sp-icon">{sp.icon}</div>
+      <div class="sp-kicker">ОСОБОЕ ПОСВЯЩЕНИЕ</div>
+      <div class="sp-title">{sp.title}</div>
+      <div class="sp-text">{sp.text}</div>
+      <button type="button" class="sp-btn" onclick={() => achievements.dismissSpecialPopup()}>
+        Принять титул ⚔️
+      </button>
+    </div>
+  </div>
+{/if}
+
 <style>
   .ach-toast {
     position: fixed;
@@ -78,5 +100,68 @@
   @keyframes achSlideIn {
     from { opacity: 0; transform: translateX(24px) scale(0.96); }
     to { opacity: 1; transform: translateX(0) scale(1); }
+  }
+  .sp-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 9800;
+    background: rgba(5, 7, 12, 0.78);
+    backdrop-filter: blur(12px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .sp-card {
+    width: min(440px, 100%);
+    padding: 26px 24px;
+    border-radius: 22px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    background: rgba(16, 18, 28, 0.96);
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    box-shadow: 0 24px 64px rgba(250, 204, 21, 0.22);
+    animation: achSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sp-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 34px;
+    background: rgba(250, 204, 21, 0.14);
+    border: 1px solid rgba(250, 204, 21, 0.35);
+  }
+  .sp-kicker {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: #fbbf24;
+  }
+  .sp-title {
+    font-size: 20px;
+    font-weight: 900;
+    color: #fff;
+  }
+  .sp-text {
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.86);
+  }
+  .sp-btn {
+    margin-top: 6px;
+    padding: 10px 20px;
+    border-radius: 999px;
+    border: none;
+    background: #fbbf24;
+    color: #111;
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
   }
 </style>

@@ -586,6 +586,14 @@ class CloudStore {
 
   async syncLikedTracks(manual = false) {
     if (!this.token || !this.user || this.syncingLikes) return;
+    if (
+      !manual &&
+      ((player.account && !player.likedLoaded.yandex) ||
+        (player.spAccount && !player.likedLoaded.spotify) ||
+        (player.scAccount && !player.likedLoaded.soundcloud))
+    ) {
+      return;
+    }
     this.syncingLikes = true;
     try {
       if (manual) {
@@ -644,6 +652,7 @@ class CloudStore {
             chunk_index: i,
             total_chunks: totalChunks,
             total_count: compact.length,
+            force: manual,
           }),
         });
       }
@@ -1618,7 +1627,7 @@ class CloudStore {
         category: payload.category,
         message: payload.message,
         contact: payload.contact,
-        version: '0.2.25',
+        version: '0.2.26',
         meta: {
           platforms: plats,
           dpi: player.settings?.dpi_bypass_enabled ?? true,

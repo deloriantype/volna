@@ -1437,6 +1437,8 @@ class PlayerStore {
       source: track.source,
       codec: track.codec,
       fckcensor: track.fckcensor_applied,
+      title: track.title,
+      artists: track.artists.map((a) => a.name).join(' '),
     });
     if (list) {
       const sameQueue = list === this.queue;

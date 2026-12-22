@@ -72,6 +72,7 @@ class AchievementsStore {
   equipped = $state<string[]>([]);
   toastQueue = $state<AchievementDef[]>([]);
   currentToast = $derived(this.toastQueue[0] ?? null);
+  specialPopup = $state<{ icon: string; title: string; text: string } | null>(null);
 
   private lastTrackKey = '';
   private repeatStreak = 0;
@@ -504,9 +505,13 @@ class AchievementsStore {
     }
   }
 
+  dismissSpecialPopup() {
+    this.specialPopup = null;
+  }
+
   recordTrackPlay(
     trackKey: string,
-    meta?: { source?: string; codec?: string | null; fckcensor?: boolean }
+    meta?: { source?: string; codec?: string | null; fckcensor?: boolean; title?: string; artists?: string }
   ) {
     if (!trackKey) return;
     if (trackKey === this.lastTrackKey) {
@@ -546,6 +551,30 @@ class AchievementsStore {
     }
     if (meta?.fckcensor) {
       this.setProgress('fckcensor_fan', 1);
+    }
+
+    const hay = `${meta?.artists || ''} ${meta?.title || ''}`.toLowerCase();
+    if (/сер[её]га\s*пират|ser(?:eg|yog)a\s*pirat/i.test(hay)) {
+      const n = this.incCounter('serega_pirat');
+      this.syncMetric('serega_pirat', n);
+      if (n === 6) {
+        this.specialPopup = {
+          icon: '⚔️',
+          title: 'Посвящение в рыцари!',
+          text: 'Ты послушал Серёгу Пирата больше 5 раз и теперь официально посвящён в рыцари круглого долбоёба с отвратительным музыкальным вкусом!',
+        };
+      }
+    }
+    if (/(династи[яию]|dynasty)/i.test(hay) && /(madk[i1]d|мэдкид|vil+iat|виль+ят|вилиат)/i.test(hay)) {
+      const n = this.incCounter('dynasty_plays');
+      this.syncMetric('dynasty_plays', n);
+      if (n === 6) {
+        this.specialPopup = {
+          icon: '🛡️',
+          title: 'Посвящение в рыцари Династии!',
+          text: 'Ты послушал «Династию» больше 5 раз и теперь официально посвящён в рыцари круглого долбоёба с отвратительным музыкальным вкусом!',
+        };
+      }
     }
   }
 
