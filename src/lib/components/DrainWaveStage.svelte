@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, Play, Pause, SkipBack, SkipForward, Heart, Shuffle, Repeat } from 'lucide-svelte';
+  import { X, Play, Pause, SkipBack, SkipForward, Heart, Shuffle, Repeat, Volume1, Volume2, VolumeX } from 'lucide-svelte';
   import { player, formatTime, type Track } from '../stores/player.svelte';
   import {
     ANIMS,
@@ -35,6 +35,58 @@
   let seekPreviewRatio = $state<number | null>(null);
   let bottomControlsHover = $state(false);
   let hudText = $state('');
+
+  const volValue = $derived(player.settings?.volume ?? 0.8);
+  const volPct = $derived(Math.round(volValue * 100));
+  let lastVolBeforeMute = $state(0.8);
+  let volHover = $state(false);
+  let volDragging = $state(false);
+  let volWheelOpen = $state(false);
+  let volWheelTimer: ReturnType<typeof setTimeout> | null = null;
+  const volOpen = $derived(volHover || volDragging || volWheelOpen);
+
+  function toggleMute() {
+    if (volValue > 0) {
+      lastVolBeforeMute = volValue;
+      player.setVolume(0);
+    } else {
+      player.setVolume(lastVolBeforeMute > 0.02 ? lastVolBeforeMute : 0.8);
+    }
+  }
+
+  function onVolInput(e: Event) {
+    const v = Number((e.currentTarget as HTMLInputElement).value);
+    if (Number.isFinite(v)) {
+      player.setVolume(v);
+    }
+  }
+
+  function onVolWheel(e: WheelEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    const next = Math.min(1, Math.max(0, Math.round((volValue + step) * 100) / 100));
+    player.setVolume(next);
+    volWheelOpen = true;
+    if (volWheelTimer) clearTimeout(volWheelTimer);
+    volWheelTimer = setTimeout(() => {
+      volWheelOpen = false;
+      volWheelTimer = null;
+    }, 1100);
+  }
+
+  $effect(() => {
+    if (!volDragging) return;
+    const endDrag = () => {
+      volDragging = false;
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    return () => {
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+    };
+  });
 
   function toggleRepeat() {
     player.repeat = player.repeat === 'none' ? 'all' : player.repeat === 'all' ? 'one' : 'none';
@@ -1478,7 +1530,7 @@
     </div>
 
     <!-- Нижний HUD: название трека, скрытые кнопки при наведении между названием и прогресс-баром, полоса прогресса -->
-    <div class="dws-bottom-hud" class:controls-open={bottomControlsHover}>
+    <div class="dws-bottom-hud" class:controls-open={bottomControlsHover || volDragging}>
       <div id="dw-title">
         <b id="dw-t1">{track.title}</b>
         <span id="dw-t2">{track.artists.map((a) => a.name).join(', ')}</span>
@@ -1492,7 +1544,7 @@
         onclick={(e) => e.stopPropagation()}
         ondblclick={(e) => e.stopPropagation()}
       >
-        <div class="dws-hover-controls" class:visible={bottomControlsHover}>
+        <div class="dws-hover-controls" class:visible={bottomControlsHover || volDragging}>
           <button
             class="dws-hb sm"
             class:on={player.shuffle}
@@ -1530,6 +1582,45 @@
           >
             <Heart size={15} fill={player.isLiked(track) ? 'currentColor' : 'none'} />
           </button>
+          <span class="dws-hb-sep" aria-hidden="true"></span>
+          <div
+            class="dws-vol"
+            class:open={volOpen}
+            role="group"
+            aria-label="Громкость"
+            onpointerenter={() => (volHover = true)}
+            onpointerleave={() => (volHover = false)}
+            onwheel={onVolWheel}
+          >
+            <button
+              class="dws-hb sm"
+              onclick={toggleMute}
+              title={volPct === 0 ? 'Включить звук' : `Громкость ${volPct}% (клик — выкл)`}
+            >
+              {#if volPct === 0}
+                <VolumeX size={15} />
+              {:else if volPct < 50}
+                <Volume1 size={15} />
+              {:else}
+                <Volume2 size={15} />
+              {/if}
+            </button>
+            <div class="dws-vol-slider-wrap">
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value={volValue}
+                oninput={onVolInput}
+                onpointerdown={() => (volDragging = true)}
+                class="dws-vol-slider"
+                style={`--vol-pct: ${volPct}%`}
+                aria-label="Громкость"
+              />
+              <span class="dws-vol-pct">{volPct}%</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1884,7 +1975,7 @@
   }
 
   .dws-between-hover {
-    width: min(400px, 72vw);
+    width: min(520px, 84vw);
     min-height: 22px;
     padding: 4px 0;
     display: flex;
@@ -1952,6 +2043,70 @@
   }
   .dws-hb-play:hover {
     background: rgba(255, 255, 255, 0.28);
+  }
+  .dws-hb-sep {
+    width: 1px;
+    height: 16px;
+    background: rgba(255, 255, 255, 0.16);
+    margin: 0 2px;
+    flex-shrink: 0;
+  }
+  .dws-vol {
+    display: inline-flex;
+    align-items: center;
+  }
+  .dws-vol-slider-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, margin-left 0.24s ease;
+  }
+  .dws-vol.open .dws-vol-slider-wrap {
+    width: 112px;
+    opacity: 1;
+    margin-left: 4px;
+  }
+  .dws-vol-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 72px;
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      rgb(var(--dw-a, 138, 99, 179)) 0%,
+      rgb(var(--dw-a, 138, 99, 179)) var(--vol-pct, 80%),
+      rgba(255, 255, 255, 0.22) var(--vol-pct, 80%),
+      rgba(255, 255, 255, 0.22) 100%
+    );
+    outline: none;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .dws-vol-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    cursor: pointer;
+    transition: transform 0.14s ease;
+  }
+  .dws-vol-slider:hover::-webkit-slider-thumb {
+    transform: scale(1.18);
+  }
+  .dws-vol-pct {
+    font: 700 11px/1 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, 0.82);
+    min-width: 30px;
+    text-align: right;
+    user-select: none;
   }
 
   #dws-prog {
