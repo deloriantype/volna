@@ -1318,6 +1318,20 @@ mod tests {
         assert_eq!(t.cover_url.as_deref(), Some("https://i/640"));
         assert_eq!(t.album.as_ref().unwrap().title, "Go Fast");
     }
+
+    #[test]
+    fn parse_embed_track_html_extracts_exact_track() {
+        let html = r#"<html><body><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"name":"bedrot","uri":"spotify:track:5G8qwT3nD4f4x2jQhYhZBU","duration":114626,"isExplicit":true,"artists":[{"name":"sobe","uri":"spotify:artist:1CEKzjCDTH6PQVEyaLUHLW"}],"visualIdentity":{"image":[{"url":"https://i/300","maxWidth":300},{"url":"https://i/640","maxWidth":640}]}}}}}}}</script></body></html>"#;
+        let t = parse_embed_track_html(html, "5G8qwT3nD4f4x2jQhYhZBU").unwrap();
+        assert_eq!(t.id, "sp:5G8qwT3nD4f4x2jQhYhZBU");
+        assert_eq!(t.title, "bedrot");
+        assert_eq!(t.artists.len(), 1);
+        assert_eq!(t.artists[0].name, "sobe");
+        assert_eq!(t.artists[0].id, "1CEKzjCDTH6PQVEyaLUHLW");
+        assert_eq!(t.duration_ms, 114626);
+        assert!(t.explicit);
+        assert_eq!(t.cover_url.as_deref(), Some("https://i/640"));
+    }
 }
 
 fn parse_deezer_track(item: &Value) -> Option<Track> {
@@ -1484,6 +1498,89 @@ pub async fn get_related_tracks_for_artist(
     Ok(out)
 }
 
+fn parse_embed_track_html(html: &str, clean_id: &str) -> Option<Track> {
+    let marker = r#"<script id="__NEXT_DATA__" type="application/json">"#;
+    let start = html.find(marker)? + marker.len();
+    let end = html[start..].find("</script>")? + start;
+    let json: Value = serde_json::from_str(&html[start..end]).ok()?;
+    let entity = json.pointer("/props/pageProps/state/data/entity")?;
+    let title = entity
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?
+        .to_string();
+
+    let artists = entity
+        .get("artists")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|ar| {
+                    let name = ar.get("name")?.as_str()?.trim().to_string();
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let uri = ar.get("uri").and_then(|u| u.as_str()).unwrap_or("");
+                    let id = uri.strip_prefix("spotify:artist:").unwrap_or("").to_string();
+                    Some(Artist { id, name, cover_url: None })
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let duration_ms = entity.get("duration").and_then(|d| d.as_u64()).unwrap_or(0);
+    let explicit = entity
+        .get("isExplicit")
+        .and_then(|e| e.as_bool())
+        .unwrap_or(false);
+
+    let cover_url = entity
+        .pointer("/visualIdentity/image")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .max_by_key(|img| img.get("maxWidth").and_then(|w| w.as_u64()).unwrap_or(0))
+                .or_else(|| arr.first())
+                .and_then(|img| img.get("url"))
+                .and_then(|u| u.as_str())
+                .map(|s| s.to_string())
+        })
+        .or_else(|| {
+            entity
+                .pointer("/coverArt/sources")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| {
+                    arr.iter()
+                        .max_by_key(|img| img.get("width").and_then(|w| w.as_u64()).unwrap_or(0))
+                        .or_else(|| arr.first())
+                        .and_then(|img| img.get("url"))
+                        .and_then(|u| u.as_str())
+                        .map(|s| s.to_string())
+                })
+        });
+
+    Some(Track {
+        id: format!("sp:{clean_id}"),
+        source: TrackSource::Spotify,
+        title,
+        version: None,
+        artists,
+        album: None,
+        cover_url,
+        duration_ms,
+        explicit,
+        available: true,
+        bitrate: None,
+        codec: None,
+        stream_url: None,
+        background_video_url: None,
+        share_url: Some(format!("https://open.spotify.com/track/{clean_id}")),
+        fckcensor_applied: false,
+        slopless: None,
+    })
+}
+
 pub async fn get_track_by_id(
     client: &reqwest::Client,
     access_token: &str,
@@ -1572,7 +1669,19 @@ pub async fn get_track_by_id(
         }
     }
 
-    // Fallback via public Spotify oEmbed + search
+    // 2) Public Spotify embed page (__NEXT_DATA__ contains exact title, artists, duration, cover)
+    let embed_url = format!("https://open.spotify.com/embed/track/{clean_id}");
+    if let Ok(r) = client.get(&embed_url).send().await {
+        if r.status().is_success() {
+            if let Ok(html) = r.text().await {
+                if let Some(track) = parse_embed_track_html(&html, clean_id) {
+                    return Ok(track);
+                }
+            }
+        }
+    }
+
+    // 3) Fallback via public Spotify oEmbed (never substitute a random Deezer search result)
     let oembed_url = format!("https://open.spotify.com/oembed?url=https://open.spotify.com/track/{clean_id}");
     if let Ok(r) = client.get(&oembed_url).send().await {
         if r.status().is_success() {
@@ -1584,11 +1693,6 @@ pub async fn get_track_by_id(
                             if let Some(found) = list.into_iter().find(|t| t.id == format!("sp:{clean_id}")) {
                                 return Ok(found);
                             }
-                        }
-                    }
-                    if let Ok(list) = search_tracks_fallback(client, title, 5).await {
-                        if let Some(first) = list.into_iter().next() {
-                            return Ok(first);
                         }
                     }
                     return Ok(Track {
