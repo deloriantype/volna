@@ -470,17 +470,48 @@ async function loadAdminReports() {
     const box = document.getElementById('reportsPane');
     const list = data.reports || [];
     if (!list.length) { box.innerHTML = '<div class="card muted">Баг-репортов пока нет</div>'; return; }
-    box.innerHTML = list.map(r => `
+    box.innerHTML = list.map(r => {
+      const closed = r.status === 'closed';
+      return `
       <div class="user-card">
         <div class="row" style="justify-content:space-between">
-          <span class="badge-chip" style="color:#f9a8d4;background:rgba(236,72,153,0.16)">🐞 ${esc(r.category)}</span>
+          <div class="row">
+            <span class="badge-chip" style="color:#f9a8d4;background:rgba(236,72,153,0.16)">🐞 ${esc(r.category)}</span>
+            <span class="badge-chip" style="color:${closed ? '#9ca3af' : '#86efac'};background:${closed ? 'rgba(156,163,175,0.14)' : 'rgba(34,197,94,0.16)'}">${closed ? '⚫ Закрыт' : '🟢 Открыт'}</span>
+          </div>
           <button class="danger" onclick="delAdminReport('${esc(r.id)}')">Удалить</button>
         </div>
-        <div class="u-meta">От: <b>${esc(r.username || 'Гость')}</b> ${r.contact ? '• ' + esc(r.contact) : ''}</div>
+        <div class="u-meta">ID: <code>#${esc(r.id)}</code> • От: <b>${esc(r.username || 'Гость')}</b> ${r.contact ? '• ' + esc(r.contact) : ''}</div>
         <div style="font-size:13px;line-height:1.45;white-space:pre-wrap">${esc(r.message)}</div>
         <div class="u-meta" style="word-break:break-all">${esc(r.meta_json)}</div>
+        <div class="row">
+          <button class="accent" onclick="replyAdminReport('${esc(r.id)}')">💬 Ответить</button>
+          ${!closed ? `<button class="sec" onclick="closeAdminReport('${esc(r.id)}')">✅ Закрыть</button>` : ''}
+        </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function replyAdminReport(id) {
+  const txt = prompt('Ответ в тикет #' + id + ':');
+  if (!txt || !txt.trim()) return;
+  try {
+    await api('/admin/reports/' + encodeURIComponent(id) + '/reply', {
+      method: 'POST',
+      body: JSON.stringify({ text: txt.trim() }),
+    });
+    toast('Ответ отправлен');
+    await loadAdminReports();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function closeAdminReport(id) {
+  try {
+    await api('/admin/reports/' + encodeURIComponent(id) + '/close', { method: 'POST' });
+    toast('Тикет закрыт');
+    await loadAdminReports();
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 

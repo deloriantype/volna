@@ -346,6 +346,41 @@ async function resolveRemoteTarget(env: Env, requestedUid: string): Promise<stri
   return live.users[0];
 }
 
+function escHtml(s: string): string {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+async function getSupportTelegramIds(env: Env): Promise<string[]> {
+  try {
+    const rows = (await env.DB.prepare(
+      "SELECT DISTINCT telegram_id FROM users WHERE telegram_id IS NOT NULL AND telegram_id != '' AND (is_support = 1 OR custom_badges_json LIKE '%\"creator\"%' OR custom_badges_json LIKE '%\"support\"%')"
+    ).all<{ telegram_id: string }>()).results;
+    return rows.map((r) => String(r.telegram_id)).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+async function sendTgAndLink(env: Env, chatId: string | number, htmlText: string, ticketId?: string): Promise<boolean> {
+  if (!env.TELEGRAM_BOT_TOKEN || !chatId) return false;
+  try {
+    const resp = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: htmlText, parse_mode: 'HTML' }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; result?: { message_id?: number } };
+    if (data?.ok && data.result?.message_id && ticketId) {
+      await env.DB.prepare(
+        'INSERT OR REPLACE INTO tg_ticket_links (chat_id, message_id, ticket_id) VALUES (?, ?, ?)'
+      ).bind(String(chatId), data.result.message_id, ticketId).run().catch(() => {});
+    }
+    return !!data?.ok;
+  } catch {
+    return false;
+  }
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -421,6 +456,7 @@ export default {
             chat: { id: number };
             from?: { id: number; username?: string; first_name?: string };
             text?: string;
+            reply_to_message?: { message_id: number; text?: string };
           };
         };
         const msg = update.message;
@@ -468,6 +504,133 @@ export default {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ chat_id: msg.chat.id, text: replyText }),
               }).catch(() => {});
+            }
+          }
+        } else if (msg && msg.from && msg.reply_to_message && text) {
+          const linkRow = await env.DB.prepare(
+            'SELECT ticket_id FROM tg_ticket_links WHERE chat_id = ? AND message_id = ?'
+          ).bind(String(msg.chat.id), msg.reply_to_message.message_id).first<{ ticket_id: string }>();
+          let ticketId = linkRow?.ticket_id || '';
+          if (!ticketId && msg.reply_to_message.text) {
+            const m = msg.reply_to_message.text.match(/#([a-zA-Z0-9-]{6,16})/);
+            if (m) ticketId = m[1];
+          }
+          if (ticketId) {
+            const ticket = await env.DB.prepare('SELECT * FROM bug_reports WHERE id = ?')
+              .bind(ticketId).first<{ id: string; user_id: string; username: string; category: string; status?: string }>();
+            const sender = await env.DB.prepare('SELECT * FROM users WHERE telegram_id = ?')
+              .bind(String(msg.from.id)).first<UserRow>();
+            if (ticket && sender) {
+              const isSup = !!(
+                sender.is_support ||
+                sender.custom_badges_json?.includes('"creator"') ||
+                sender.custom_badges_json?.includes('"support"')
+              );
+              const isAuthor = !!(ticket.user_id && sender.id === ticket.user_id);
+              const isCloseCmd = text.toLowerCase() === '/close' || text.toLowerCase() === 'закрыть';
+              const tsMs = Date.now();
+              if (isSup) {
+                if (isCloseCmd) {
+                  await env.DB.prepare("UPDATE bug_reports SET status = 'closed', updated_at = ? WHERE id = ?")
+                    .bind(now, ticket.id).run();
+                  const sysMsg = {
+                    id: crypto.randomUUID().slice(0, 12),
+                    ticket_id: ticket.id,
+                    sender_role: 'system',
+                    sender_name: 'Система',
+                    text: `Тикет закрыт поддержкой (${sender.username})`,
+                    created_at: tsMs,
+                  };
+                  await env.DB.prepare(
+                    'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+                  ).bind(sysMsg.id, ticket.id, 'system', 'Система', sysMsg.text, tsMs).run();
+                  if (ticket.user_id) {
+                    await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_update', ticket_id: ticket.id, status: 'closed', message: sysMsg } });
+                    const author = await env.DB.prepare('SELECT telegram_id FROM users WHERE id = ?').bind(ticket.user_id).first<{ telegram_id?: string }>();
+                    if (author?.telegram_id && author.telegram_id !== String(msg.chat.id)) {
+                      await sendTgAndLink(env, author.telegram_id, `✅ Тикет <code>#${escHtml(ticket.id)}</code> закрыт поддержкой.`);
+                    }
+                  }
+                  await sendTgAndLink(env, msg.chat.id, `✅ Тикет <code>#${escHtml(ticket.id)}</code> закрыт.`);
+                } else {
+                  const cleanText = text.slice(0, 1500);
+                  await env.DB.prepare("UPDATE bug_reports SET status = 'open', updated_at = ? WHERE id = ?")
+                    .bind(now, ticket.id).run();
+                  const supMsg = {
+                    id: crypto.randomUUID().slice(0, 12),
+                    ticket_id: ticket.id,
+                    sender_role: 'support',
+                    sender_name: sender.username,
+                    text: cleanText,
+                    created_at: tsMs,
+                  };
+                  await env.DB.prepare(
+                    'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+                  ).bind(supMsg.id, ticket.id, 'support', sender.username, cleanText, tsMs).run();
+                  if (ticket.user_id) {
+                    await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_message', ticket_id: ticket.id, message: supMsg } });
+                    const author = await env.DB.prepare('SELECT telegram_id FROM users WHERE id = ?').bind(ticket.user_id).first<{ telegram_id?: string }>();
+                    if (author?.telegram_id && author.telegram_id !== String(msg.chat.id)) {
+                      await sendTgAndLink(
+                        env,
+                        author.telegram_id,
+                        `🛟 <b>Ответ поддержки по тикету</b> <code>#${escHtml(ticket.id)}</code>\n👤 ${escHtml(sender.username)}:\n\n${escHtml(cleanText)}\n\n<i>↩️ Ответь Reply на это сообщение или напиши в приложении Volna</i>`,
+                        ticket.id
+                      );
+                    }
+                  }
+                  await sendTgAndLink(env, msg.chat.id, `✅ Ответ доставлен в тикет <code>#${escHtml(ticket.id)}</code>.`);
+                }
+              } else if (isAuthor) {
+                if (ticket.status === 'closed') {
+                  await sendTgAndLink(env, msg.chat.id, `Тикет <code>#${escHtml(ticket.id)}</code> уже закрыт. Создай новое обращение в приложении.`);
+                } else if (isCloseCmd) {
+                  await env.DB.prepare("UPDATE bug_reports SET status = 'closed', updated_at = ? WHERE id = ?")
+                    .bind(now, ticket.id).run();
+                  const sysMsg = {
+                    id: crypto.randomUUID().slice(0, 12),
+                    ticket_id: ticket.id,
+                    sender_role: 'system',
+                    sender_name: 'Система',
+                    text: 'Тикет закрыт пользователем',
+                    created_at: tsMs,
+                  };
+                  await env.DB.prepare(
+                    'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+                  ).bind(sysMsg.id, ticket.id, 'system', 'Система', sysMsg.text, tsMs).run();
+                  await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_update', ticket_id: ticket.id, status: 'closed', message: sysMsg } });
+                  const supIds = await getSupportTelegramIds(env);
+                  await Promise.all(supIds.map((sid) => sendTgAndLink(env, sid, `⚫ Пользователь закрыл тикет <code>#${escHtml(ticket.id)}</code>.`)));
+                  await sendTgAndLink(env, msg.chat.id, `✅ Тикет <code>#${escHtml(ticket.id)}</code> закрыт.`);
+                } else {
+                  const cleanText = text.slice(0, 1500);
+                  await env.DB.prepare('UPDATE bug_reports SET updated_at = ? WHERE id = ?').bind(now, ticket.id).run();
+                  const usrMsg = {
+                    id: crypto.randomUUID().slice(0, 12),
+                    ticket_id: ticket.id,
+                    sender_role: 'user',
+                    sender_name: sender.username,
+                    text: cleanText,
+                    created_at: tsMs,
+                  };
+                  await env.DB.prepare(
+                    'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+                  ).bind(usrMsg.id, ticket.id, 'user', sender.username, cleanText, tsMs).run();
+                  await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_message', ticket_id: ticket.id, message: usrMsg } });
+                  const supIds = await getSupportTelegramIds(env);
+                  await Promise.all(
+                    supIds.map((sid) =>
+                      sendTgAndLink(
+                        env,
+                        sid,
+                        `💬 <b>Новое сообщение в тикете</b> <code>#${escHtml(ticket.id)}</code>\n👤 ${escHtml(sender.username)}:\n\n${escHtml(cleanText)}\n\n<i>↩️ Ответь Reply чтобы написать в чат (или /close)</i>`,
+                        ticket.id
+                      )
+                    )
+                  );
+                  await sendTgAndLink(env, msg.chat.id, `✅ Отправлено в тикет <code>#${escHtml(ticket.id)}</code>.`);
+                }
+              }
             }
           }
         }
@@ -1163,10 +1326,79 @@ export default {
       if (admRepDel && req.method === 'DELETE') {
         if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
         await env.DB.prepare('DELETE FROM bug_reports WHERE id = ?').bind(admRepDel[1]).run();
+        await env.DB.prepare('DELETE FROM ticket_messages WHERE ticket_id = ?').bind(admRepDel[1]).run().catch(() => {});
         return json({ ok: true });
       }
 
-      // ── Support / Bug Reports ──
+      const admRepReply = path.match(/^\/admin\/reports\/([a-zA-Z0-9_-]+)\/reply$/);
+      if (admRepReply && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const tid = admRepReply[1];
+        const ticket = await env.DB.prepare('SELECT id, user_id, username FROM bug_reports WHERE id = ?')
+          .bind(tid).first<{ id: string; user_id: string; username: string }>();
+        if (!ticket) return json({ error: 'Тикет не найден' }, 404);
+        const body = (await req.json()) as { text?: string };
+        const cleanText = (body.text || '').trim().slice(0, 1500);
+        if (!cleanText) return json({ error: 'Введите текст ответа' }, 400);
+        const tsMs = Date.now();
+        await env.DB.prepare("UPDATE bug_reports SET status = 'open', updated_at = ? WHERE id = ?").bind(now, tid).run();
+        const supMsg = {
+          id: crypto.randomUUID().slice(0, 12),
+          ticket_id: tid,
+          sender_role: 'support',
+          sender_name: 'Поддержка Volna',
+          text: cleanText,
+          created_at: tsMs,
+        };
+        await env.DB.prepare(
+          'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(supMsg.id, tid, 'support', supMsg.sender_name, cleanText, tsMs).run();
+        if (ticket.user_id) {
+          await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_message', ticket_id: tid, message: supMsg } });
+          const author = await env.DB.prepare('SELECT telegram_id FROM users WHERE id = ?').bind(ticket.user_id).first<{ telegram_id?: string }>();
+          if (author?.telegram_id) {
+            await sendTgAndLink(
+              env,
+              author.telegram_id,
+              `🛟 <b>Ответ поддержки по тикету</b> <code>#${escHtml(tid)}</code>:\n\n${escHtml(cleanText)}\n\n<i>↩️ Ответь Reply или в приложении Volna</i>`,
+              tid
+            );
+          }
+        }
+        return json({ ok: true, message: supMsg });
+      }
+
+      const admRepClose = path.match(/^\/admin\/reports\/([a-zA-Z0-9_-]+)\/close$/);
+      if (admRepClose && req.method === 'POST') {
+        if (!requireAdmin(req, env)) return json({ error: 'Forbidden' }, 403);
+        const tid = admRepClose[1];
+        const ticket = await env.DB.prepare('SELECT id, user_id FROM bug_reports WHERE id = ?')
+          .bind(tid).first<{ id: string; user_id: string }>();
+        if (!ticket) return json({ error: 'Тикет не найден' }, 404);
+        const tsMs = Date.now();
+        await env.DB.prepare("UPDATE bug_reports SET status = 'closed', updated_at = ? WHERE id = ?").bind(now, tid).run();
+        const sysMsg = {
+          id: crypto.randomUUID().slice(0, 12),
+          ticket_id: tid,
+          sender_role: 'system',
+          sender_name: 'Система',
+          text: 'Тикет закрыт администратором',
+          created_at: tsMs,
+        };
+        await env.DB.prepare(
+          'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(sysMsg.id, tid, 'system', 'Система', sysMsg.text, tsMs).run();
+        if (ticket.user_id) {
+          await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_update', ticket_id: tid, status: 'closed', message: sysMsg } });
+          const author = await env.DB.prepare('SELECT telegram_id FROM users WHERE id = ?').bind(ticket.user_id).first<{ telegram_id?: string }>();
+          if (author?.telegram_id) {
+            await sendTgAndLink(env, author.telegram_id, `✅ Тикет <code>#${escHtml(tid)}</code> закрыт администратором.`);
+          }
+        }
+        return json({ ok: true });
+      }
+
+      // ── Support / Bug Reports & Tickets ──
       if (path === '/support/report' && req.method === 'POST') {
         const viewer = await requireUser(req, env);
         const body = (await req.json()) as {
@@ -1186,7 +1418,7 @@ export default {
         const repId = crypto.randomUUID().slice(0, 12);
         const metaObj = { version, ...(body.meta && typeof body.meta === 'object' ? body.meta : {}) };
         await env.DB.prepare(
-          'INSERT INTO bug_reports (id, user_id, username, category, message, contact, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+          "INSERT INTO bug_reports (id, user_id, username, category, message, contact, meta_json, status, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)"
         ).bind(
           repId,
           viewer?.id ?? '',
@@ -1195,46 +1427,137 @@ export default {
           message,
           contact,
           JSON.stringify(metaObj).slice(0, 2000),
+          now,
           now
         ).run();
 
-        const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const initMsgId = crypto.randomUUID().slice(0, 12);
+        await env.DB.prepare(
+          'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(initMsgId, repId, 'user', viewer?.username ?? 'Гость', message, Date.now()).run();
+
         let notified = 0;
         if (env.TELEGRAM_BOT_TOKEN) {
-          const recRows = (await env.DB.prepare(
-            "SELECT DISTINCT telegram_id FROM users WHERE telegram_id IS NOT NULL AND telegram_id != '' AND (is_support = 1 OR custom_badges_json LIKE '%\"creator\"%' OR custom_badges_json LIKE '%\"support\"%')"
-          ).all<{ telegram_id: string }>()).results;
-
+          const supIds = await getSupportTelegramIds(env);
           const senderLine = viewer
             ? `${escHtml(viewer.username)} (<code>${escHtml(viewer.id)}</code>)`
             : 'Не авторизован в Volna ID';
           const trackInfo = typeof metaObj['track'] === 'string' && metaObj['track'] ? `\n🎵 Трек: ${escHtml(String(metaObj['track']))}` : '';
           const platInfo = typeof metaObj['platforms'] === 'string' && metaObj['platforms'] ? `\n🔌 Площадки: ${escHtml(String(metaObj['platforms']))}` : '';
           const tgText =
-            `🐞 <b>Новый баг-репорт Volna</b> <code>#${repId}</code>\n` +
+            `🐞 <b>Новый тикет Volna</b> <code>#${repId}</code>\n` +
             `📂 Категория: <b>${escHtml(category)}</b>\n` +
             `👤 От: ${senderLine}\n` +
             (contact ? `📬 Контакт: <code>${escHtml(contact)}</code>\n` : '') +
             (version ? `📦 Версия: <code>v${escHtml(version)}</code>` : '') +
             platInfo +
             trackInfo +
-            `\n\n💬 <b>Описание:</b>\n${escHtml(message)}`;
+            `\n\n💬 <b>Описание:</b>\n${escHtml(message)}\n\n<i>↩️ Ответь Reply на это сообщение чтобы написать юзеру (или Reply "/close")</i>`;
 
-          await Promise.all(
-            recRows.map((r) =>
-              fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chat_id: r.telegram_id, text: tgText, parse_mode: 'HTML' }),
-              })
-                .then((resp) => {
-                  if (resp.ok) notified += 1;
-                })
-                .catch(() => {})
-            )
-          );
+          const results = await Promise.all(supIds.map((sid) => sendTgAndLink(env, sid, tgText, repId)));
+          notified = results.filter(Boolean).length;
         }
         return json({ ok: true, id: repId, notified });
+      }
+
+      if (path === '/support/tickets' && req.method === 'GET') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const rows = (await env.DB.prepare(
+          'SELECT id, category, message, status, updated_at, created_at FROM bug_reports WHERE user_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 30'
+        ).bind(user.id).all<Record<string, unknown>>()).results;
+        return json({ tickets: rows });
+      }
+
+      const ticketMsgsMatch = path.match(/^\/support\/tickets\/([a-zA-Z0-9_-]+)\/messages$/);
+      if (ticketMsgsMatch && req.method === 'GET') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const tid = ticketMsgsMatch[1];
+        const ticket = await env.DB.prepare('SELECT * FROM bug_reports WHERE id = ?')
+          .bind(tid).first<{ id: string; user_id: string; username: string; category: string; message: string; status: string; created_at: number }>();
+        if (!ticket) return json({ error: 'Тикет не найден' }, 404);
+        if (ticket.user_id !== user.id && !user.is_support) return json({ error: 'Forbidden' }, 403);
+        const messages = (await env.DB.prepare(
+          'SELECT id, ticket_id, sender_role, sender_name, text, created_at FROM ticket_messages WHERE ticket_id = ? ORDER BY created_at ASC LIMIT 100'
+        ).bind(tid).all<Record<string, unknown>>()).results;
+        return json({ ticket, messages });
+      }
+
+      if (ticketMsgsMatch && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
+        const tid = ticketMsgsMatch[1];
+        const ticket = await env.DB.prepare('SELECT id, user_id, status FROM bug_reports WHERE id = ?')
+          .bind(tid).first<{ id: string; user_id: string; status: string }>();
+        if (!ticket) return json({ error: 'Тикет не найден' }, 404);
+        if (ticket.user_id !== user.id && !user.is_support) return json({ error: 'Forbidden' }, 403);
+        if (ticket.status === 'closed') return json({ error: 'Тикет уже закрыт' }, 400);
+        const body = (await req.json()) as { text?: string };
+        const cleanText = (body.text || '').trim().slice(0, 1500);
+        if (!cleanText) return json({ error: 'Введите сообщение' }, 400);
+        const tsMs = Date.now();
+        const role = ticket.user_id === user.id ? 'user' : 'support';
+        const msgObj = {
+          id: crypto.randomUUID().slice(0, 12),
+          ticket_id: tid,
+          sender_role: role,
+          sender_name: user.username,
+          text: cleanText,
+          created_at: tsMs,
+        };
+        await env.DB.prepare(
+          'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(msgObj.id, tid, role, user.username, cleanText, tsMs).run();
+        await env.DB.prepare('UPDATE bug_reports SET updated_at = ? WHERE id = ?').bind(now, tid).run();
+        if (role === 'user') {
+          const supIds = await getSupportTelegramIds(env);
+          await Promise.all(
+            supIds.map((sid) =>
+              sendTgAndLink(
+                env,
+                sid,
+                `💬 <b>Сообщение в тикете</b> <code>#${escHtml(tid)}</code>\n👤 ${escHtml(user.username)}:\n\n${escHtml(cleanText)}\n\n<i>↩️ Ответь Reply чтобы написать в чат (или /close)</i>`,
+                tid
+              )
+            )
+          );
+        } else if (ticket.user_id) {
+          await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_message', ticket_id: tid, message: msgObj } });
+        }
+        return json({ ok: true, message: msgObj });
+      }
+
+      const ticketCloseMatch = path.match(/^\/support\/tickets\/([a-zA-Z0-9_-]+)\/close$/);
+      if (ticketCloseMatch && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const tid = ticketCloseMatch[1];
+        const ticket = await env.DB.prepare('SELECT id, user_id, status FROM bug_reports WHERE id = ?')
+          .bind(tid).first<{ id: string; user_id: string; status: string }>();
+        if (!ticket) return json({ error: 'Тикет не найден' }, 404);
+        if (ticket.user_id !== user.id && !user.is_support) return json({ error: 'Forbidden' }, 403);
+        const tsMs = Date.now();
+        await env.DB.prepare("UPDATE bug_reports SET status = 'closed', updated_at = ? WHERE id = ?").bind(now, tid).run();
+        const sysText = ticket.user_id === user.id ? 'Тикет закрыт пользователем' : `Тикет закрыт поддержкой (${user.username})`;
+        const sysMsg = {
+          id: crypto.randomUUID().slice(0, 12),
+          ticket_id: tid,
+          sender_role: 'system',
+          sender_name: 'Система',
+          text: sysText,
+          created_at: tsMs,
+        };
+        await env.DB.prepare(
+          'INSERT INTO ticket_messages (id, ticket_id, sender_role, sender_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(sysMsg.id, tid, 'system', 'Система', sysText, tsMs).run();
+        if (ticket.user_id) {
+          await pushLiveHub(env, { targetUserId: ticket.user_id, event: { type: 'ticket_update', ticket_id: tid, status: 'closed', message: sysMsg } });
+        }
+        const supIds = await getSupportTelegramIds(env);
+        await Promise.all(supIds.map((sid) => sendTgAndLink(env, sid, `⚫ Тикет <code>#${escHtml(tid)}</code> закрыт (${escHtml(user.username)}).`)));
+        return json({ ok: true });
       }
 
       // ── Community Playlists ──

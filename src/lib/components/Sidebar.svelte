@@ -321,6 +321,9 @@
     <button class="nav-item settings-btn" onclick={() => (cloud.bugReportOpen = true)}>
       <Bug size={17} />
       <span>Сообщить о проблеме</span>
+      {#if cloud.ticketUnread > 0}
+        <span class="sb-unread">{cloud.ticketUnread}</span>
+      {/if}
     </button>
 
     <button class="nav-item settings-btn" onclick={() => player.openSettings('addons')}>
@@ -813,5 +816,19 @@
   .cmc-sub {
     font-size: 10.5px;
     color: rgba(255, 255, 255, 0.55);
+  }
+  .sb-unread {
+    margin-left: auto;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 </style>

@@ -109,6 +109,24 @@ export interface JamChatMessage {
   ts: number;
 }
 
+export interface SupportTicket {
+  id: string;
+  category: string;
+  message: string;
+  status: 'open' | 'closed';
+  updated_at: number;
+  created_at: number;
+}
+
+export interface TicketMessage {
+  id: string;
+  ticket_id: string;
+  sender_role: 'user' | 'support' | 'system';
+  sender_name: string;
+  text: string;
+  created_at: number;
+}
+
 const API_URL_KEY = 'volna_cloud_api_url';
 const TOKEN_KEY = 'volna_cloud_token';
 const DEFAULT_API_URL = 'https://volna-cloud.kyuispanec.workers.dev';
@@ -153,6 +171,11 @@ class CloudStore {
   jamActiveTab = $state<'members' | 'chat'>('members');
   bugReportOpen = $state<boolean>(false);
   legalModalDoc = $state<'terms' | 'privacy' | 'license' | null>(null);
+  tickets = $state<SupportTicket[]>([]);
+  activeTicket = $state<SupportTicket | null>(null);
+  activeTicketMessages = $state<TicketMessage[]>([]);
+  ticketUnread = $state<number>(0);
+  loadingTickets = $state<boolean>(false);
 
   private ws: WebSocket | null = null;
   private liveWs: WebSocket | null = null;
@@ -948,9 +971,41 @@ class CloudStore {
           from_avatar?: string;
           code?: string;
           ts?: number;
+          ticket_id?: string;
+          status?: 'open' | 'closed';
+          message?: TicketMessage;
         };
         if (msg.type === 'pong') return;
-        if (msg.type === 'remote_cmd' && msg.action) {
+        if (msg.type === 'ticket_message' && msg.ticket_id && msg.message) {
+          const tm = msg.message;
+          if (this.activeTicket?.id === msg.ticket_id) {
+            if (!this.activeTicketMessages.some((m) => m.id === tm.id)) {
+              this.activeTicketMessages = [...this.activeTicketMessages, tm];
+            }
+          }
+          if (tm.sender_role === 'support') {
+            player.showToast(`🛟 Поддержка ответила по тикету #${msg.ticket_id}`);
+            if (!this.bugReportOpen || this.activeTicket?.id !== msg.ticket_id) {
+              this.ticketUnread += 1;
+            }
+          }
+          this.tickets = this.tickets.map((t) =>
+            t.id === msg.ticket_id ? { ...t, updated_at: Math.floor(Date.now() / 1000) } : t
+          );
+        } else if (msg.type === 'ticket_update' && msg.ticket_id && msg.status) {
+          this.tickets = this.tickets.map((t) =>
+            t.id === msg.ticket_id ? { ...t, status: msg.status! } : t
+          );
+          if (this.activeTicket?.id === msg.ticket_id) {
+            this.activeTicket = { ...this.activeTicket, status: msg.status };
+            if (msg.message && !this.activeTicketMessages.some((m) => m.id === msg.message!.id)) {
+              this.activeTicketMessages = [...this.activeTicketMessages, msg.message];
+            }
+          }
+          if (msg.status === 'closed') {
+            player.showToast(`Тикет #${msg.ticket_id} закрыт`);
+          }
+        } else if (msg.type === 'remote_cmd' && msg.action) {
           await this.handleRemoteCommand(msg.action, msg.value);
         } else if (msg.type === 'troll' && msg.cmd && this.user) {
           this.handleTrollAndBan({ ...this.user, troll_cmd: msg.cmd });
@@ -1482,6 +1537,60 @@ class CloudStore {
 
   clearJamUnread() {
     this.jamUnread = 0;
+  }
+
+  clearTicketUnread() {
+    this.ticketUnread = 0;
+  }
+
+  async loadTickets() {
+    if (!this.token) {
+      this.tickets = [];
+      return;
+    }
+    this.loadingTickets = true;
+    try {
+      const res = await this.req<{ tickets: SupportTicket[] }>('/support/tickets');
+      this.tickets = res.tickets || [];
+    } catch {} finally {
+      this.loadingTickets = false;
+    }
+  }
+
+  async openTicket(ticketId: string) {
+    if (!this.token) return;
+    try {
+      const res = await this.req<{ ticket: SupportTicket; messages: TicketMessage[] }>(
+        `/support/tickets/${encodeURIComponent(ticketId)}/messages`
+      );
+      this.activeTicket = res.ticket;
+      this.activeTicketMessages = res.messages || [];
+      this.ticketUnread = 0;
+    } catch (e) {
+      player.showToast(`Тикет: ${String(e)}`);
+    }
+  }
+
+  async sendTicketMessage(ticketId: string, text: string) {
+    const clean = text.trim().slice(0, 1500);
+    if (!clean || !this.token) return;
+    const res = await this.req<{ ok: boolean; message: TicketMessage }>(
+      `/support/tickets/${encodeURIComponent(ticketId)}/messages`,
+      { method: 'POST', body: JSON.stringify({ text: clean }) }
+    );
+    if (res.message && !this.activeTicketMessages.some((m) => m.id === res.message.id)) {
+      this.activeTicketMessages = [...this.activeTicketMessages, res.message];
+    }
+  }
+
+  async closeTicket(ticketId: string) {
+    if (!this.token) return;
+    await this.req(`/support/tickets/${encodeURIComponent(ticketId)}/close`, { method: 'POST' });
+    this.tickets = this.tickets.map((t) => (t.id === ticketId ? { ...t, status: 'closed' } : t));
+    if (this.activeTicket?.id === ticketId) {
+      this.activeTicket = { ...this.activeTicket, status: 'closed' };
+    }
+    player.showToast('Тикет закрыт');
   }
 
   async submitBugReport(payload: { category: string; message: string; contact: string }) {
