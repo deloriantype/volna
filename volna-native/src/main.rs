@@ -4,6 +4,8 @@
 mod cover;
 #[path = "../../src-tauri/src/db.rs"]
 mod db;
+#[path = "../../src-tauri/src/discord_rpc.rs"]
+mod discord_rpc;
 #[path = "../../src-tauri/src/dpi_proxy.rs"]
 mod dpi_proxy;
 #[path = "../../src-tauri/src/fckcensor.rs"]
@@ -34,6 +36,7 @@ pub mod audio {
 
 use audio_native::NativeAudio;
 use db::Database;
+use discord_rpc::{DiscordRpc, RpcConfig};
 use dpi_proxy::{DpiConfig, DpiProxy, DpiStrategy};
 use fckcensor::FckCensorEngine;
 use models::{AppSettings, Track, TrackSource};
@@ -54,6 +57,7 @@ struct CoreState {
     dpi_proxy: Arc<DpiProxy>,
     fckcensor: Arc<FckCensorEngine>,
     audio: Arc<NativeAudio>,
+    discord_rpc: Arc<DiscordRpc>,
     uid: Mutex<Option<i64>>,
     sc_uid: Mutex<Option<u64>>,
     tracks: Mutex<Vec<Track>>,
@@ -338,6 +342,7 @@ async fn resolve_and_play(core: Arc<CoreState>, idx: usize, ui_weak: slint::Weak
                 });
             } else {
                 core.db.record_recent_track(&track);
+                core.discord_rpc.set_track(&track, 0.0, true);
                 let _ = ui_weak.upgrade_in_event_loop(|ui| {
                     ui.set_is_loading(false);
                     ui.set_is_playing(true);
@@ -396,6 +401,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let fckcensor = Arc::new(FckCensorEngine::new(&db));
     let audio = Arc::new(NativeAudio::new(settings.volume));
+    let discord_rpc = Arc::new(DiscordRpc::new(RpcConfig::from_addons(
+        &settings.addons_config,
+    )));
 
     let core = Arc::new(CoreState {
         db,
@@ -406,6 +414,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         dpi_proxy,
         fckcensor,
         audio,
+        discord_rpc,
         uid: Mutex::new(None),
         sc_uid: Mutex::new(None),
         tracks: Mutex::new(Vec::new()),
@@ -552,6 +561,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let ui_w = ui.as_weak();
         ui.on_toggle_play(move || {
             let playing = core_c.audio.toggle_play();
+            core_c.discord_rpc.set_paused(!playing);
             if let Some(u) = ui_w.upgrade() {
                 u.set_is_playing(playing);
             }
@@ -587,7 +597,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     {
         let core_c = core.clone();
-        ui.on_seek(move |frac| core_c.audio.seek_fraction(frac));
+        ui.on_seek(move |frac| {
+            core_c.audio.seek_fraction(frac);
+            let (_, pos, _, _, _) = core_c.audio.snapshot();
+            core_c.discord_rpc.seek(pos);
+        });
     }
     {
         let core_c = core.clone();
@@ -628,5 +642,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     ui.run()?;
+    core.discord_rpc.clear();
     Ok(())
 }
