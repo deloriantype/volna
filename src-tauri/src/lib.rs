@@ -5156,16 +5156,31 @@ async fn resolve_via_soundcloud_fallback(
         .map(|a| a.name.as_str())
         .collect::<Vec<_>>()
         .join(" ");
-    let mut queries = vec![
-        format!("{artist_q} {}", track.title).trim().to_string(),
-        format!("{} {}", matching::normalize_text(&track.title), matching::normalize_text(artist_q))
-            .trim()
-            .to_string(),
-    ];
-    let dash_q = format!("{artist_q} - {}", track.title).trim().to_string();
-    if !dash_q.is_empty() && !queries.contains(&dash_q) {
-        queries.push(dash_q);
+    let ver_trimmed = track.version.as_deref().unwrap_or("").trim();
+    let wanted_title = if !ver_trimmed.is_empty()
+        && !track.title.to_lowercase().contains(&ver_trimmed.to_lowercase())
+    {
+        format!("{} ({})", track.title, ver_trimmed)
+    } else {
+        track.title.clone()
+    };
+    let clean_title = matching::normalize_text(&track.title);
+    let mut queries: Vec<String> = Vec::new();
+    let mut push_q = |q: String| {
+        let t = q.trim().to_string();
+        if !t.is_empty() && !queries.contains(&t) {
+            queries.push(t);
+        }
+    };
+    if !ver_trimmed.is_empty() && !ver_trimmed.to_lowercase().starts_with("feat") {
+        push_q(format!("{artist_q} {clean_title} {ver_trimmed}"));
     }
+    push_q(format!("{artist_q} {clean_title}"));
+    if artist_all != artist_q {
+        push_q(format!("{artist_all} {clean_title}"));
+    }
+    push_q(format!("{artist_q} - {clean_title}"));
+    push_q(format!("{artist_q} {}", track.title));
 
     if !cid.is_empty() {
         for q in queries.iter().take(2) {
@@ -5181,7 +5196,7 @@ async fn resolve_via_soundcloud_fallback(
             for t in found.iter_mut() {
                 t.available = true;
             }
-            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+            for idx in matching::rank_matches(&found, &wanted_title, &artist_all, track.duration_ms)
                 .into_iter()
                 .take(4)
             {
@@ -5210,7 +5225,7 @@ async fn resolve_via_soundcloud_fallback(
         }
         for yt_client in [&sc_c, &sc_alt] {
             if let Ok(found) = youtube::search_tracks(yt_client, q).await {
-                for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                for idx in matching::rank_matches(&found, &wanted_title, &artist_all, track.duration_ms)
                     .into_iter()
                     .take(4)
                 {
@@ -5235,7 +5250,7 @@ async fn resolve_via_soundcloud_fallback(
             continue;
         }
         if let Ok(found) = audius::search_tracks(&sc_alt, q).await {
-            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+            for idx in matching::rank_matches(&found, &wanted_title, &artist_all, track.duration_ms)
                 .into_iter()
                 .take(3)
             {

@@ -60,11 +60,7 @@ fn collect_video_renderers(val: &Value, out: &mut Vec<Track>) {
                     let dur_text = extract_text(vr.get("lengthText"));
                     let duration_ms = parse_yt_duration_ms(&dur_text);
                     if !vid.is_empty() && !title.is_empty() && duration_ms >= 30_000 {
-                        let clean_author = author
-                            .strip_suffix(" - Topic")
-                            .unwrap_or(&author)
-                            .trim()
-                            .to_string();
+                        let clean_author = author.trim().to_string();
                         out.push(Track {
                             id: format!("yt:{vid}"),
                             source: TrackSource::Soundcloud,
@@ -106,12 +102,7 @@ fn collect_video_renderers(val: &Value, out: &mut Vec<Track>) {
 }
 
 pub async fn search_tracks(client: &reqwest::Client, query: &str) -> Result<Vec<Track>> {
-    let ql = query.to_ascii_lowercase();
-    let final_query = if ql.contains("audio") || ql.contains("topic") {
-        query.to_string()
-    } else {
-        format!("{query} audio")
-    };
+    let final_query = query.trim();
     let body = json!({
         "context": {
             "client": {
@@ -215,14 +206,14 @@ pub async fn fetch_audio_bytes(
 
     let profiles = [
         (
-            "ANDROID_VR",
-            "1.60.19",
-            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-        ),
-        (
             "IOS",
             "20.10.4",
             "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        ),
+        (
+            "ANDROID_VR",
+            "1.60.19",
+            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
         ),
     ];
 
