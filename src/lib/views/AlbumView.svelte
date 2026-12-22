@@ -47,7 +47,7 @@
         {/if}
       </div>
       <div class="meta">
-        <div class="kicker">АЛЬБОМ</div>
+        <div class="kicker">{detail.album.genre === 'Плейлист' ? 'ПЛЕЙЛИСТ' : 'АЛЬБОМ'}</div>
         <h1>{detail.album.title}</h1>
         <p class="sub">
           {detail.album.artist_name ?? ''}

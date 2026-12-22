@@ -423,7 +423,7 @@
     {#if detail.albums.length > 0}
       <section class="sec">
         <div class="sec-head-row">
-          <h2>Альбомы и синглы ({detail.albums.length})</h2>
+          <h2>{detail.source === 'soundcloud' ? 'Альбомы и плейлисты' : 'Альбомы и синглы'} ({detail.albums.length})</h2>
           <div class="sort-pills">
             <button
               type="button"
@@ -456,7 +456,11 @@
                 {/if}
               </div>
               <div class="alb-t">{al.title}</div>
-              <div class="alb-s">{al.year ?? ''}</div>
+              <div class="alb-s">
+                {detail.source === 'soundcloud' && al.genre
+                  ? `${al.genre}${al.year ? ` • ${al.year}` : ''}`
+                  : (al.year ?? '')}
+              </div>
             </button>
           {/each}
         </div>

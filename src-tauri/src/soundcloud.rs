@@ -1,4 +1,4 @@
-use crate::models::{Artist, ArtistDetail, SoundCloudAccountInfo, Track, TrackSource};
+use crate::models::{Album, AlbumDetail, Artist, ArtistDetail, SoundCloudAccountInfo, Track, TrackSource};
 use anyhow::{anyhow, Result};
 use cbc::cipher::{
     block_padding::{NoPadding, Pkcs7},
@@ -1030,15 +1030,32 @@ pub async fn get_artist_detail(
     let mut t_req = client
         .get(format!("{SC_API_V2}/users/{resolved_id}/tracks"))
         .query(&[("client_id", client_id), ("limit", "40")]);
+    let mut alb_req = client
+        .get(format!("{SC_API_V2}/users/{resolved_id}/albums"))
+        .query(&[("client_id", client_id), ("limit", "30")]);
+    let mut pl_req = client
+        .get(format!("{SC_API_V2}/users/{resolved_id}/playlists_without_albums"))
+        .query(&[("client_id", client_id), ("limit", "30")]);
     if !oauth_token.trim().is_empty() {
         let auth = format!("OAuth {oauth_token}");
         u_req = u_req.header("Authorization", &auth);
         t_req = t_req.header("Authorization", &auth);
+        alb_req = alb_req.header("Authorization", &auth);
+        pl_req = pl_req.header("Authorization", &auth);
     }
 
-    let (u_resp, t_resp) = tokio::join!(u_req.send(), t_req.send());
+    let (u_resp, t_resp, alb_resp, pl_resp) =
+        tokio::join!(u_req.send(), t_req.send(), alb_req.send(), pl_req.send());
     let u_json: Value = u_resp?.json().await?;
     let t_json: Value = t_resp?.json().await?;
+    let alb_json: Option<Value> = match alb_resp {
+        Ok(r) if r.status().is_success() => r.json().await.ok(),
+        _ => None,
+    };
+    let pl_json: Option<Value> = match pl_resp {
+        Ok(r) if r.status().is_success() => r.json().await.ok(),
+        _ => None,
+    };
 
     let name = u_json
         .get("username")
@@ -1110,6 +1127,77 @@ pub async fn get_artist_detail(
         }
     }
 
+    let mut albums: Vec<Album> = Vec::new();
+    let mut seen_pl: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    let mut collect_sets = |json_opt: Option<Value>, default_is_album: bool| {
+        let Some(j) = json_opt else { return };
+        let Some(arr) = j.get("collection").and_then(|c| c.as_array()) else {
+            return;
+        };
+        for item in arr {
+            let Some(pl_id) = item.get("id").and_then(|i| i.as_u64()) else {
+                continue;
+            };
+            if !seen_pl.insert(pl_id) {
+                continue;
+            }
+            let pl_title = item
+                .get("title")
+                .and_then(|t| t.as_str())
+                .unwrap_or("Playlist")
+                .to_string();
+            let is_album = item
+                .get("is_album")
+                .and_then(|b| b.as_bool())
+                .unwrap_or(default_is_album);
+            let rdate = item
+                .get("release_date")
+                .or_else(|| item.get("display_date"))
+                .or_else(|| item.get("created_at"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.chars().take(10).collect::<String>());
+            let year = rdate
+                .as_deref()
+                .and_then(|d| d.get(..4))
+                .and_then(|y| y.parse::<i32>().ok());
+            let first_track_art = item
+                .get("tracks")
+                .and_then(|t| t.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|t| t.get("artwork_url"))
+                .and_then(|a| a.as_str());
+            let pl_cover = item
+                .get("artwork_url")
+                .and_then(|a| a.as_str())
+                .or(first_track_art)
+                .map(|s| s.replace("-large.", "-t500x500."))
+                .or_else(|| cover_url.clone());
+            let pl_artist = item
+                .pointer("/user/username")
+                .and_then(|u| u.as_str())
+                .map(|s| s.to_string())
+                .or_else(|| Some(name.clone()));
+            albums.push(Album {
+                id: format!("scpl:{pl_id}"),
+                title: pl_title,
+                artist_name: pl_artist,
+                year,
+                release_date: rdate,
+                genre: Some(if is_album { "Альбом" } else { "Плейлист" }.to_string()),
+                cover_url: pl_cover,
+                label: None,
+            });
+        }
+    };
+    collect_sets(alb_json, true);
+    collect_sets(pl_json, false);
+
+    let albums_count = if albums.is_empty() {
+        None
+    } else {
+        Some(albums.len() as u32)
+    };
+
     Ok(ArtistDetail {
         id: resolved_id,
         source: TrackSource::Soundcloud,
@@ -1120,14 +1208,135 @@ pub async fn get_artist_detail(
         followers,
         monthly_listeners: None,
         likes_count,
-        albums_count: None,
+        albums_count,
         tracks_count,
         top_tracks,
-        albums: vec![],
+        albums,
         featured_releases,
         similar_artists: vec![],
         photos,
     })
+}
+
+pub async fn get_playlist_as_album(
+    client: &reqwest::Client,
+    client_id: &str,
+    oauth_token: &str,
+    playlist_id: &str,
+) -> Result<AlbumDetail> {
+    let clean_id = playlist_id.trim().strip_prefix("scpl:").unwrap_or(playlist_id.trim());
+    let mut req = client
+        .get(format!("{SC_API_V2}/playlists/{clean_id}"))
+        .query(&[("client_id", client_id), ("representation", "full")]);
+    if !oauth_token.trim().is_empty() {
+        req = req.header("Authorization", format!("OAuth {oauth_token}"));
+    }
+    let resp = req.send().await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("SoundCloud playlist status {}", resp.status()));
+    }
+    let json: Value = resp.json().await?;
+
+    let title = json
+        .get("title")
+        .and_then(|t| t.as_str())
+        .unwrap_or("Playlist")
+        .to_string();
+    let is_album = json.get("is_album").and_then(|b| b.as_bool()).unwrap_or(false);
+    let artist_name = json
+        .pointer("/user/username")
+        .and_then(|u| u.as_str())
+        .map(|s| s.to_string());
+    let rdate = json
+        .get("release_date")
+        .or_else(|| json.get("display_date"))
+        .or_else(|| json.get("created_at"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.chars().take(10).collect::<String>());
+    let year = rdate
+        .as_deref()
+        .and_then(|d| d.get(..4))
+        .and_then(|y| y.parse::<i32>().ok());
+    let cover_url = json
+        .get("artwork_url")
+        .and_then(|a| a.as_str())
+        .or_else(|| json.pointer("/user/avatar_url").and_then(|a| a.as_str()))
+        .map(|s| s.replace("-large.", "-t500x500."));
+
+    let album = Album {
+        id: format!("scpl:{clean_id}"),
+        title,
+        artist_name,
+        year,
+        release_date: rdate,
+        genre: Some(if is_album { "Альбом" } else { "Плейлист" }.to_string()),
+        cover_url: cover_url.clone(),
+        label: None,
+    };
+
+    let mut ordered_ids: Vec<u64> = Vec::new();
+    let mut parsed_map: HashMap<u64, Track> = HashMap::new();
+    let mut missing_ids: Vec<u64> = Vec::new();
+
+    if let Some(arr) = json.get("tracks").and_then(|t| t.as_array()) {
+        for item in arr {
+            let Some(tid) = item.get("id").and_then(|i| i.as_u64()) else {
+                continue;
+            };
+            ordered_ids.push(tid);
+            let has_media = item.pointer("/media/transcodings").and_then(|m| m.as_array()).is_some();
+            let has_title = item.get("title").and_then(|t| t.as_str()).is_some();
+            if has_title && has_media {
+                if let Some(t) = parse_sc_track(item) {
+                    parsed_map.insert(tid, t);
+                    continue;
+                }
+            }
+            missing_ids.push(tid);
+        }
+    }
+
+    for chunk in missing_ids.chunks(50) {
+        let ids_str = chunk
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut t_req = client
+            .get(format!("{SC_API_V2}/tracks"))
+            .query(&[("ids", ids_str.as_str()), ("client_id", client_id)]);
+        if !oauth_token.trim().is_empty() {
+            t_req = t_req.header("Authorization", format!("OAuth {oauth_token}"));
+        }
+        if let Ok(t_resp) = t_req.send().await {
+            if t_resp.status().is_success() {
+                if let Ok(arr) = t_resp.json::<Vec<Value>>().await {
+                    for item in arr {
+                        if let Some(tid) = item.get("id").and_then(|i| i.as_u64()) {
+                            if let Some(t) = parse_sc_track(&item) {
+                                parsed_map.insert(tid, t);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut tracks = Vec::new();
+    for tid in ordered_ids {
+        if let Some(mut t) = parsed_map.remove(&tid) {
+            if t.album.is_none() {
+                t.album = Some(album.clone());
+            }
+            if t.cover_url.is_none() {
+                t.cover_url = album.cover_url.clone();
+            }
+            tracks.push(t);
+        }
+    }
+
+    Ok(AlbumDetail { album, tracks })
 }
 
 pub async fn search_artist_id(

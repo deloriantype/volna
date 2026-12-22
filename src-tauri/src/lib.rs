@@ -804,7 +804,34 @@ async fn get_album_detail(
     state: State<'_, AppState>,
     album_id: String,
 ) -> Result<AlbumDetail, String> {
-    let settings = state.settings.lock().unwrap().clone();
+    let mut settings = state.settings.lock().unwrap().clone();
+    if album_id.starts_with("scpl:") {
+        let sc_c = state.sc_client.lock().unwrap().clone();
+        if settings.soundcloud_client_id.is_empty() {
+            if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
+                settings.soundcloud_client_id = cid.clone();
+                let mut s = state.settings.lock().unwrap();
+                s.soundcloud_client_id = cid;
+                let _ = state.db.save_settings(&s);
+            }
+        }
+        return soundcloud::get_playlist_as_album(
+            &sc_c,
+            &settings.soundcloud_client_id,
+            &settings.soundcloud_oauth_token,
+            &album_id,
+        )
+        .await
+        .map_err(|e| e.to_string());
+    }
+    if album_id.starts_with("sp:") || !album_id.chars().all(|c| c.is_ascii_digit()) {
+        return spotify_with_auth(&state, |c, tok| {
+            let id = album_id.clone();
+            async move { spotify::get_album_detail(&c, &tok, &id).await }
+        })
+        .await;
+    }
+
     let mut detail = match yandex::get_album_tracks(&state.ym_client, &settings.yandex_token, &album_id).await {
         Ok(d) => d,
         Err(e) => {

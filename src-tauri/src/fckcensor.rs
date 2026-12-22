@@ -513,6 +513,9 @@ impl FckCensorEngine {
             }
         };
 
+        let original_order: Vec<String> = detail.tracks.iter().map(|t| t.id.clone()).collect();
+        let fetched_order: Vec<String> = fetched_missing.iter().map(|t| t.id.clone()).collect();
+
         let mut by_id: HashMap<String, (Track, bool)> = HashMap::new();
         for mut t in detail.tracks.drain(..) {
             normalize_album_track(&mut t, false);
@@ -558,7 +561,14 @@ impl FckCensorEngine {
             }
         }
 
-        // 2. Append remaining existing/fetched tracks
+        // 2. Preserve original album order, then fetched missing order, then any leftover
+        for tid in original_order.into_iter().chain(fetched_order) {
+            if let Some((t, _)) = by_id.remove(&tid) {
+                if used.insert(tid) {
+                    ordered_tracks.push(t);
+                }
+            }
+        }
         for (tid, (t, _)) in by_id.drain() {
             if used.insert(tid) {
                 ordered_tracks.push(t);
@@ -659,5 +669,59 @@ fn format_ym_cover(uri: &str) -> String {
         uri.replace("%%", "400x400")
     } else {
         format!("https://{}", uri.replace("%%", "400x400"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{Album, Artist, Track, TrackSource};
+
+    fn dummy_track(id: &str) -> Track {
+        Track {
+            id: id.to_string(),
+            source: TrackSource::Yandex,
+            title: id.to_string(),
+            version: None,
+            artists: vec![Artist {
+                id: "1".into(),
+                name: "Artist".into(),
+                cover_url: None,
+            }],
+            album: None,
+            cover_url: None,
+            duration_ms: 1000,
+            explicit: false,
+            available: true,
+            bitrate: None,
+            codec: None,
+            stream_url: None,
+            background_video_url: None,
+            share_url: None,
+            fckcensor_applied: false,
+            slopless: None,
+        }
+    }
+
+    #[test]
+    fn apply_to_album_detail_preserves_track_order() {
+        let state = FckCensorEngine::default();
+        let mut detail = AlbumDetail {
+            album: Album {
+                id: "99999".into(),
+                title: "Test Album".into(),
+                artist_name: Some("Artist".into()),
+                year: None,
+                release_date: None,
+                genre: None,
+                cover_url: None,
+                label: None,
+            },
+            tracks: (1..=12).map(|i| dummy_track(&format!("t{i}"))).collect(),
+        };
+        state.apply_to_album_detail(&mut detail, Vec::new());
+        let ids: Vec<String> = detail.tracks.into_iter().map(|t| t.id).collect();
+        let expected: Vec<String> = (1..=12).map(|i| format!("t{i}")).collect();
+        assert_eq!(ids, expected);
     }
 }

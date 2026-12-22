@@ -751,18 +751,40 @@ pub async fn get_album_tracks(
             .map(|s| s.to_string()),
     };
 
-    let mut tracks = Vec::new();
+    let mut indexed_tracks: Vec<(usize, i64, usize, Track)> = Vec::new();
+    let mut orig_idx = 0usize;
     if let Some(vols) = res.get("volumes").and_then(|v| v.as_array()) {
-        for vol in vols {
+        for (vol_idx, vol) in vols.iter().enumerate() {
             if let Some(arr) = vol.as_array() {
                 for item in arr {
                     if let Some(t) = parse_ym_track(item) {
-                        tracks.push(t);
+                        let pos_idx = item
+                            .get("albums")
+                            .and_then(|a| a.as_array())
+                            .and_then(|albs| {
+                                albs.iter().find(|al| {
+                                    al.get("id")
+                                        .and_then(|id| {
+                                            id.as_i64()
+                                                .map(|n| n.to_string())
+                                                .or_else(|| id.as_str().map(|s| s.to_string()))
+                                        })
+                                        .as_deref()
+                                        == Some(album_id)
+                                })
+                            })
+                            .and_then(|al| al.pointer("/trackPosition/index"))
+                            .and_then(|i| i.as_i64())
+                            .unwrap_or(orig_idx as i64);
+                        indexed_tracks.push((vol_idx, pos_idx, orig_idx, t));
+                        orig_idx += 1;
                     }
                 }
             }
         }
     }
+    indexed_tracks.sort_by_key(|x| (x.0, x.1, x.2));
+    let tracks: Vec<Track> = indexed_tracks.into_iter().map(|x| x.3).collect();
 
     Ok(AlbumDetail { album, tracks })
 }

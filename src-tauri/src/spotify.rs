@@ -1,6 +1,6 @@
 use crate::models::{
-    Album, Artist, ArtistDetail, LyricsData, LyricsLine, LyricsWord, Playlist, SpotifyAccountInfo,
-    Track, TrackSource,
+    Album, AlbumDetail, Artist, ArtistDetail, LyricsData, LyricsLine, LyricsWord, Playlist,
+    SpotifyAccountInfo, Track, TrackSource,
 };
 use anyhow::{anyhow, Result};
 use base64::Engine;
@@ -1399,6 +1399,132 @@ pub async fn get_artist_detail(
         similar_artists,
         photos,
     })
+}
+
+pub async fn get_album_detail(
+    client: &reqwest::Client,
+    access_token: &str,
+    album_id: &str,
+) -> Result<AlbumDetail> {
+    let clean_id = album_id
+        .trim()
+        .strip_prefix("sp:")
+        .unwrap_or(album_id.trim())
+        .strip_prefix("spotify:album:")
+        .unwrap_or_else(|| album_id.trim().strip_prefix("sp:").unwrap_or(album_id.trim()));
+
+    let resp = client
+        .get(format!("{SP_API}/albums/{clean_id}"))
+        .header("Authorization", format!("Bearer {access_token}"))
+        .timeout(API_TIMEOUT)
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(api_error("spotify album", resp).await);
+    }
+    let v: Value = resp.json().await?;
+
+    let title = v
+        .get("name")
+        .and_then(|n| n.as_str())
+        .unwrap_or("Album")
+        .to_string();
+    let artist_name = v
+        .get("artists")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.get("name").and_then(|n| n.as_str()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .filter(|s| !s.is_empty());
+    let release_date = v
+        .get("release_date")
+        .and_then(|d| d.as_str())
+        .map(|s| s.to_string());
+    let year = release_date
+        .as_deref()
+        .and_then(|d| d.get(..4))
+        .and_then(|y| y.parse::<i32>().ok());
+    let cover_url = v
+        .get("images")
+        .and_then(|im| im.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|i| i.get("url"))
+        .and_then(|u| u.as_str())
+        .map(|u| u.to_string());
+    let label = v
+        .get("label")
+        .and_then(|l| l.as_str())
+        .map(|s| s.to_string());
+
+    let album = Album {
+        id: clean_id.to_string(),
+        title,
+        artist_name,
+        year,
+        release_date,
+        genre: None,
+        cover_url: cover_url.clone(),
+        label,
+    };
+
+    let mut indexed: Vec<(u64, u64, usize, Track)> = Vec::new();
+    let mut seq = 0usize;
+    let mut next_url = v
+        .pointer("/tracks/next")
+        .and_then(|n| n.as_str())
+        .map(|s| s.to_string());
+
+    let push_items = |items: &[Value],
+                      indexed: &mut Vec<(u64, u64, usize, Track)>,
+                      seq: &mut usize| {
+        for item in items {
+            if let Some(mut t) = parse_sp_track(item) {
+                t.album = Some(album.clone());
+                if t.cover_url.is_none() {
+                    t.cover_url = album.cover_url.clone();
+                }
+                let disc = item.get("disc_number").and_then(|d| d.as_u64()).unwrap_or(1);
+                let num = item.get("track_number").and_then(|n| n.as_u64()).unwrap_or((*seq + 1) as u64);
+                indexed.push((disc, num, *seq, t));
+                *seq += 1;
+            }
+        }
+    };
+
+    if let Some(items) = v.pointer("/tracks/items").and_then(|i| i.as_array()) {
+        push_items(items, &mut indexed, &mut seq);
+    }
+
+    for _ in 0..10 {
+        let Some(url) = next_url.take() else {
+            break;
+        };
+        let p_resp = client
+            .get(&url)
+            .header("Authorization", format!("Bearer {access_token}"))
+            .timeout(API_TIMEOUT)
+            .send()
+            .await?;
+        if !p_resp.status().is_success() {
+            break;
+        }
+        let p_json: Value = p_resp.json().await?;
+        if let Some(items) = p_json.get("items").and_then(|i| i.as_array()) {
+            push_items(items, &mut indexed, &mut seq);
+        }
+        next_url = p_json
+            .get("next")
+            .and_then(|n| n.as_str())
+            .map(|s| s.to_string());
+    }
+
+    indexed.sort_by_key(|x| (x.0, x.1, x.2));
+    let tracks = indexed.into_iter().map(|x| x.3).collect();
+
+    Ok(AlbumDetail { album, tracks })
 }
 
 #[cfg(test)]
