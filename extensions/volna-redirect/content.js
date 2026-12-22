@@ -4,28 +4,126 @@
   if (!url || /[?&]novolna=1\b/i.test(url)) return;
 
   const host = window.location.hostname.toLowerCase();
-  const siteKey = host.includes('spotify.com')
-    ? 'spotify'
-    : host.includes('yandex.')
-    ? 'yandex'
-    : host.includes('soundcloud.com')
-    ? 'soundcloud'
-    : null;
+  const path = window.location.pathname || '/';
+
+  const finishRedirect = (target, cfg) => {
+    if (cfg && cfg.keepTab === true) {
+      window.location.href = target;
+    } else {
+      window.location.replace(target);
+      try {
+        api.runtime.sendMessage({ action: 'close_tab' });
+      } catch (_) {}
+    }
+  };
+
+  // 1) Auto-capture Yandex OAuth token
+  if (host.includes('oauth.yandex.ru') || host.includes('music.yandex.ru')) {
+    const checkYmToken = () => {
+      const m = (window.location.hash + '&' + window.location.search).match(/access_token=([^&]+)/);
+      if (m && m[1]) {
+        const target = 'volna://auth/yandex?token=' + encodeURIComponent(m[1]);
+        if (api && api.storage?.local) {
+          api.storage.local.get({ keepTab: false }, (cfg) => finishRedirect(target, cfg));
+        } else {
+          window.location.replace(target);
+        }
+        return true;
+      }
+      return false;
+    };
+    if (checkYmToken()) return;
+    window.addEventListener('hashchange', checkYmToken);
+  }
+
+  // 2) Auto-capture SoundCloud login (initiated with ?volna_auth=1)
+  if (host.includes('soundcloud.com')) {
+    if (/[?&]volna_auth=1\b/i.test(url)) {
+      try { sessionStorage.setItem('__volna_sc_auth', '1'); } catch (_) {}
+    }
+    let scAuth = false;
+    try { scAuth = sessionStorage.getItem('__volna_sc_auth') === '1'; } catch (_) {}
+    if (scAuth) {
+      const scTimer = setInterval(() => {
+        const m = document.cookie.match(/(?:^|;\s*)oauth_token=([^;]+)/);
+        if (m && m[1]) {
+          clearInterval(scTimer);
+          try { sessionStorage.removeItem('__volna_sc_auth'); } catch (_) {}
+          const tok = decodeURIComponent(m[1]);
+          const target = 'volna://auth/soundcloud?token=' + encodeURIComponent(tok) + '&cookies=' + encodeURIComponent(document.cookie || '');
+          if (api && api.storage?.local) {
+            api.storage.local.get({ keepTab: false }, (cfg) => finishRedirect(target, cfg));
+          } else {
+            window.location.replace(target);
+          }
+        }
+      }, 350);
+      return;
+    }
+  }
+
+  // 3) Auto-capture Spotify web-player token (initiated with ?volna_auth=1)
+  if (host.includes('open.spotify.com')) {
+    if (/[?&]volna_auth=1\b/i.test(url)) {
+      try { sessionStorage.setItem('__volna_sp_auth', '1'); } catch (_) {}
+    }
+    let spAuth = false;
+    try { spAuth = sessionStorage.getItem('__volna_sp_auth') === '1'; } catch (_) {}
+    if (spAuth) {
+      const grabSpToken = () => {
+        try {
+          const el = document.getElementById('session');
+          if (el && el.textContent) {
+            const j = JSON.parse(el.textContent);
+            if (j && j.accessToken && j.accessToken.length > 40) {
+              try { sessionStorage.removeItem('__volna_sp_auth'); } catch (_) {}
+              const target = 'volna://auth/spotify?token=' + encodeURIComponent(j.accessToken);
+              if (api && api.storage?.local) {
+                api.storage.local.get({ keepTab: false }, (cfg) => finishRedirect(target, cfg));
+              } else {
+                window.location.replace(target);
+              }
+              return true;
+            }
+          }
+        } catch (_) {}
+        return false;
+      };
+      if (grabSpToken()) return;
+      fetch('/get_access_token?reason=transport&productType=web_player', { credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (j && j.accessToken && j.accessToken.length > 40) {
+            try { sessionStorage.removeItem('__volna_sp_auth'); } catch (_) {}
+            const target = 'volna://auth/spotify?token=' + encodeURIComponent(j.accessToken);
+            if (api && api.storage?.local) {
+              api.storage.local.get({ keepTab: false }, (cfg) => finishRedirect(target, cfg));
+            } else {
+              window.location.replace(target);
+            }
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+  }
+
+  // 4) Track / Artist / Album deep-link redirect
+  let siteKey = null;
+  if (host.includes('spotify.com') && /^\/(?:intl-[^/]+\/)?(?:track|artist)\//i.test(path)) {
+    siteKey = 'spotify';
+  } else if (host.includes('yandex.') && /^\/(?:album\/[^/]+\/track\/|album\/|track\/|artist\/)/i.test(path)) {
+    siteKey = 'yandex';
+  } else if (host.includes('soundcloud.com') && /^\/[^/]+\/[^/]+/i.test(path) && !/^\/signin/i.test(path)) {
+    siteKey = 'soundcloud';
+  }
   if (!siteKey) return;
 
   const defaults = { enabled: true, spotify: true, yandex: true, soundcloud: true, keepTab: false };
   if (api && api.storage?.local) {
     api.storage.local.get(defaults, (cfg) => {
       if (cfg.enabled === false || cfg[siteKey] === false) return;
-      const target = 'volna://open?url=' + encodeURIComponent(url);
-      if (cfg.keepTab === true) {
-        window.location.href = target;
-      } else {
-        window.location.replace(target);
-        try {
-          api.runtime.sendMessage({ action: 'close_tab' });
-        } catch (_) {}
-      }
+      finishRedirect('volna://open?url=' + encodeURIComponent(url), cfg);
     });
   } else {
     window.location.replace('volna://open?url=' + encodeURIComponent(url));

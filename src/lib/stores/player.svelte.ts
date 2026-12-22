@@ -754,19 +754,29 @@ class PlayerStore {
     } catch {}
   }
 
-  async loginSoundCloud() {
+  async loginSoundCloud(usePopup = false) {
     try {
-      await invoke('open_soundcloud_auth');
+      await invoke('open_soundcloud_auth', { usePopup });
     } catch (e) {
-      this.showToast(`Не удалось открыть окно SoundCloud: ${e}`);
+      this.showToast(`Не удалось открыть вход SoundCloud: ${e}`);
     }
   }
 
-  async loginSpotify() {
+  async loginSpotify(usePopup = false) {
     try {
-      await invoke('open_spotify_auth');
+      await invoke('open_spotify_auth', { usePopup });
     } catch (e) {
-      this.showToast(`Не удалось открыть окно Spotify: ${e}`);
+      this.showToast(`Не удалось открыть вход Spotify: ${e}`);
+    }
+  }
+
+  async completeBrowserAuth(platform: 'yandex' | 'soundcloud' | 'spotify', rawInput: string): Promise<boolean> {
+    try {
+      await invoke('complete_browser_auth', { platform, rawInput });
+      return true;
+    } catch (e) {
+      this.showToast(`Ошибка входа: ${e}`);
+      return false;
     }
   }
 
@@ -1124,11 +1134,11 @@ class PlayerStore {
     this.showToast('Вышли из аккаунта SoundCloud');
   }
 
-  async loginYandex() {
+  async loginYandex(usePopup = false) {
     try {
-      await invoke('open_yandex_auth');
+      await invoke('open_yandex_auth', { usePopup });
     } catch (e) {
-      this.showToast(`Не удалось открыть окно входа: ${e}`);
+      this.showToast(`Не удалось открыть вход Яндекс ID: ${e}`);
     }
   }
 

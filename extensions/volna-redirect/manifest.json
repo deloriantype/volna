@@ -32,15 +32,11 @@
   "content_scripts": [
     {
       "matches": [
-        "*://open.spotify.com/track/*",
-        "*://open.spotify.com/intl-*/track/*",
-        "*://open.spotify.com/artist/*",
-        "*://open.spotify.com/intl-*/artist/*",
-        "*://music.yandex.ru/track/*",
-        "*://music.yandex.ru/album/*/track/*",
-        "*://music.yandex.ru/album/*",
-        "*://music.yandex.ru/artist/*",
-        "*://soundcloud.com/*/*"
+        "*://oauth.yandex.ru/*",
+        "*://music.yandex.ru/*",
+        "*://open.spotify.com/*",
+        "*://soundcloud.com/*/*",
+        "*://soundcloud.com/signin*"
       ],
       "js": ["content.js"],
       "run_at": "document_start"

@@ -3199,8 +3199,286 @@ async fn get_listening_stats(state: State<'_, AppState>) -> Result<ListeningStat
     Ok(state.db.get_listening_stats())
 }
 
+fn open_in_system_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Не удалось открыть браузер: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| format!("Не удалось открыть браузер: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| format!("Не удалось открыть браузер: {e}"))?;
+        return Ok(());
+    }
+}
+
+fn extract_param_from_raw(raw: &str, keys: &[&str]) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(u) = reqwest::Url::parse(trimmed) {
+        for (k, v) in u.query_pairs() {
+            if keys.iter().any(|key| key.eq_ignore_ascii_case(&k)) && !v.is_empty() {
+                return Some(v.into_owned());
+            }
+        }
+        if let Some(frag) = u.fragment() {
+            for pair in frag.split('&') {
+                if let Some((k, v)) = pair.split_once('=') {
+                    if keys.iter().any(|key| key.eq_ignore_ascii_case(k)) && !v.is_empty() {
+                        return Some(percent_decode(v));
+                    }
+                }
+            }
+        }
+    }
+    for key in keys {
+        for sep in ['=', ':'] {
+            let pat = format!("{key}{sep}");
+            if let Some(pos) = trimmed.find(&pat) {
+                let rest = &trimmed[pos + pat.len()..];
+                let val = rest
+                    .split(['&', ';', ' ', '\n', '\r', '#'])
+                    .next()
+                    .unwrap_or("")
+                    .trim();
+                if !val.is_empty() {
+                    return Some(percent_decode(val));
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn complete_yandex_token(app: &AppHandle, token: String) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        return Err("Пустой токен Яндекс Музыки".to_string());
+    }
+    match yandex::verify_token(&state.ym_client, &token).await {
+        Ok(account) => {
+            {
+                let mut s = state.settings.lock().unwrap();
+                s.yandex_token = token.clone();
+                let _ = state.db.save_settings(&s);
+            }
+            *state.uid.lock().unwrap() = Some(account.uid);
+            let _ = app.emit(
+                "yandex-auth-success",
+                serde_json::json!({ "token": token, "account": account }),
+            );
+            Ok("ok".to_string())
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            let _ = app.emit("yandex-auth-error", &msg);
+            Err(msg)
+        }
+    }
+}
+
+async fn complete_soundcloud_token(
+    app: &AppHandle,
+    token: String,
+    found_cid: String,
+    found_cookies: String,
+) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        return Err("Пустой токен SoundCloud".to_string());
+    }
+    let sc_c = state.sc_client.lock().unwrap().clone();
+    let existing_cid = state.settings.lock().unwrap().soundcloud_client_id.clone();
+    let cid = if !found_cid.is_empty() {
+        found_cid
+    } else if !existing_cid.is_empty() {
+        existing_cid
+    } else {
+        soundcloud::discover_client_id(&sc_c).await.unwrap_or_default()
+    };
+
+    match soundcloud::verify_token(&sc_c, &cid, &token).await {
+        Ok(account) => {
+            {
+                let mut s = state.settings.lock().unwrap();
+                s.soundcloud_oauth_token = token.clone();
+                if !cid.is_empty() {
+                    s.soundcloud_client_id = cid.clone();
+                }
+                if !found_cookies.is_empty() {
+                    s.soundcloud_cookies = found_cookies.clone();
+                }
+                let _ = state.db.save_settings(&s);
+            }
+            *state.sc_user_id.lock().unwrap() = Some(account.id);
+            let _ = app.emit(
+                "soundcloud-auth-success",
+                serde_json::json!({
+                    "token": token,
+                    "client_id": cid,
+                    "account": account
+                }),
+            );
+            Ok("ok".to_string())
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            let _ = app.emit("soundcloud-auth-error", &msg);
+            Err(msg)
+        }
+    }
+}
+
+async fn handle_auth_deep_link(app: &AppHandle, link: &str) -> Result<String, String> {
+    let parsed = reqwest::Url::parse(link.trim()).map_err(|e| format!("Некорректная ссылка: {e}"))?;
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if host != "auth" {
+        return Err("Не auth deep-link".to_string());
+    }
+    let platform = parsed.path().trim_matches('/').to_ascii_lowercase();
+    let mut token = String::new();
+    let mut client_id = String::new();
+    let mut cookies = String::new();
+    let mut sp_dc = String::new();
+    let mut sp_t = String::new();
+    for (k, v) in parsed.query_pairs() {
+        match k.as_ref() {
+            "token" | "access_token" => token = v.into_owned(),
+            "client_id" => client_id = v.into_owned(),
+            "cookies" => cookies = v.into_owned(),
+            "sp_dc" => sp_dc = v.into_owned(),
+            "sp_t" => sp_t = v.into_owned(),
+            _ => {}
+        }
+    }
+
+    match platform.as_str() {
+        "yandex" => complete_yandex_token(app, token).await,
+        "soundcloud" => complete_soundcloud_token(app, token, client_id, cookies).await,
+        "spotify" => {
+            let state = app.state::<AppState>();
+            if !sp_dc.is_empty() || !sp_t.is_empty() {
+                let mut s = state.settings.lock().unwrap();
+                if !sp_dc.is_empty() {
+                    s.spotify_sp_dc = sp_dc.clone();
+                }
+                if !sp_t.is_empty() {
+                    s.spotify_web_cookies = format!("sp_t={sp_t}");
+                }
+                let _ = state.db.save_settings(&s);
+            }
+            if !token.is_empty() {
+                let res = finish_web_spotify_login(app, &token, None).await;
+                if res == "ok" {
+                    Ok(res)
+                } else {
+                    Err(res)
+                }
+            } else if !sp_dc.is_empty() {
+                let tok = refresh_web_token_via_cookie(&state).await?;
+                let res = finish_web_spotify_login(app, &tok, None).await;
+                if res == "ok" {
+                    Ok(res)
+                } else {
+                    Err(res)
+                }
+            } else {
+                Err("В ссылке Spotify нет токена".to_string())
+            }
+        }
+        _ => Err(format!("Неизвестная площадка авторизации: {platform}")),
+    }
+}
+
 #[tauri::command]
-async fn open_yandex_auth(app: AppHandle) -> Result<(), String> {
+async fn complete_browser_auth(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    platform: String,
+    raw_input: String,
+) -> Result<String, String> {
+    let trimmed = raw_input.trim();
+    if trimmed.is_empty() {
+        return Err("Вставьте ссылку или токен из браузера".to_string());
+    }
+    if trimmed.to_ascii_lowercase().starts_with("volna://auth/") {
+        return handle_auth_deep_link(&app, trimmed).await;
+    }
+
+    match platform.trim().to_ascii_lowercase().as_str() {
+        "yandex" => {
+            let tok = extract_param_from_raw(trimmed, &["access_token", "token"])
+                .unwrap_or_else(|| trimmed.to_string());
+            complete_yandex_token(&app, tok).await
+        }
+        "soundcloud" => {
+            let tok = extract_param_from_raw(trimmed, &["oauth_token", "token"])
+                .unwrap_or_else(|| trimmed.to_string());
+            let cid = extract_param_from_raw(trimmed, &["client_id"]).unwrap_or_default();
+            complete_soundcloud_token(&app, tok, cid, String::new()).await
+        }
+        "spotify" => {
+            if let Some(sp_dc) = extract_param_from_raw(trimmed, &["sp_dc"]) {
+                {
+                    let mut s = state.settings.lock().unwrap();
+                    s.spotify_sp_dc = sp_dc;
+                    let _ = state.db.save_settings(&s);
+                }
+                let tok = refresh_web_token_via_cookie(&state).await?;
+                let res = finish_web_spotify_login(&app, &tok, None).await;
+                return if res == "ok" { Ok(res) } else { Err(res) };
+            }
+            if trimmed.starts_with("AQ") && !trimmed.contains('.') && trimmed.len() > 40 {
+                {
+                    let mut s = state.settings.lock().unwrap();
+                    s.spotify_sp_dc = trimmed.to_string();
+                    let _ = state.db.save_settings(&s);
+                }
+                let tok = refresh_web_token_via_cookie(&state).await?;
+                let res = finish_web_spotify_login(&app, &tok, None).await;
+                return if res == "ok" { Ok(res) } else { Err(res) };
+            }
+            let tok = extract_param_from_raw(trimmed, &["access_token", "token"])
+                .unwrap_or_else(|| trimmed.to_string());
+            let res = finish_web_spotify_login(&app, &tok, None).await;
+            if res == "ok" {
+                Ok(res)
+            } else {
+                Err(res)
+            }
+        }
+        other => Err(format!("Неизвестная площадка: {other}")),
+    }
+}
+
+#[tauri::command]
+async fn open_yandex_auth(app: AppHandle, use_popup: Option<bool>) -> Result<(), String> {
+    if use_popup != Some(true) {
+        return open_in_system_browser(
+            "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d",
+        );
+    }
     if let Some(existing) = app.get_webview_window("yandex-auth") {
         let _ = existing.set_focus();
         return Ok(());
@@ -3302,7 +3580,14 @@ async fn logout_yandex(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn open_soundcloud_auth(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+async fn open_soundcloud_auth(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    use_popup: Option<bool>,
+) -> Result<(), String> {
+    if use_popup != Some(true) {
+        return open_in_system_browser("https://soundcloud.com/signin?volna_auth=1");
+    }
     if let Some(existing) = app.get_webview_window("soundcloud-auth") {
         let _ = existing.set_focus();
         return Ok(());
@@ -3528,21 +3813,32 @@ fn url_encode(s: &str) -> String {
 }
 
 #[tauri::command]
-async fn open_spotify_auth(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    start_spotify_auth(&app, &state, false).await
+async fn open_spotify_auth(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    use_popup: Option<bool>,
+) -> Result<(), String> {
+    start_spotify_auth(&app, &state, false, use_popup != Some(true)).await
 }
 
-/// Opens the Spotify login window (or a hidden one when `silent`) and starts the local
+/// Opens the Spotify login window (or system browser when `use_browser` is true) and starts the local
 /// token listener on 127.0.0.1:18888. In silent mode the window is only used to refresh
 /// the web-player token (login cookies live in the dedicated profile) and closes as soon
 /// as a fresh token arrives — so no Spotify page stays loaded in the background.
-async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> Result<(), String> {
-    if let Some(existing) = app.get_webview_window("spotify-auth") {
-        if !silent {
-            let _ = existing.show();
-            let _ = existing.set_focus();
+async fn start_spotify_auth(
+    app: &AppHandle,
+    state: &AppState,
+    silent: bool,
+    use_browser: bool,
+) -> Result<(), String> {
+    if !use_browser {
+        if let Some(existing) = app.get_webview_window("spotify-auth") {
+            if !silent {
+                let _ = existing.show();
+                let _ = existing.set_focus();
+            }
+            return Ok(());
         }
-        return Ok(());
     }
 
     let s_snap = state.settings.lock().unwrap().clone();
@@ -3589,41 +3885,45 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
             url_encode(&challenge),
             url_encode(&oauth_state)
         );
-        let auth_url: tauri::Url = auth_url_str.parse().map_err(|e| format!("{e}"))?;
+        if use_browser {
+            open_in_system_browser(&auth_url_str)?;
+        } else {
+            let auth_url: tauri::Url = auth_url_str.parse().map_err(|e| format!("{e}"))?;
 
-        let geo_app = app.clone();
-        let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
-            .title("Вход в Spotify (OAuth)")
-            .inner_size(500.0, 720.0)
-            .center();
-        #[cfg(not(target_os = "macos"))]
-        {
-            builder = builder.data_directory(auth_data_dir.clone());
-        }
-        let mut builder = builder.on_navigation(move |url| {
-                let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-                let path = url.path().to_ascii_lowercase();
-                // Spotify geo-blocks the authorize/login pages in some regions (e.g. RU).
-                if host.ends_with("spotify.com")
-                    && (path.contains("why-not-available") || path.contains("unavailable"))
-                {
-                    let _ = geo_app.emit(
-                        "spotify-auth-error",
-                        "Spotify недоступен из вашей сети. Включите VPN на весь ПК или укажите зарубежный прокси в поле «Spotify прокси» и попробуйте снова.",
-                    );
-                }
-                true
-            });
-
-        if silent {
-            builder = builder.visible(false);
-        }
-        if !proxy_str.trim().is_empty() {
-            if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
-                builder = builder.proxy_url(proxy_url);
+            let geo_app = app.clone();
+            let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
+                .title("Вход в Spotify (OAuth)")
+                .inner_size(500.0, 720.0)
+                .center();
+            #[cfg(not(target_os = "macos"))]
+            {
+                builder = builder.data_directory(auth_data_dir.clone());
             }
+            let mut builder = builder.on_navigation(move |url| {
+                    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+                    let path = url.path().to_ascii_lowercase();
+                    // Spotify geo-blocks the authorize/login pages in some regions (e.g. RU).
+                    if host.ends_with("spotify.com")
+                        && (path.contains("why-not-available") || path.contains("unavailable"))
+                    {
+                        let _ = geo_app.emit(
+                            "spotify-auth-error",
+                            "Spotify недоступен из вашей сети. Включите VPN на весь ПК или укажите зарубежный прокси в поле «Spotify прокси» и попробуйте снова.",
+                        );
+                    }
+                    true
+                });
+
+            if silent {
+                builder = builder.visible(false);
+            }
+            if !proxy_str.trim().is_empty() {
+                if let Ok(proxy_url) = proxy_str.trim().parse::<tauri::Url>() {
+                    builder = builder.proxy_url(proxy_url);
+                }
+            }
+            builder.build().map_err(|e| e.to_string())?;
         }
-        builder.build().map_err(|e| e.to_string())?;
 
         let app_c = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -3631,7 +3931,7 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
             let mut outcome: Option<Result<String, String>> = None;
 
             loop {
-                if app_c.get_webview_window("spotify-auth").is_none() {
+                if !use_browser && app_c.get_webview_window("spotify-auth").is_none() {
                     break;
                 }
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -3771,8 +4071,12 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
         let handled_l = sp_handled.clone();
         tauri::async_runtime::spawn(async move {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(240);
             loop {
-                if app_l.get_webview_window("spotify-auth").is_none() || handled_l.load(Ordering::SeqCst) {
+                if (!use_browser && app_l.get_webview_window("spotify-auth").is_none())
+                    || handled_l.load(Ordering::SeqCst)
+                    || tokio::time::Instant::now() >= deadline
+                {
                     break;
                 }
                 let (mut socket, _) = match tokio::time::timeout(
@@ -3988,6 +4292,12 @@ async fn start_spotify_auth(app: &AppHandle, state: &AppState, silent: bool) -> 
             window.addEventListener('load', reportReady);
         })();
     "#;
+
+    if use_browser {
+        return open_in_system_browser(
+            "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F%3Fvolna_auth%3D1",
+        );
+    }
 
     let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
         .title("Вход в Spotify")
@@ -5966,7 +6276,15 @@ pub fn run() {
                 let _ = w.set_focus();
             }
             if let Some(link) = args.iter().skip(1).find(|a| is_supported_deep_link(a)) {
-                let _ = app.emit("volna-deep-link", link.clone());
+                if link.trim().to_ascii_lowercase().starts_with("volna://auth/") {
+                    let app_c = app.clone();
+                    let link_c = link.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = handle_auth_deep_link(&app_c, &link_c).await;
+                    });
+                } else {
+                    let _ = app.emit("volna-deep-link", link.clone());
+                }
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -6294,6 +6612,7 @@ pub fn run() {
             logout_soundcloud,
             get_soundcloud_liked_tracks,
             open_spotify_auth,
+            complete_browser_auth,
             verify_spotify_token,
             logout_spotify,
             get_spotify_liked_tracks,

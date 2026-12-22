@@ -105,6 +105,42 @@
   // when its title is clicked.
   let scProxyOpen = $state(false);
 
+  let pendingAuth = $state<'yandex' | 'soundcloud' | 'spotify' | null>(null);
+  let authPaste = $state('');
+  let authBusy = $state(false);
+
+  $effect(() => {
+    if (pendingAuth === 'yandex' && player.account) {
+      pendingAuth = null;
+      authPaste = '';
+    } else if (pendingAuth === 'soundcloud' && player.scAccount) {
+      pendingAuth = null;
+      authPaste = '';
+    } else if (pendingAuth === 'spotify' && player.spAccount) {
+      pendingAuth = null;
+      authPaste = '';
+    }
+  });
+
+  async function startBrowserAuth(platform: 'yandex' | 'soundcloud' | 'spotify') {
+    pendingAuth = platform;
+    authPaste = '';
+    if (platform === 'yandex') await player.loginYandex(false);
+    else if (platform === 'soundcloud') await player.loginSoundCloud(false);
+    else await player.loginSpotify(false);
+  }
+
+  async function submitBrowserAuth(platform: 'yandex' | 'soundcloud' | 'spotify') {
+    if (!authPaste.trim() || authBusy) return;
+    authBusy = true;
+    const ok = await player.completeBrowserAuth(platform, authPaste.trim());
+    authBusy = false;
+    if (ok) {
+      pendingAuth = null;
+      authPaste = '';
+    }
+  }
+
   function toggleScProxy() {
     scProxyOpen = !scProxyOpen;
   }
@@ -553,10 +589,26 @@
                   <div class="ym-name">Яндекс Музыка</div>
                   <div class="ym-sub">Вход в 1 клик через Яндекс ID, без копирования токена</div>
                 </div>
-                <button class="ym-login-btn" style="margin-left:auto" onclick={() => player.loginYandex()}>
+                <button class="ym-login-btn" style="margin-left:auto" onclick={() => startBrowserAuth('yandex')}>
                   <LogIn size={15} /> Войти через Яндекс ID
                 </button>
               </div>
+              {#if pendingAuth === 'yandex'}
+                <div class="browser-auth-box">
+                  <div class="browser-auth-hint">
+                    Открыто в вашем браузере. Если расширение Volna Redirect не установлено, вставьте итоговую ссылку или токен ниже:
+                  </div>
+                  <div class="row-inline">
+                    <input bind:value={authPaste} placeholder="https://...#access_token=... или y0_..." />
+                    <button class="sec-btn" disabled={authBusy || !authPaste.trim()} onclick={() => submitBrowserAuth('yandex')}>
+                      {authBusy ? 'Проверка...' : 'Подтвердить'}
+                    </button>
+                  </div>
+                  <button type="button" class="link-fallback" onclick={() => player.loginYandex(true)}>
+                    Открыть во встроенном окне
+                  </button>
+                </div>
+              {/if}
             {/if}
 
             <details class="manual-token">
@@ -648,10 +700,26 @@
                   <div class="ym-name">SoundCloud</div>
                   <div class="ym-sub">Вход в аккаунт для доступа к лайкам и стримингу</div>
                 </div>
-                <button class="sc-login-btn" style="margin-left:auto" onclick={() => player.loginSoundCloud()}>
+                <button class="sc-login-btn" style="margin-left:auto" onclick={() => startBrowserAuth('soundcloud')}>
                   <LogIn size={15} /> Войти в SoundCloud
                 </button>
               </div>
+              {#if pendingAuth === 'soundcloud'}
+                <div class="browser-auth-box">
+                  <div class="browser-auth-hint">
+                    Открыто в вашем браузере. Если расширение Volna Redirect не установлено, вставьте oauth_token из cookie или ссылку:
+                  </div>
+                  <div class="row-inline">
+                    <input bind:value={authPaste} placeholder="oauth_token или volna://auth/..." />
+                    <button class="sec-btn" disabled={authBusy || !authPaste.trim()} onclick={() => submitBrowserAuth('soundcloud')}>
+                      {authBusy ? 'Проверка...' : 'Подтвердить'}
+                    </button>
+                  </div>
+                  <button type="button" class="link-fallback" onclick={() => player.loginSoundCloud(true)}>
+                    Открыть во встроенном окне
+                  </button>
+                </div>
+              {/if}
             {/if}
 
             <details class="manual-token">
@@ -686,10 +754,26 @@
                   <div class="ym-name">Spotify</div>
                   <div class="ym-sub">Вход для доступа к вашим лайкам, поиску и миксу в Волну</div>
                 </div>
-                <button class="sp-login-btn" style="margin-left:auto" onclick={() => player.loginSpotify()}>
+                <button class="sp-login-btn" style="margin-left:auto" onclick={() => startBrowserAuth('spotify')}>
                   <LogIn size={15} /> Войти в Spotify
                 </button>
               </div>
+              {#if pendingAuth === 'spotify'}
+                <div class="browser-auth-box">
+                  <div class="browser-auth-hint">
+                    Открыто в вашем браузере. Если расширение Volna Redirect не установлено, вставьте sp_dc cookie, токен или ссылку ниже:
+                  </div>
+                  <div class="row-inline">
+                    <input bind:value={authPaste} placeholder="sp_dc / access_token / volna://auth/..." />
+                    <button class="sec-btn" disabled={authBusy || !authPaste.trim()} onclick={() => submitBrowserAuth('spotify')}>
+                      {authBusy ? 'Проверка...' : 'Подтвердить'}
+                    </button>
+                  </div>
+                  <button type="button" class="link-fallback" onclick={() => player.loginSpotify(true)}>
+                    Открыть во встроенном окне
+                  </button>
+                </div>
+              {/if}
             {/if}
 
             <details class="manual-token">
@@ -1508,6 +1592,38 @@
   .manual-token summary {
     cursor: pointer;
     user-select: none;
+  }
+
+  .browser-auth-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .browser-auth-hint {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  .link-fallback {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    padding: 0;
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 11px;
+    font-family: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .link-fallback:hover {
+    color: #fff;
   }
 
   .dot-on.dot-off {
