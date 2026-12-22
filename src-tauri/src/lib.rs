@@ -3441,7 +3441,7 @@ async fn handle_auth_deep_link(app: &AppHandle, link: &str) -> Result<String, St
 #[tauri::command]
 fn open_browser_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
-    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://") || trimmed.starts_with("tg://")) {
         return Err("Unsupported URL scheme".to_string());
     }
     open_in_system_browser(trimmed)

@@ -1,12 +1,34 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Users, Radio, Plus, Heart, Play, BookmarkPlus, Search, Send, Mail, MessageSquare, LogOut, Settings2, Trash2 } from 'lucide-svelte';
+  import {
+    Users,
+    Radio,
+    Plus,
+    Heart,
+    Play,
+    BookmarkPlus,
+    Search,
+    Send,
+    Mail,
+    MessageSquare,
+    LogOut,
+    Settings2,
+    Trash2,
+    Edit3,
+    UserPlus,
+    UserCheck,
+    ArrowLeft,
+    RefreshCw,
+    Upload,
+  } from 'lucide-svelte';
   import { player } from '../stores/player.svelte';
   import { cloud } from '../stores/cloud.svelte';
+  import TrackRow from '../components/TrackRow.svelte';
 
-  let subTab = $state<'popular' | 'recommended' | 'new'>('popular');
+  let subTab = $state<'popular' | 'recommended' | 'new' | 'people'>('popular');
   let searchQ = $state('');
   let tagFilter = $state('');
+  let peopleQ = $state('');
   let jamInput = $state('');
   let serverOpen = $state(false);
   let serverInput = $state(cloud.apiUrl);
@@ -26,18 +48,92 @@
   let pubTags = $state('');
   let pubBusy = $state(false);
 
+  // Edit profile modal
+  let editOpen = $state(false);
+  let editName = $state('');
+  let editAvatar = $state('');
+  let editLikedPublic = $state(true);
+  let editBusy = $state(false);
+  let editErr = $state('');
+
   const visiblePlaylists = $derived(
     subTab === 'recommended' ? cloud.recommendedPlaylists : cloud.playlists
   );
 
   onMount(() => {
     cloud.loadPlaylists('popular');
+    if (cloud.token) {
+      cloud.loadFriends();
+    }
   });
 
-  function switchTab(next: 'popular' | 'recommended' | 'new') {
+  function switchTab(next: 'popular' | 'recommended' | 'new' | 'people') {
     subTab = next;
     if (next === 'recommended') cloud.loadRecommended();
-    else cloud.loadPlaylists(next, searchQ, tagFilter);
+    else if (next === 'people') {
+      cloud.searchUsers(peopleQ);
+      if (cloud.token) cloud.loadFriends();
+    } else cloud.loadPlaylists(next, searchQ, tagFilter);
+  }
+
+  function openEditProfile() {
+    if (!cloud.user) return;
+    editName = cloud.user.username;
+    editAvatar = cloud.user.avatar_url || '';
+    editLikedPublic = cloud.user.liked_public ?? true;
+    editErr = '';
+    editOpen = true;
+  }
+
+  async function onAvatarFileChange(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const size = 160;
+        const cv = document.createElement('canvas');
+        cv.width = size;
+        cv.height = size;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          let dataUrl = cv.toDataURL('image/webp', 0.82);
+          if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 130_000) {
+            dataUrl = cv.toDataURL('image/jpeg', 0.8);
+          }
+          editAvatar = dataUrl;
+        }
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => URL.revokeObjectURL(url);
+      img.src = url;
+    } catch {
+      editErr = 'Не удалось прочитать картинку';
+    }
+  }
+
+  async function submitEditProfile() {
+    if (editBusy) return;
+    editErr = '';
+    editBusy = true;
+    try {
+      await cloud.updateProfile({
+        username: editName.trim(),
+        avatar_url: editAvatar.trim(),
+        liked_public: editLikedPublic,
+      });
+      editOpen = false;
+    } catch (e) {
+      editErr = String(e);
+    } finally {
+      editBusy = false;
+    }
   }
 
   async function submitEmailAuth() {
@@ -82,6 +178,108 @@
 </script>
 
 <div class="comm-view">
+  {#if cloud.viewingProfile}
+    {@const prof = cloud.viewingProfile}
+    <div class="prof-view">
+      <button type="button" class="sec-btn back-btn" onclick={() => (cloud.viewingProfile = null)}>
+        <ArrowLeft size={14} /> Назад в сообщество
+      </button>
+
+      <div class="comm-hero liquid-glass">
+        <div class="user-row" style="width:100%">
+          <div class="u-av lg">
+            {#if prof.user.avatar_url}
+              <img src={prof.user.avatar_url} alt={prof.user.username} />
+            {:else}
+              <span>{prof.user.username.slice(0, 1).toUpperCase()}</span>
+            {/if}
+          </div>
+          <div style="flex:1;min-width:180px">
+            <h1>{prof.user.username}</h1>
+            <div class="u-sub">
+              Ачивок: {prof.user.achievements_count} • Плейлистов: {prof.playlists.length} • Лайков: {prof.liked_tracks.length}
+            </div>
+            {#if prof.user.equipped_badges.length > 0}
+              <div class="badges-row">
+                {#each prof.user.equipped_badges as b}
+                  <span class="b-chip">{b}</span>
+                {/each}
+              </div>
+            {/if}
+          </div>
+          {#if cloud.user && cloud.user.id !== prof.user.id}
+            {#if prof.is_friend}
+              <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(prof.user.id)}>
+                <UserCheck size={14} /> В друзьях
+              </button>
+            {:else}
+              <button type="button" class="cta sm" onclick={() => cloud.addFriend(prof.user.id)}>
+                <UserPlus size={14} /> В друзья
+              </button>
+            {/if}
+          {/if}
+        </div>
+      </div>
+
+      <section class="prof-sec">
+        <div class="sec-head">
+          <h2>Лайкнутые треки ({prof.liked_tracks.length})</h2>
+          {#if prof.liked_tracks.length > 0}
+            <button
+              type="button"
+              class="cta sm"
+              onclick={() => player.playTrack(prof.liked_tracks[0], prof.liked_tracks, 0, false)}
+            >
+              <Play size={14} fill="currentColor" /> Слушать всё
+            </button>
+          {/if}
+        </div>
+        {#if !prof.user.liked_public && cloud.user?.id !== prof.user.id}
+          <div class="empty">Пользователь скрыл свои лайкнутые треки.</div>
+        {:else if prof.liked_tracks.length === 0}
+          <div class="empty">Лайкнутых треков пока нет или пользователь ещё не синхронизировал их с облаком.</div>
+        {:else}
+          <div class="tracks-list">
+            {#each prof.liked_tracks as track, i}
+              <TrackRow {track} index={i} list={prof.liked_tracks} />
+            {/each}
+          </div>
+        {/if}
+      </section>
+
+      {#if prof.playlists.length > 0}
+        <section class="prof-sec">
+          <h2>Плейлисты пользователя ({prof.playlists.length})</h2>
+          <div class="pl-grid">
+            {#each prof.playlists as pl (pl.id)}
+              <div class="pl-card liquid-glass">
+                <div class="pl-cov">
+                  {#if pl.cover_url}
+                    <img src={pl.cover_url} alt={pl.title} loading="lazy" />
+                  {:else}
+                    <div class="no-cov">♫</div>
+                  {/if}
+                  <button type="button" class="pl-play" onclick={() => cloud.playCommunityPlaylist(pl.id)} title="Слушать">
+                    <Play size={18} fill="currentColor" />
+                  </button>
+                </div>
+                <div class="pl-title" title={pl.title}>{pl.title}</div>
+                <div class="pl-author">{pl.track_count} треков</div>
+                <div class="pl-foot">
+                  <button type="button" class="act-btn" onclick={() => cloud.toggleLikePlaylist(pl.id)}>
+                    <Heart size={13} /> {pl.likes_count}
+                  </button>
+                  <button type="button" class="act-btn" onclick={() => cloud.saveCommunityPlaylist(pl.id)}>
+                    <BookmarkPlus size={14} /> К себе
+                  </button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+    </div>
+  {:else}
   <div class="comm-hero liquid-glass">
     <div class="hero-left">
       <div class="kicker">VOLNA CLOUD • СОЦИАЛЬНЫЙ ХАБ</div>
@@ -96,16 +294,24 @@
           </div>
           <div>
             <h1>{cloud.user.username}</h1>
-            <div class="u-sub">Volna ID подключён • синхронизация ачивок и плейлистов</div>
+            <div class="u-sub">Volna ID подключён • синхронизация ачивок, лайков и плейлистов</div>
           </div>
-          <button type="button" class="sec-btn" onclick={() => cloud.logout()}>
-            <LogOut size={14} /> Выйти
-          </button>
+          <div class="user-btns">
+            <button type="button" class="sec-btn" onclick={openEditProfile}>
+              <Edit3 size={14} /> Профиль
+            </button>
+            <button type="button" class="sec-btn" onclick={() => cloud.syncLikedTracks(true)} title="Обновить мои лайки в облаке">
+              <RefreshCw size={14} /> Лайки
+            </button>
+            <button type="button" class="sec-btn" onclick={() => cloud.logout()} title="Выйти">
+              <LogOut size={14} />
+            </button>
+          </div>
         </div>
       {:else}
         <h1>Сообщество и Jam</h1>
         <div class="u-sub">
-          Публикуй смешанные плейлисты, находи подборки других юзеров и слушайте музыку вместе в реальном времени.
+          Публикуй смешанные плейлисты, находи друзей, смотри их лайки и слушайте музыку вместе в реальном времени.
         </div>
         <div class="hero-actions">
           <button type="button" class="cta" onclick={() => (authOpen = true)}>
@@ -135,16 +341,30 @@
       <button class="pill" class:active={subTab === 'popular'} onclick={() => switchTab('popular')}>Популярные</button>
       <button class="pill" class:active={subTab === 'recommended'} onclick={() => switchTab('recommended')}>Для тебя</button>
       <button class="pill" class:active={subTab === 'new'} onclick={() => switchTab('new')}>Новые</button>
+      <button class="pill" class:active={subTab === 'people'} onclick={() => switchTab('people')}>
+        Люди и друзья
+      </button>
     </div>
 
-    <div class="search-box">
-      <Search size={14} />
-      <input
-        bind:value={searchQ}
-        placeholder="Поиск плейлистов или тегов..."
-        onkeydown={(e) => e.key === 'Enter' && cloud.loadPlaylists(subTab === 'new' ? 'new' : 'popular', searchQ, tagFilter)}
-      />
-    </div>
+    {#if subTab === 'people'}
+      <div class="search-box">
+        <Search size={14} />
+        <input
+          bind:value={peopleQ}
+          placeholder="Поиск юзеров по нику..."
+          onkeydown={(e) => e.key === 'Enter' && cloud.searchUsers(peopleQ)}
+        />
+      </div>
+    {:else}
+      <div class="search-box">
+        <Search size={14} />
+        <input
+          bind:value={searchQ}
+          placeholder="Поиск плейлистов или тегов..."
+          onkeydown={(e) => e.key === 'Enter' && cloud.loadPlaylists(subTab === 'new' ? 'new' : 'popular', searchQ, tagFilter)}
+        />
+      </div>
+    {/if}
 
     <button
       type="button"
@@ -176,7 +396,76 @@
     </div>
   {/if}
 
-  {#if cloud.loadingPlaylists}
+  {#if subTab === 'people'}
+    {#if cloud.friends.length > 0}
+      <div class="people-sec">
+        <h3>Мои друзья ({cloud.friends.length})</h3>
+        <div class="people-grid">
+          {#each cloud.friends as u (u.id)}
+            <div class="user-card liquid-glass">
+              <button type="button" class="uc-main" onclick={() => cloud.openUserProfile(u.id)}>
+                <div class="u-av sm">
+                  {#if u.avatar_url}
+                    <img src={u.avatar_url} alt={u.username} />
+                  {:else}
+                    <span>{u.username.slice(0, 1).toUpperCase()}</span>
+                  {/if}
+                </div>
+                <div class="uc-info">
+                  <div class="uc-name">{u.username}</div>
+                  <div class="uc-sub">♥ {u.liked_count} лайков</div>
+                </div>
+              </button>
+              <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Удалить из друзей">
+                <UserCheck size={14} />
+              </button>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    <div class="people-sec">
+      <h3>Пользователи Volna ID</h3>
+      {#if cloud.loadingPeople}
+        <div class="empty">Поиск пользователей...</div>
+      {:else if cloud.peopleResults.length === 0}
+        <div class="empty">Никого не найдено.</div>
+      {:else}
+        <div class="people-grid">
+          {#each cloud.peopleResults as u (u.id)}
+            {@const isFr = cloud.friends.some((f) => f.id === u.id)}
+            <div class="user-card liquid-glass">
+              <button type="button" class="uc-main" onclick={() => cloud.openUserProfile(u.id)}>
+                <div class="u-av sm">
+                  {#if u.avatar_url}
+                    <img src={u.avatar_url} alt={u.username} />
+                  {:else}
+                    <span>{u.username.slice(0, 1).toUpperCase()}</span>
+                  {/if}
+                </div>
+                <div class="uc-info">
+                  <div class="uc-name">{u.username}</div>
+                  <div class="uc-sub">♥ {u.liked_count} лайков</div>
+                </div>
+              </button>
+              {#if cloud.user && cloud.user.id !== u.id}
+                {#if isFr}
+                  <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="В друзьях">
+                    <UserCheck size={14} />
+                  </button>
+                {:else}
+                  <button type="button" class="cta sm" onclick={() => cloud.addFriend(u.id)} title="Добавить в друзья">
+                    <UserPlus size={14} />
+                  </button>
+                {/if}
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {:else if cloud.loadingPlaylists}
     <div class="empty">Загрузка плейлистов сообщества...</div>
   {:else if visiblePlaylists.length === 0}
     <div class="empty">
@@ -197,7 +486,9 @@
             </button>
           </div>
           <div class="pl-title" title={pl.title}>{pl.title}</div>
-          <div class="pl-author">от {pl.author_name} • {pl.track_count} треков</div>
+          <div class="pl-author">
+            от <button type="button" class="author-link" onclick={() => cloud.openUserProfile(pl.author_id)}>{pl.author_name}</button> • {pl.track_count} треков
+          </div>
           {#if pl.description}
             <div class="pl-desc">{pl.description}</div>
           {/if}
@@ -227,7 +518,42 @@
       {/each}
     </div>
   {/if}
+  {/if}
 </div>
+
+{#if editOpen}
+  <div class="modal-bg" role="dialog" tabindex="-1" onclick={() => (editOpen = false)} onkeydown={(e) => e.key === 'Escape' && (editOpen = false)}>
+    <div class="modal liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <h2>Редактировать профиль</h2>
+      <div class="edit-av-row">
+        <div class="u-av">
+          {#if editAvatar}
+            <img src={editAvatar} alt="preview" />
+          {:else}
+            <span>{(editName || 'V').slice(0, 1).toUpperCase()}</span>
+          {/if}
+        </div>
+        <label class="sec-btn" style="cursor:pointer">
+          <Upload size={14} /> Загрузить фото
+          <input type="file" accept="image/*" style="display:none" onchange={onAvatarFileChange} />
+        </label>
+        {#if editAvatar}
+          <button type="button" class="sec-btn" onclick={() => (editAvatar = '')}>Сбросить</button>
+        {/if}
+      </div>
+      <input bind:value={editName} placeholder="Никнейм" maxlength="32" />
+      <input bind:value={editAvatar} placeholder="Или прямая https:// ссылка на аватарку" />
+      <label class="chk-row">
+        <input type="checkbox" bind:checked={editLikedPublic} />
+        <span>Показывать мои лайкнутые треки другим</span>
+      </label>
+      {#if editErr}<div class="err">{editErr}</div>{/if}
+      <button type="button" class="cta" disabled={editBusy} onclick={submitEditProfile}>
+        {editBusy ? 'Сохранение...' : 'Сохранить профиль'}
+      </button>
+    </div>
+  </div>
+{/if}
 
 {#if authOpen}
   <div class="modal-bg" role="dialog" tabindex="-1" onclick={() => (authOpen = false)} onkeydown={(e) => e.key === 'Escape' && (authOpen = false)}>
@@ -292,12 +618,36 @@
   h1 { margin: 0; font-size: 28px; font-weight: 900; }
   .u-sub { font-size: 13px; color: rgba(255,255,255,0.68); line-height: 1.45; }
   .user-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .user-btns { display: flex; gap: 6px; flex-wrap: wrap; }
   .u-av {
     width: 52px; height: 52px; border-radius: 50%; overflow: hidden; background: rgba(var(--dw-a), 0.35);
-    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px;
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px; flex-shrink: 0;
   }
+  .u-av.lg { width: 72px; height: 72px; font-size: 26px; }
+  .u-av.sm { width: 42px; height: 42px; font-size: 16px; }
   .u-av img { width: 100%; height: 100%; object-fit: cover; }
   .hero-actions { margin-top: 6px; }
+  .badges-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .b-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.1); }
+
+  .prof-view { display: flex; flex-direction: column; gap: 16px; }
+  .back-btn { width: fit-content; }
+  .prof-sec { display: flex; flex-direction: column; gap: 10px; }
+  .prof-sec h2 { margin: 0; font-size: 18px; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .tracks-list { display: flex; flex-direction: column; gap: 4px; }
+
+  .people-sec { display: flex; flex-direction: column; gap: 10px; }
+  .people-sec h3 { margin: 0; font-size: 15px; color: rgba(255,255,255,0.85); }
+  .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .user-card { border-radius: 14px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .uc-main {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: none;
+    color: inherit; text-align: left; cursor: pointer; padding: 0;
+  }
+  .uc-info { min-width: 0; }
+  .uc-name { font-size: 13.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .uc-sub { font-size: 11.5px; color: rgba(255,255,255,0.6); }
 
   .jam-card {
     width: 270px; padding: 14px; border-radius: 16px;
@@ -313,7 +663,7 @@
   }
 
   .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .pills { display: flex; gap: 6px; }
+  .pills { display: flex; gap: 6px; flex-wrap: wrap; }
   .pill {
     height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12);
     background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.75); font-size: 12.5px; font-weight: 600; cursor: pointer;
@@ -348,7 +698,14 @@
   }
   .pl-title { font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pl-author { font-size: 11.5px; color: rgba(255,255,255,0.6); }
-  .pl-desc { font-size: 11.5px; color: rgba(255,255,255,0.72); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .author-link {
+    background: none; border: none; padding: 0; color: rgb(var(--dw-b)); font-size: inherit;
+    font-weight: 600; cursor: pointer; text-decoration: underline;
+  }
+  .pl-desc {
+    font-size: 11.5px; color: rgba(255,255,255,0.72);
+    display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
   .pl-tags { display: flex; flex-wrap: wrap; gap: 4px; }
   .tag-chip {
     font-size: 10.5px; padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12);
@@ -379,14 +736,16 @@
     backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center;
   }
   .modal {
-    width: 380px; max-width: 92vw; padding: 22px; border-radius: 20px;
+    width: 390px; max-width: 92vw; padding: 22px; border-radius: 20px;
     display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(255,255,255,0.16);
   }
   .modal h2 { margin: 0 0 4px; font-size: 18px; }
-  .modal input, .modal select {
+  .modal input:not([type='checkbox']), .modal select {
     padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14);
     background: rgba(0,0,0,0.35); color: #fff; font-size: 13px;
   }
+  .edit-av-row { display: flex; align-items: center; gap: 10px; }
+  .chk-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: rgba(255,255,255,0.85); cursor: pointer; }
   .oauth-btns { display: flex; flex-direction: column; gap: 8px; }
   .oauth-btn {
     display: flex; align-items: center; justify-content: center; gap: 8px;

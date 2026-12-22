@@ -11,6 +11,29 @@ export interface CloudUser {
   has_discord: boolean;
   has_telegram: boolean;
   has_email: boolean;
+  liked_public?: boolean;
+}
+
+export interface PublicUserSummary {
+  id: string;
+  username: string;
+  avatar_url: string;
+  equipped_badges: string[];
+  liked_count: number;
+}
+
+export interface PublicUserProfile {
+  user: {
+    id: string;
+    username: string;
+    avatar_url: string;
+    equipped_badges: string[];
+    achievements_count: number;
+    liked_public: boolean;
+  };
+  playlists: CommunityPlaylistSummary[];
+  liked_tracks: Track[];
+  is_friend: boolean;
 }
 
 export interface CommunityPlaylistSummary {
@@ -45,6 +68,11 @@ class CloudStore {
   loadingPlaylists = $state<boolean>(false);
   playlists = $state<CommunityPlaylistSummary[]>([]);
   recommendedPlaylists = $state<CommunityPlaylistSummary[]>([]);
+  friends = $state<PublicUserSummary[]>([]);
+  peopleResults = $state<PublicUserSummary[]>([]);
+  loadingPeople = $state<boolean>(false);
+  viewingProfile = $state<PublicUserProfile | null>(null);
+  loadingProfile = $state<boolean>(false);
 
   // Volna Jam state
   jamCode = $state<string | null>(null);
@@ -100,6 +128,8 @@ class CloudStore {
     }
     achievements.recordEvent('volna_id_login');
     this.syncAchievements();
+    this.loadFriends();
+    this.syncLikedTracks();
   }
 
   async fetchMe() {
@@ -112,6 +142,8 @@ class CloudStore {
       if (needPush) {
         this.syncAchievements();
       }
+      this.loadFriends();
+      this.syncLikedTracks();
     } catch (e) {
       if ((e as { status?: number })?.status === 401) {
         this.logout();
@@ -153,10 +185,11 @@ class CloudStore {
   }
 
   async startTelegramAuth() {
-    const res = await this.req<{ nonce: string; bot_url: string }>('/auth/telegram/start', {
+    const res = await this.req<{ nonce: string; bot_url: string; tg_url?: string }>('/auth/telegram/start', {
       method: 'POST',
     });
-    this.openUrl(res.bot_url);
+    const tgUrl = res.tg_url || `tg://resolve?domain=volna_connectbot&start=login_${res.nonce}`;
+    invoke('open_browser_url', { url: tgUrl }).catch(() => this.openUrl(res.bot_url));
     this.startPollingNonce(res.nonce);
   }
 
@@ -210,6 +243,123 @@ class CloudStore {
       });
       this.user = res.user;
     } catch {}
+  }
+
+  async updateProfile(patch: { username?: string; avatar_url?: string; liked_public?: boolean }) {
+    if (!this.token || !this.user) return;
+    const res = await this.req<{ user: CloudUser }>('/me', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    this.user = res.user;
+    player.showToast('Профиль Volna ID обновлён');
+  }
+
+  async syncLikedTracks(manual = false) {
+    if (!this.token || !this.user) return;
+    const raw = [...player.likedYm, ...player.likedSp, ...player.likedSc];
+    const seen = new Set<string>();
+    const compact: Track[] = [];
+    for (const t of raw) {
+      const k = `${t.source}:${t.id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      compact.push({
+        id: t.id,
+        source: t.source,
+        title: t.title,
+        version: t.version,
+        artists: t.artists.slice(0, 4),
+        album: t.album ? { id: t.album.id, title: t.album.title } : undefined,
+        cover_url: t.cover_url,
+        duration_ms: t.duration_ms,
+        explicit: t.explicit,
+        available: t.available,
+        share_url: t.share_url,
+        fckcensor_applied: !!t.fckcensor_applied,
+      });
+      if (compact.length >= 250) break;
+    }
+    if (compact.length === 0 && !manual) return;
+    try {
+      await this.req('/me/liked', {
+        method: 'PUT',
+        body: JSON.stringify({ tracks: compact }),
+      });
+      if (manual) {
+        player.showToast(`Синхронизировано лайков: ${compact.length}`);
+      }
+    } catch (e) {
+      if (manual) player.showToast(`Ошибка синхронизации: ${String(e)}`);
+    }
+  }
+
+  async searchUsers(q = '') {
+    this.loadingPeople = true;
+    try {
+      const res = await this.req<{ users: PublicUserSummary[] }>(
+        `/users/search?q=${encodeURIComponent(q.trim())}`
+      );
+      this.peopleResults = res.users;
+    } catch (e) {
+      player.showToast(`Поиск людей: ${String(e)}`);
+    } finally {
+      this.loadingPeople = false;
+    }
+  }
+
+  async loadFriends() {
+    if (!this.token) {
+      this.friends = [];
+      return;
+    }
+    try {
+      const res = await this.req<{ friends: PublicUserSummary[] }>('/friends');
+      this.friends = res.friends;
+    } catch {}
+  }
+
+  async openUserProfile(userId: string) {
+    this.loadingProfile = true;
+    try {
+      const res = await this.req<PublicUserProfile>(`/users/${encodeURIComponent(userId)}`);
+      this.viewingProfile = res;
+    } catch (e) {
+      player.showToast(`Профиль: ${String(e)}`);
+    } finally {
+      this.loadingProfile = false;
+    }
+  }
+
+  async addFriend(userId: string) {
+    if (!this.token) {
+      player.showToast('Войди в Volna ID, чтобы добавлять друзей');
+      return;
+    }
+    try {
+      await this.req(`/friends/${encodeURIComponent(userId)}`, { method: 'POST' });
+      if (this.viewingProfile?.user.id === userId) {
+        this.viewingProfile = { ...this.viewingProfile, is_friend: true };
+      }
+      await this.loadFriends();
+      player.showToast('Добавлен в друзья');
+    } catch (e) {
+      player.showToast(String(e));
+    }
+  }
+
+  async removeFriend(userId: string) {
+    if (!this.token) return;
+    try {
+      await this.req(`/friends/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+      if (this.viewingProfile?.user.id === userId) {
+        this.viewingProfile = { ...this.viewingProfile, is_friend: false };
+      }
+      this.friends = this.friends.filter((f) => f.id !== userId);
+      player.showToast('Удалён из друзей');
+    } catch (e) {
+      player.showToast(String(e));
+    }
   }
 
   async loadPlaylists(sort: 'popular' | 'new' = 'popular', q = '', tag = '') {

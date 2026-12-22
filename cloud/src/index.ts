@@ -19,12 +19,14 @@ interface UserRow {
   telegram_id: string | null;
   equipped_badges: string;
   achievements_json: string;
+  liked_tracks_json?: string;
+  liked_public?: number;
   created_at: number;
 }
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
@@ -150,7 +152,36 @@ function publicUser(u: UserRow) {
     has_discord: !!u.discord_id,
     has_telegram: !!u.telegram_id,
     has_email: !!u.email,
+    liked_public: (u.liked_public ?? 1) !== 0,
   };
+}
+
+function summarizeUser(u: UserRow) {
+  let badges: string[] = [];
+  let likedCount = 0;
+  try { badges = JSON.parse(u.equipped_badges || '[]'); } catch {}
+  try {
+    const arr = JSON.parse(u.liked_tracks_json || '[]');
+    if (Array.isArray(arr)) likedCount = arr.length;
+  } catch {}
+  return {
+    id: u.id,
+    username: u.username,
+    avatar_url: u.avatar_url || '',
+    equipped_badges: badges,
+    liked_count: likedCount,
+  };
+}
+
+function sanitizeAvatarUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (s === '') return '';
+  if (s.startsWith('https://') && s.length <= 500) return s;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 140_000) {
+    return s;
+  }
+  return null;
 }
 
 async function requireUser(req: Request, env: Env): Promise<UserRow | null> {
@@ -217,7 +248,11 @@ export default {
           'INSERT INTO auth_nonces (nonce, provider, expires_at) VALUES (?, ?, ?)'
         ).bind(nonce, 'telegram', now + 600).run();
         const botUser = env.TELEGRAM_BOT_USERNAME || 'volna_auth_bot';
-        return json({ nonce, bot_url: `https://t.me/${botUser}?start=login_${nonce}` });
+        return json({
+          nonce,
+          bot_url: `https://t.me/${botUser}?start=login_${nonce}`,
+          tg_url: `tg://resolve?domain=${botUser}&start=login_${nonce}`,
+        });
       }
 
       if (path === '/webhook/telegram' && req.method === 'POST') {
@@ -366,10 +401,29 @@ export default {
         if (!user) return json({ error: 'Unauthorized' }, 401);
         const body = (await req.json()) as {
           username?: string;
+          avatar_url?: string;
+          liked_public?: boolean;
           equipped_badges?: unknown[];
           achievements?: Record<string, unknown>;
         };
-        const nextName = body.username ? body.username.trim().slice(0, 32) : user.username;
+        const nextName =
+          typeof body.username === 'string' && body.username.trim().length > 0
+            ? body.username.trim().slice(0, 32)
+            : user.username;
+        let nextAvatar = user.avatar_url || '';
+        if (body.avatar_url !== undefined) {
+          const cleanAv = sanitizeAvatarUrl(body.avatar_url);
+          if (cleanAv === null) {
+            return json({ error: 'Некорректная аватарка (нужен https:// URL или картинка до 100 КБ)' }, 400);
+          }
+          nextAvatar = cleanAv;
+        }
+        const nextLikedPublic =
+          typeof body.liked_public === 'boolean'
+            ? body.liked_public
+              ? 1
+              : 0
+            : (user.liked_public ?? 1);
         let nextBadges = user.equipped_badges;
         if (Array.isArray(body.equipped_badges)) {
           const cleanBadges = body.equipped_badges
@@ -388,10 +442,122 @@ export default {
           nextAch = serialized;
         }
         await env.DB.prepare(
-          'UPDATE users SET username = ?, equipped_badges = ?, achievements_json = ? WHERE id = ?'
-        ).bind(nextName, nextBadges, nextAch, user.id).run();
+          'UPDATE users SET username = ?, avatar_url = ?, liked_public = ?, equipped_badges = ?, achievements_json = ? WHERE id = ?'
+        ).bind(nextName, nextAvatar, nextLikedPublic, nextBadges, nextAch, user.id).run();
+        if (nextName !== user.username) {
+          await env.DB.prepare('UPDATE community_playlists SET author_name = ? WHERE author_id = ?')
+            .bind(nextName, user.id).run().catch(() => {});
+        }
         const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<UserRow>();
         return json({ user: updated ? publicUser(updated) : null });
+      }
+
+      if (path === '/me/liked' && req.method === 'PUT') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const body = (await req.json()) as { tracks?: unknown[] };
+        const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 300) : [];
+        const serialized = JSON.stringify(tracks);
+        if (serialized.length > 350_000) {
+          return json({ error: 'Список лайков слишком большой' }, 400);
+        }
+        await env.DB.prepare('UPDATE users SET liked_tracks_json = ? WHERE id = ?')
+          .bind(serialized, user.id).run();
+        return json({ ok: true, count: tracks.length });
+      }
+
+      // ── Users Search, Public Profiles & Friends ──
+      if (path === '/users/search' && req.method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+        const rows = q
+          ? (await env.DB.prepare(
+              'SELECT * FROM users WHERE LOWER(username) LIKE ? ORDER BY created_at DESC LIMIT 25'
+            ).bind(`%${q}%`).all<UserRow>()).results
+          : (await env.DB.prepare(
+              'SELECT * FROM users ORDER BY created_at DESC LIMIT 20'
+            ).all<UserRow>()).results;
+        return json({ users: rows.map(summarizeUser) });
+      }
+
+      const userProfileMatch = path.match(/^\/users\/([a-zA-Z0-9_-]+)$/);
+      if (userProfileMatch && req.method === 'GET') {
+        const targetId = userProfileMatch[1];
+        const target = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first<UserRow>();
+        if (!target) return json({ error: 'Пользователь не найден' }, 404);
+        const viewer = await requireUser(req, env);
+        let isFriend = false;
+        if (viewer && viewer.id !== target.id) {
+          const fr = await env.DB.prepare(
+            'SELECT 1 FROM friendships WHERE user_id = ? AND friend_id = ?'
+          ).bind(viewer.id, target.id).first();
+          isFriend = !!fr;
+        }
+        const playlists = (await env.DB.prepare(
+          'SELECT id, author_id, author_name, author_badges, title, description, cover_url, tags_json, track_count, likes_count, plays_count, created_at FROM community_playlists WHERE author_id = ? ORDER BY created_at DESC LIMIT 30'
+        ).bind(target.id).all<Record<string, unknown>>()).results;
+
+        const likedPublic = (target.liked_public ?? 1) !== 0;
+        let likedTracks: unknown[] = [];
+        if (likedPublic || viewer?.id === target.id) {
+          try {
+            const parsed = JSON.parse(target.liked_tracks_json || '[]');
+            if (Array.isArray(parsed)) likedTracks = parsed;
+          } catch {}
+        }
+        let badges: string[] = [];
+        try { badges = JSON.parse(target.equipped_badges || '[]'); } catch {}
+        let achCount = 0;
+        try {
+          const rawAch = JSON.parse(target.achievements_json || '{}') as Record<string, unknown>;
+          const unl = rawAch.v === 2 && rawAch.unlocked && typeof rawAch.unlocked === 'object'
+            ? (rawAch.unlocked as Record<string, unknown>)
+            : rawAch;
+          achCount = Object.keys(unl).length;
+        } catch {}
+
+        return json({
+          user: {
+            id: target.id,
+            username: target.username,
+            avatar_url: target.avatar_url || '',
+            equipped_badges: badges,
+            achievements_count: achCount,
+            liked_public: likedPublic,
+          },
+          playlists,
+          liked_tracks: likedTracks,
+          is_friend: isFriend,
+        });
+      }
+
+      if (path === '/friends' && req.method === 'GET') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const rows = (await env.DB.prepare(
+          'SELECT u.* FROM friendships f JOIN users u ON u.id = f.friend_id WHERE f.user_id = ? ORDER BY f.created_at DESC LIMIT 100'
+        ).bind(user.id).all<UserRow>()).results;
+        return json({ friends: rows.map(summarizeUser) });
+      }
+
+      const friendMatch = path.match(/^\/friends\/([a-zA-Z0-9_-]+)$/);
+      if (friendMatch && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const fid = friendMatch[1];
+        if (fid === user.id) return json({ error: 'Нельзя добавить себя в друзья' }, 400);
+        const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(fid).first();
+        if (!target) return json({ error: 'Пользователь не найден' }, 404);
+        await env.DB.prepare(
+          'INSERT OR IGNORE INTO friendships (user_id, friend_id, created_at) VALUES (?, ?, ?)'
+        ).bind(user.id, fid, now).run();
+        return json({ ok: true });
+      }
+      if (friendMatch && req.method === 'DELETE') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        await env.DB.prepare('DELETE FROM friendships WHERE user_id = ? AND friend_id = ?')
+          .bind(user.id, friendMatch[1]).run();
+        return json({ ok: true });
       }
 
       // ── Community Playlists ──

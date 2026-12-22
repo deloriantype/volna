@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
   telegram_id TEXT UNIQUE,
   equipped_badges TEXT DEFAULT '[]',
   achievements_json TEXT DEFAULT '{}',
+  liked_tracks_json TEXT DEFAULT '[]',
+  liked_public INTEGER DEFAULT 1,
   created_at INTEGER NOT NULL
 );
 
@@ -43,4 +45,11 @@ CREATE TABLE IF NOT EXISTS playlist_likes (
   user_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (playlist_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS friendships (
+  user_id TEXT NOT NULL,
+  friend_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, friend_id)
 );
