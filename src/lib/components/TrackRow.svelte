@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Play, Copy, Check, Download, ArrowDownToLine, Info, Plus, Share2 } from 'lucide-svelte';
+  import { Play, Pause, Copy, Check, Download, ArrowDownToLine, Info, Plus, Share2 } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { player, formatTime, type Track } from '../stores/player.svelte';
@@ -13,11 +13,19 @@
     fromWave = false,
   }: { track: Track; index: number; list: Track[]; fromWave?: boolean } = $props();
 
-  const isActive = $derived(player.currentTrack?.id === track.id);
+  const isActive = $derived(player.currentTrack?.id === track.id && player.currentTrack?.source === track.source);
   const slopless = $derived(track.slopless ?? player.sloplessMap[track.id]);
   let plMenuOpen = $state(false);
   let copied = $state(false);
   let dlDrop = $state(false);
+
+  function handleActivate() {
+    if (isActive && !player.isLoadingTrack) {
+      player.togglePlay();
+    } else {
+      player.playTrack(track, list, index, fromWave);
+    }
+  }
 
   $effect(() => {
     if (track.source === 'yandex' && player.addons.slopless.enabled && player.addons.slopless.showLabels) {
@@ -63,8 +71,8 @@
   class:unavailable={!track.available}
   role="button"
   tabindex="0"
-  onclick={() => player.playTrack(track, list, index, fromWave)}
-  onkeydown={(e) => e.key === 'Enter' && player.playTrack(track, list, index, fromWave)}
+  onclick={handleActivate}
+  onkeydown={(e) => e.key === 'Enter' && handleActivate()}
 >
   <div class="idx">
     {#if isActive && player.isPlaying}
@@ -79,7 +87,13 @@
     {:else}
       <div class="no-cov">♪</div>
     {/if}
-    <div class="play-ov"><Play size={14} fill="currentColor" /></div>
+    <div class="play-ov">
+      {#if isActive && player.isPlaying}
+        <Pause size={14} fill="currentColor" />
+      {:else}
+        <Play size={14} fill="currentColor" />
+      {/if}
+    </div>
   </div>
 
   <div class="info">
