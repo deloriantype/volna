@@ -180,8 +180,9 @@ export async function initExternalDrainWave(forceReload = false): Promise<boolea
 
     if (!scriptInjected) {
       scriptInjected = true;
-      const fn = new Function(bundle.script);
-      fn();
+      if (bundle.script && bundle.script.trim().length > 0) {
+        console.warn('[Volna] External DrainWave JS execution is disabled for security; CSS & schema remain active.');
+      }
       attachVirtualRustTap();
       setTimeout(attachVirtualRustTap, 350);
     } else if (forceReload) {

@@ -1,3 +1,4 @@
+mod audius;
 mod audio;
 mod cover;
 mod db;
@@ -140,7 +141,7 @@ pub struct AppState {
     pub sc_user_id: Mutex<Option<u64>>,
     pub prev_window_size: Mutex<Option<(u32, u32)>>,
     pub play_seq: Arc<AtomicU64>,
-    pub audio_cache: Mutex<Vec<(String, Vec<u8>, Option<String>, Option<u32>)>>,
+    pub audio_cache: Mutex<Vec<(String, Arc<[u8]>, Option<String>, Option<u32>)>>,
     pub last_ym_wave_id: Mutex<Option<String>>,
     pub last_ym_wave_batch_id: Mutex<Option<String>>,
     pub last_ym_wave_mood: Mutex<Option<String>>,
@@ -1492,12 +1493,12 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
     }
 
     // Fetch audio bytes and start native CPAL playback
-    let bytes = if let Some((b, c, br)) = cached {
+    let bytes: Arc<[u8]> = if let Some((b, c, br)) = cached {
         track.codec = c;
         track.bitrate = br;
         b
     } else {
-        match track.source {
+        let raw_bytes: Vec<u8> = match track.source {
         TrackSource::Soundcloud => {
             let (sc_c, sc_alt) = sc_clients(&state);
             let mut cid = settings.soundcloud_client_id.clone();
@@ -1623,7 +1624,8 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
             }
         }
         TrackSource::Spotify => resolve_spotify_audio_bytes(&state, &settings, &mut track, Some(my_seq)).await?,
-        }
+        };
+        Arc::from(raw_bytes)
     };
 
     if state.play_seq.load(Ordering::SeqCst) != my_seq {
@@ -1634,7 +1636,7 @@ async fn play_track(app: AppHandle, state: State<'_, AppState>, mut track: Track
         const MAX_AUDIO_CACHE_BYTES: usize = 48 * 1024 * 1024;
         let mut guard = state.audio_cache.lock().unwrap();
         if !guard.iter().any(|(k, _, _, _)| k == &cache_key) {
-            guard.push((cache_key, bytes.clone(), track.codec.clone(), track.bitrate));
+            guard.push((cache_key, Arc::clone(&bytes), track.codec.clone(), track.bitrate));
             while guard.len() > 3
                 || (guard.len() > 1
                     && guard.iter().map(|(_, b, _, _)| b.len()).sum::<usize>() > MAX_AUDIO_CACHE_BYTES)
@@ -4512,8 +4514,23 @@ async fn resolve_soundcloud_fallback_audio(
         }
     }
 
-    // 2) YouTube InnerTube Audio (DPI + Direct fallback)
+    // 2) Audius API fallback (free 320 kbps MP3)
     let (sc_c, sc_alt) = sc_clients(state);
+    for aud_client in [&sc_c, &sc_alt] {
+        if let Ok(found) = audius::search_tracks(aud_client, &q).await {
+            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                .into_iter()
+                .take(2)
+            {
+                let Some(best) = found.get(idx) else { continue; };
+                if let Ok((aud_b, aud_codec)) = audius::fetch_audio_bytes(aud_client, &best.id).await {
+                    return Ok((aud_b, aud_codec, Some(320)));
+                }
+            }
+        }
+    }
+
+    // 3) YouTube InnerTube Audio (DPI + Direct fallback)
     for yt_client in [&sc_c, &sc_alt] {
         if let Ok(found) = youtube::search_tracks(yt_client, &q).await {
             for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
@@ -4689,7 +4706,34 @@ async fn resolve_spotify_audio_bytes(
         }
     }
 
-    // 3) YouTube Audio fallback (full track for labels/remixes/missing YM+SC releases).
+    // 3) Audius API fallback (free 320 kbps MP3 without subscription)
+    check_cancelled()?;
+    {
+        let (sc_c, sc_alt) = sc_clients(state);
+        let mut aud_queries = vec![q.as_str()];
+        if !q_clean.is_empty() && q_clean != q {
+            aud_queries.push(q_clean.as_str());
+        }
+        for aq in aud_queries {
+            for aud_client in [&sc_c, &sc_alt] {
+                if let Ok(found) = audius::search_tracks(aud_client, aq).await {
+                    for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+                        .into_iter()
+                        .take(2)
+                    {
+                        let Some(best) = found.get(idx) else { continue; };
+                        if let Ok((aud_b, aud_codec)) = audius::fetch_audio_bytes(aud_client, &best.id).await {
+                            track.bitrate = Some(320);
+                            track.codec = Some(aud_codec);
+                            return Ok(aud_b);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 4) YouTube Audio fallback (full track for labels/remixes/missing YM+SC releases).
     check_cancelled()?;
     {
         let (sc_c, sc_alt) = sc_clients(state);
