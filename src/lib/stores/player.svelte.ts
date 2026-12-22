@@ -344,7 +344,7 @@ class PlayerStore {
   scAccount = $state<SoundCloudAccountInfo | null>(null);
   spAccount = $state<SpotifyAccountInfo | null>(null);
 
-  activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements'>('wave');
+  activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'>('wave');
   collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'>('overview');
   settingsInitialTab = $state<'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates'>('addons');
   skin = $state<'apple-dark' | 'apple-light' | 'persona-dark' | 'persona-light'>('apple-dark');
@@ -419,7 +419,7 @@ class PlayerStore {
     y: 0,
   });
 
-  private navHistory = $state<Array<{ tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements'; sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'; albumId?: string | null; artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null; playlist?: Playlist | null }>>([{ tab: 'wave' }]);
+  private navHistory = $state<Array<{ tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'; sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'; albumId?: string | null; artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null; playlist?: Playlist | null }>>([{ tab: 'wave' }]);
   private navIndex = $state<number>(0);
 
   get canGoBack(): boolean {
@@ -812,7 +812,7 @@ class PlayerStore {
   }
 
   navigate(
-    tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements',
+    tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community',
     opts?: {
       sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists';
       albumId?: string | null;
@@ -1685,6 +1685,12 @@ class PlayerStore {
   async openExternalUrl(rawUrl: string) {
     const trimmed = rawUrl.trim();
     if (!trimmed) return;
+    const jamMatch = trimmed.match(/^volna:\/\/jam\/([A-Za-z0-9]{4,12})/i);
+    if (jamMatch) {
+      const { cloud } = await import('./cloud.svelte');
+      cloud.joinJam(jamMatch[1]);
+      return;
+    }
     this.showToast('Открытие ссылки в Volna...');
     try {
       const res = await invoke<

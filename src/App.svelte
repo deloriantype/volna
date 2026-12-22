@@ -23,6 +23,8 @@
   import ArtistView from './lib/views/ArtistView.svelte';
   import AchievementsView from './lib/views/AchievementsView.svelte';
   import AchievementToast from './lib/components/AchievementToast.svelte';
+  import CommunityView from './lib/views/CommunityView.svelte';
+  import JamDrawer from './lib/components/JamDrawer.svelte';
 
   onMount(() => {
     player.init();
@@ -215,6 +217,8 @@
               <ArtistView />
             {:else if player.activeTab === 'achievements'}
               <AchievementsView />
+            {:else if player.activeTab === 'community'}
+              <CommunityView />
             {/if}
           </div>
         </main>
@@ -230,6 +234,7 @@
 <DrainWaveStage />
 {#if player.betterInfoOpen}<BetterInfoDrawer />{/if}
 <QueueDrawer />
+<JamDrawer />
 {#if player.settingsOpen}<SettingsModal />{/if}
 {#if player.eqOpen}<EqModal />{/if}
 {/if}

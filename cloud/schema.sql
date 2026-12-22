@@ -1,0 +1,46 @@
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL,
+  avatar_url TEXT DEFAULT '',
+  email TEXT UNIQUE,
+  password_hash TEXT,
+  discord_id TEXT UNIQUE,
+  telegram_id TEXT UNIQUE,
+  equipped_badges TEXT DEFAULT '[]',
+  achievements_json TEXT DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_nonces (
+  nonce TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  token TEXT,
+  user_id TEXT,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS community_playlists (
+  id TEXT PRIMARY KEY,
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  author_badges TEXT DEFAULT '[]',
+  title TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  cover_url TEXT DEFAULT '',
+  tags_json TEXT DEFAULT '[]',
+  tracks_json TEXT NOT NULL,
+  track_count INTEGER NOT NULL DEFAULT 0,
+  likes_count INTEGER NOT NULL DEFAULT 0,
+  plays_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pl_created ON community_playlists(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pl_likes ON community_playlists(likes_count DESC);
+
+CREATE TABLE IF NOT EXISTS playlist_likes (
+  playlist_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (playlist_id, user_id)
+);

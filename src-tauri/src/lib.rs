@@ -3412,6 +3412,15 @@ async fn handle_auth_deep_link(app: &AppHandle, link: &str) -> Result<String, St
 }
 
 #[tauri::command]
+fn open_browser_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("Unsupported URL scheme".to_string());
+    }
+    open_in_system_browser(trimmed)
+}
+
+#[tauri::command]
 async fn complete_browser_auth(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -6780,6 +6789,7 @@ pub fn run() {
             logout_soundcloud,
             get_soundcloud_liked_tracks,
             open_spotify_auth,
+            open_browser_url,
             complete_browser_auth,
             verify_spotify_token,
             logout_spotify,

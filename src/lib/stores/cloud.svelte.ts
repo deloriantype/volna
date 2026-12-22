@@ -1,0 +1,439 @@
+import { invoke } from '@tauri-apps/api/core';
+import { player, type CustomPlaylist, type Track } from './player.svelte';
+import { achievements } from './achievements.svelte';
+
+export interface CloudUser {
+  id: string;
+  username: string;
+  avatar_url: string;
+  equipped_badges: string[];
+  achievements: Record<string, unknown>;
+  has_discord: boolean;
+  has_telegram: boolean;
+  has_email: boolean;
+}
+
+export interface CommunityPlaylistSummary {
+  id: string;
+  author_id: string;
+  author_name: string;
+  author_badges: string;
+  title: string;
+  description: string;
+  cover_url: string;
+  tags_json: string;
+  track_count: number;
+  likes_count: number;
+  plays_count: number;
+  created_at: number;
+}
+
+export interface JamMember {
+  name: string;
+  isHost: boolean;
+}
+
+const API_URL_KEY = 'volna_cloud_api_url';
+const TOKEN_KEY = 'volna_cloud_token';
+const DEFAULT_API_URL = 'https://volna-cloud.workers.dev';
+
+class CloudStore {
+  apiUrl = $state<string>(localStorage.getItem(API_URL_KEY) || DEFAULT_API_URL);
+  token = $state<string>(localStorage.getItem(TOKEN_KEY) || '');
+  user = $state<CloudUser | null>(null);
+  authPolling = $state<boolean>(false);
+  loadingPlaylists = $state<boolean>(false);
+  playlists = $state<CommunityPlaylistSummary[]>([]);
+  recommendedPlaylists = $state<CommunityPlaylistSummary[]>([]);
+
+  // Volna Jam state
+  jamCode = $state<string | null>(null);
+  jamIsHost = $state<boolean>(false);
+  jamConnected = $state<boolean>(false);
+  jamDrawerOpen = $state<boolean>(false);
+  jamAllowGuestsControl = $state<boolean>(false);
+  jamMembers = $state<JamMember[]>([]);
+  jamCurrentTrack = $state<Track | null>(null);
+
+  private ws: WebSocket | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private applyingRemote = false;
+
+  constructor() {
+    if (this.token) {
+      this.fetchMe();
+    }
+  }
+
+  setApiUrl(url: string) {
+    const clean = url.trim().replace(/\/+$/, '');
+    if (!clean) return;
+    this.apiUrl = clean;
+    localStorage.setItem(API_URL_KEY, clean);
+  }
+
+  private async req<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...((init.headers as Record<string, string>) || {}),
+    };
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+    const resp = await fetch(`${this.apiUrl}${path}`, { ...init, headers });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+    return data as T;
+  }
+
+  private setSession(token: string, user: CloudUser | null) {
+    this.token = token;
+    this.user = user;
+    localStorage.setItem(TOKEN_KEY, token);
+    this.syncAchievements();
+  }
+
+  async fetchMe() {
+    if (!this.token) return;
+    try {
+      const res = await this.req<{ user: CloudUser }>('/me');
+      this.user = res.user;
+    } catch {
+      this.logout();
+    }
+  }
+
+  logout() {
+    this.token = '';
+    this.user = null;
+    localStorage.removeItem(TOKEN_KEY);
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    this.authPolling = false;
+  }
+
+  async registerEmail(email: string, password: string, username: string) {
+    const res = await this.req<{ token: string; user: CloudUser }>('/auth/email/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, username }),
+    });
+    this.setSession(res.token, res.user);
+    player.showToast(`Volna ID: добро пожаловать, ${res.user.username}!`);
+  }
+
+  async loginEmail(email: string, password: string) {
+    const res = await this.req<{ token: string; user: CloudUser }>('/auth/email/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    this.setSession(res.token, res.user);
+    player.showToast(`Вошли как ${res.user.username}`);
+  }
+
+  private openUrl(url: string) {
+    invoke('open_browser_url', { url }).catch(() => window.open(url, '_blank'));
+  }
+
+  async startTelegramAuth() {
+    const res = await this.req<{ nonce: string; bot_url: string }>('/auth/telegram/start', {
+      method: 'POST',
+    });
+    this.openUrl(res.bot_url);
+    this.startPollingNonce(res.nonce);
+  }
+
+  startDiscordAuth() {
+    const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    this.openUrl(`${this.apiUrl}/auth/discord/start?nonce=${encodeURIComponent(nonce)}`);
+    this.startPollingNonce(nonce);
+  }
+
+  private startPollingNonce(nonce: string) {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.authPolling = true;
+    const deadline = Date.now() + 180_000;
+    this.pollTimer = setInterval(async () => {
+      if (Date.now() > deadline) {
+        if (this.pollTimer) clearInterval(this.pollTimer);
+        this.pollTimer = null;
+        this.authPolling = false;
+        return;
+      }
+      try {
+        const res = await this.req<{ status: string; token?: string; user?: CloudUser }>(
+          `/auth/poll?nonce=${encodeURIComponent(nonce)}`
+        );
+        if (res.status === 'done' && res.token && res.user) {
+          if (this.pollTimer) clearInterval(this.pollTimer);
+          this.pollTimer = null;
+          this.authPolling = false;
+          this.setSession(res.token, res.user);
+          player.showToast(`Volna ID: вход выполнен (${res.user.username})`);
+        } else if (res.status === 'expired') {
+          if (this.pollTimer) clearInterval(this.pollTimer);
+          this.pollTimer = null;
+          this.authPolling = false;
+        }
+      } catch {}
+    }, 2000);
+  }
+
+  async syncAchievements() {
+    if (!this.token || !this.user) return;
+    try {
+      const res = await this.req<{ user: CloudUser }>('/me', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          equipped_badges: achievements.equipped,
+          achievements: achievements.unlocked,
+        }),
+      });
+      this.user = res.user;
+    } catch {}
+  }
+
+  async loadPlaylists(sort: 'popular' | 'new' = 'popular', q = '', tag = '') {
+    this.loadingPlaylists = true;
+    try {
+      const qs = new URLSearchParams({ sort });
+      if (q.trim()) qs.set('q', q.trim());
+      if (tag.trim()) qs.set('tag', tag.trim());
+      const res = await this.req<{ playlists: CommunityPlaylistSummary[] }>(`/playlists?${qs}`);
+      this.playlists = res.playlists;
+    } catch (e) {
+      player.showToast(`Сообщество: ${String(e)}`);
+    } finally {
+      this.loadingPlaylists = false;
+    }
+  }
+
+  async loadRecommended() {
+    this.loadingPlaylists = true;
+    try {
+      const artists = Array.from(
+        new Set([
+          ...player.likedYm.flatMap((t) => t.artists.map((a) => a.name)),
+          ...player.pinnedArtists.map((a) => a.name),
+          ...player.spPinnedArtists.map((a) => a.name),
+        ])
+      ).slice(0, 40);
+      const res = await this.req<{ playlists: CommunityPlaylistSummary[] }>('/playlists/recommended', {
+        method: 'POST',
+        body: JSON.stringify({ artists }),
+      });
+      this.recommendedPlaylists = res.playlists;
+    } catch (e) {
+      player.showToast(`Рекомендации: ${String(e)}`);
+    } finally {
+      this.loadingPlaylists = false;
+    }
+  }
+
+  async publishCustomPlaylist(pl: CustomPlaylist, description: string, tagsRaw: string) {
+    const tags = tagsRaw
+      .split(/[,\s]+/)
+      .map((t) => t.trim().replace(/^#/, ''))
+      .filter(Boolean);
+    const cover_url = pl.tracks.find((t) => t.cover_url)?.cover_url || '';
+    await this.req('/playlists', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: pl.title,
+        description,
+        cover_url,
+        tags,
+        tracks: pl.tracks,
+      }),
+    });
+    achievements.setProgress('community_star', 1);
+    await this.syncAchievements();
+    player.showToast(`Плейлист «${pl.title}» опубликован!`);
+    await this.loadPlaylists('new');
+  }
+
+  async toggleLikePlaylist(plId: string) {
+    try {
+      const res = await this.req<{ liked: boolean }>(`/playlists/${plId}/like`, { method: 'POST' });
+      const delta = res.liked ? 1 : -1;
+      const patch = (arr: CommunityPlaylistSummary[]) =>
+        arr.map((p) => (p.id === plId ? { ...p, likes_count: Math.max(0, p.likes_count + delta) } : p));
+      this.playlists = patch(this.playlists);
+      this.recommendedPlaylists = patch(this.recommendedPlaylists);
+    } catch (e) {
+      player.showToast(String(e));
+    }
+  }
+
+  async deletePlaylist(plId: string) {
+    try {
+      await this.req(`/playlists/${plId}`, { method: 'DELETE' });
+      this.playlists = this.playlists.filter((p) => p.id !== plId);
+      player.showToast('Плейлист удалён из сообщества');
+    } catch (e) {
+      player.showToast(String(e));
+    }
+  }
+
+  async playCommunityPlaylist(plId: string) {
+    try {
+      const res = await this.req<{ playlist: CommunityPlaylistSummary & { tracks_json: string } }>(
+        `/playlists/${plId}`
+      );
+      const tracks = JSON.parse(res.playlist.tracks_json || '[]') as Track[];
+      if (tracks.length === 0) return;
+      this.req(`/playlists/${plId}/play`, { method: 'POST' }).catch(() => {});
+      await player.playTrack(tracks[0], tracks, 0, false);
+    } catch (e) {
+      player.showToast(`Не удалось открыть плейлист: ${String(e)}`);
+    }
+  }
+
+  async saveCommunityPlaylist(plId: string) {
+    try {
+      const res = await this.req<{ playlist: CommunityPlaylistSummary & { tracks_json: string } }>(
+        `/playlists/${plId}`
+      );
+      const tracks = JSON.parse(res.playlist.tracks_json || '[]') as Track[];
+      if (tracks.length === 0) return;
+      const created = await invoke<CustomPlaylist>('create_custom_playlist', {
+        title: res.playlist.title,
+      });
+      for (const t of tracks) {
+        await invoke('add_track_to_custom_playlist', { playlistId: created.id, track: t });
+      }
+      await player.loadCustomPlaylists();
+      player.showToast(`Сохранено в «${res.playlist.title}»`);
+    } catch (e) {
+      player.showToast(String(e));
+    }
+  }
+
+  // ── Volna Jam ──
+  async createJam() {
+    try {
+      const res = await this.req<{ code: string }>('/jam/create', { method: 'POST' });
+      this.connectJam(res.code, true);
+      achievements.setProgress('party_dj', (achievements.progress['party_dj'] ?? 0) + 1);
+      this.syncAchievements();
+    } catch (e) {
+      player.showToast(`Jam: ${String(e)}`);
+    }
+  }
+
+  joinJam(codeRaw: string) {
+    const code = codeRaw.trim().replace(/^volna:\/\/jam\//i, '').toUpperCase();
+    if (!code) return;
+    this.connectJam(code, false);
+    achievements.setProgress('party_dj', (achievements.progress['party_dj'] ?? 0) + 1);
+    this.syncAchievements();
+  }
+
+  private connectJam(code: string, isHost: boolean) {
+    this.leaveJam(true);
+    const wsBase = this.apiUrl.replace(/^http/i, 'ws');
+    const name = this.user?.username || player.account?.display_name || 'Слушатель';
+    const ws = new WebSocket(
+      `${wsBase}/jam/${encodeURIComponent(code)}/ws?name=${encodeURIComponent(name)}&host=${isHost ? '1' : '0'}`
+    );
+    this.ws = ws;
+    this.jamCode = code;
+    this.jamIsHost = isHost;
+    this.jamDrawerOpen = true;
+
+    ws.onopen = () => {
+      this.jamConnected = true;
+      player.showToast(`Volna Jam подключён (${code})`);
+      if (isHost && player.currentTrack) {
+        this.pushJamState();
+      }
+    };
+
+    ws.onmessage = async (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as {
+          type: string;
+          members?: JamMember[];
+          track?: Track | null;
+          isPlaying?: boolean;
+          positionSec?: number;
+          updatedAtMs?: number;
+          allowGuestsControl?: boolean;
+        };
+        if (msg.members) this.jamMembers = msg.members;
+        if (msg.allowGuestsControl !== undefined) {
+          this.jamAllowGuestsControl = msg.allowGuestsControl;
+        }
+        if (msg.type === 'state' && !this.applyingRemote) {
+          this.applyingRemote = true;
+          try {
+            if (msg.track && msg.track.id) {
+              this.jamCurrentTrack = msg.track;
+              const sameTrack =
+                player.currentTrack?.id === msg.track.id &&
+                player.currentTrack?.source === msg.track.source;
+              if (!sameTrack) {
+                await player.playTrack(msg.track, [msg.track], 0, false);
+              }
+              if (typeof msg.positionSec === 'number') {
+                const elapsed = msg.isPlaying && msg.updatedAtMs ? (Date.now() - msg.updatedAtMs) / 1000 : 0;
+                const targetSec = Math.max(0, msg.positionSec + elapsed);
+                if (Math.abs(player.telemetry.position_sec - targetSec) > 1.5) {
+                  await player.seek(targetSec);
+                }
+              }
+              if (typeof msg.isPlaying === 'boolean' && player.isPlaying !== msg.isPlaying) {
+                await player.togglePlay();
+              }
+            }
+          } finally {
+            setTimeout(() => {
+              this.applyingRemote = false;
+            }, 350);
+          }
+        }
+      } catch {}
+    };
+
+    ws.onclose = () => {
+      this.jamConnected = false;
+    };
+  }
+
+  pushJamState() {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.applyingRemote) return;
+    if (!this.jamIsHost && !this.jamAllowGuestsControl) return;
+    this.ws.send(
+      JSON.stringify({
+        type: 'sync_state',
+        track: player.currentTrack,
+        isPlaying: player.isPlaying,
+        positionSec: player.telemetry.position_sec,
+      })
+    );
+  }
+
+  setJamGuestControl(allow: boolean) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.jamIsHost) return;
+    this.jamAllowGuestsControl = allow;
+    this.ws.send(JSON.stringify({ type: 'set_guest_control', allowGuestsControl: allow }));
+  }
+
+  leaveJam(silent = false) {
+    if (this.ws) {
+      try { this.ws.close(); } catch {}
+      this.ws = null;
+    }
+    this.jamCode = null;
+    this.jamConnected = false;
+    this.jamIsHost = false;
+    this.jamMembers = [];
+    this.jamDrawerOpen = false;
+    if (!silent) player.showToast('Вы вышли из Volna Jam');
+  }
+}
+
+export const cloud = new CloudStore();

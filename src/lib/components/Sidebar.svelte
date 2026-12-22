@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown, Trophy } from 'lucide-svelte';
+  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown, Trophy, Users, Radio } from 'lucide-svelte';
   import { player, formatDurationReadable } from '../stores/player.svelte';
   import { achievements } from '../stores/achievements.svelte';
+  import { cloud } from '../stores/cloud.svelte';
   import { thumbCover } from '../utils/covers';
   import { startWindowDrag } from '../utils/windowDrag';
 
@@ -71,6 +72,26 @@
     >
       <Library size={18} />
       <span>Коллекция</span>
+    </button>
+    <button
+      class="nav-item"
+      class:active={player.activeTab === 'community'}
+      aria-current={player.activeTab === 'community' ? 'page' : undefined}
+      onclick={() => player.navigate('community')}
+    >
+      <Users size={18} />
+      <span>Сообщество</span>
+      {#if cloud.jamConnected && cloud.jamCode}
+        <span
+          role="button"
+          tabindex="0"
+          style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:#86efac;font-weight:700"
+          onclick={(e) => { e.stopPropagation(); cloud.jamDrawerOpen = !cloud.jamDrawerOpen; }}
+          onkeydown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); cloud.jamDrawerOpen = !cloud.jamDrawerOpen; } }}
+        >
+          <Radio size={11} /> {cloud.jamCode}
+        </span>
+      {/if}
     </button>
     <button
       class="nav-item"

@@ -1,0 +1,20 @@
+name = "volna-cloud"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+TELEGRAM_BOT_USERNAME = "your_volna_bot"
+DISCORD_CLIENT_ID = "1584795713475317862"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "volna-cloud-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[durable_objects.bindings]]
+name = "JAM_ROOM"
+class_name = "JamRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["JamRoom"]
