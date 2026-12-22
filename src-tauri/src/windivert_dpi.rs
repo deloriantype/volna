@@ -15,6 +15,9 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[cfg(target_os = "windows")]
+const VOLNA_WINWS_NAME: &str = "volna-winws.exe";
+
+#[cfg(target_os = "windows")]
 const ZAPRET_RAW_BASE: &str = "https://github.com/bol-van/zapret-win-bundle/raw/12ca9245f2bac518ad412268e1387698f12e89d5/zapret-winws";
 #[cfg(target_os = "windows")]
 const REQUIRED_FILES: [(&str, &str); 4] = [
@@ -91,19 +94,44 @@ pub fn is_installed() -> bool {
     }
 }
 
-pub fn is_running() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        let out = Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq winws.exe", "/NH"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
-        if let Ok(o) = out {
-            let txt = String::from_utf8_lossy(&o.stdout).to_ascii_lowercase();
-            return txt.contains("winws.exe");
-        }
+#[cfg(target_os = "windows")]
+fn tasklist_has(image_name: &str) -> bool {
+    let filter = format!("IMAGENAME eq {image_name}");
+    let out = Command::new("tasklist")
+        .args(["/FI", &filter, "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    if let Ok(o) = out {
+        let txt = String::from_utf8_lossy(&o.stdout).to_ascii_lowercase();
+        return txt.contains(&image_name.to_ascii_lowercase());
     }
     false
+}
+
+pub fn is_own_running() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        return tasklist_has(VOLNA_WINWS_NAME);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+pub fn is_external_zapret_running() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        return tasklist_has("winws.exe");
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+pub fn is_running() -> bool {
+    is_own_running() || is_external_zapret_running()
 }
 
 pub fn status(preset: &str) -> WinDivertStatus {
@@ -230,7 +258,14 @@ pub fn start(preset: &str) -> Result<()> {
         }
         let hostlist = ensure_hostlist()?;
         stop()?;
-        let winws = dir.join("winws.exe");
+        let winws = dir.join(VOLNA_WINWS_NAME);
+        let need_copy = match std::fs::read(&winws) {
+            Ok(bytes) => !verify_sha256(&bytes, REQUIRED_FILES[0].1),
+            Err(_) => true,
+        };
+        if need_copy {
+            std::fs::copy(dir.join("winws.exe"), &winws)?;
+        }
         let args = preset_args(preset, &hostlist.to_string_lossy());
         let ps_args = args
             .iter()
@@ -247,14 +282,14 @@ pub fn start(preset: &str) -> Result<()> {
             .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
             .creation_flags(CREATE_NO_WINDOW)
             .output()
-            .map_err(|e| anyhow!("Не удалось запустить winws.exe: {e}"))?;
+            .map_err(|e| anyhow!("Не удалось запустить {VOLNA_WINWS_NAME}: {e}"))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
             return Err(anyhow!("Запуск WinDivert отменён или не удался: {}", err.trim()));
         }
         std::thread::sleep(std::time::Duration::from_millis(450));
-        if !is_running() {
-            return Err(anyhow!("winws.exe не запустился (проверьте права администратора или антивирус)"));
+        if !is_own_running() {
+            return Err(anyhow!("{VOLNA_WINWS_NAME} не запустился (проверьте права администратора или антивирус)"));
         }
         return Ok(());
     }
@@ -269,15 +304,15 @@ pub fn start(preset: &str) -> Result<()> {
 pub fn stop() -> Result<()> {
     #[cfg(target_os = "windows")]
     {
-        if !is_running() {
+        if !is_own_running() {
             return Ok(());
         }
         let target_exe = zapret_dir()
-            .join("winws.exe")
+            .join(VOLNA_WINWS_NAME)
             .to_string_lossy()
             .replace('\'', "''");
         let ps_stop = format!(
-            "Get-CimInstance Win32_Process -Filter \"Name='winws.exe'\" | Where-Object {{ $_.ExecutablePath -eq '{target_exe}' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
+            "Get-CimInstance Win32_Process -Filter \"Name='{VOLNA_WINWS_NAME}'\" | Where-Object {{ $_.ExecutablePath -eq '{target_exe}' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
         );
         let encode_ps = |script: &str| -> String {
             use base64::Engine;
@@ -290,7 +325,7 @@ pub fn stop() -> Result<()> {
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         std::thread::sleep(std::time::Duration::from_millis(200));
-        if is_running() {
+        if is_own_running() {
             let ps_elevated = format!(
                 "Start-Process powershell -ArgumentList '-NoProfile','-WindowStyle','Hidden','-EncodedCommand','{encoded_stop}' -Verb RunAs -WindowStyle Hidden -Wait"
             );
