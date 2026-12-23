@@ -170,6 +170,7 @@
       </div>
       <div class="row">
         <button class="sec" onclick="enablePush()" id="pushBtn">🔔 Включить пуши</button>
+        <button class="sec" onclick="toggleSirenEnabled()" id="sirenToggleBtn">🚨 Сирена: ВКЛ</button>
         <a href="/mod" style="text-decoration:none"><button type="button" class="sec">🛡️ Модер-панель</button></a>
         <a href="/remote" target="_blank" style="text-decoration:none"><button type="button" class="accent">📱 Пульт Remote</button></a>
         <button class="sec" onclick="logout()">Выйти</button>
@@ -178,7 +179,10 @@
 
     <div id="sirenBanner" class="siren-banner">
       <span id="sirenText">🚨 ОБНАРУЖЕН ДОЛБОЁБ!</span>
-      <button class="sec" onclick="document.getElementById('sirenBanner').style.display='none'">Закрыть</button>
+      <div class="row">
+        <button class="sec" onclick="dismissSirenBanner()">Закрыть</button>
+        <button class="sec" onclick="toggleSirenEnabled(false)">🔕 Выключить совсем</button>
+      </div>
     </div>
 
     <div class="row" style="justify-content:space-between">
@@ -349,7 +353,8 @@ async function startTgLogin() {
           clearInterval(pollTimer);
           localStorage.setItem('volna_staff_token', p.token);
           st.style.display = 'none';
-          await init();
+          await updateSirenToggleBtn();
+init();
         }
       } catch {}
     }, 1500);
@@ -362,7 +367,8 @@ function saveKeyAuth() {
   const k = document.getElementById('adminKey').value.trim();
   if (!k) return;
   localStorage.setItem('volna_adm_key', k);
-  init();
+  updateSirenToggleBtn();
+init();
 }
 
 function logout() {
@@ -901,6 +907,39 @@ async function init() {
 
 const alertedTracks = new Set();
 let liveWatchTimer = null;
+let sirenAudioCtx = null, sirenOsc = null, lastSirenNotif = null;
+
+function isSirenEnabled() {
+  return localStorage.getItem('volna_admin_siren_enabled') !== '0';
+}
+
+function updateSirenToggleBtn() {
+  const btn = document.getElementById('sirenToggleBtn');
+  if (!btn) return;
+  const on = isSirenEnabled();
+  btn.textContent = on ? '🚨 Сирена: ВКЛ' : '🔕 Сирена: ВЫКЛ';
+  btn.style.opacity = on ? '1' : '0.6';
+}
+
+function stopSirenSound() {
+  if (sirenOsc) { try { sirenOsc.stop(); } catch {} sirenOsc = null; }
+  if (sirenAudioCtx) { try { sirenAudioCtx.close(); } catch {} sirenAudioCtx = null; }
+}
+
+function dismissSirenBanner() {
+  const banner = document.getElementById('sirenBanner');
+  if (banner) banner.style.display = 'none';
+  stopSirenSound();
+  if (lastSirenNotif) { try { lastSirenNotif.close(); } catch {} lastSirenNotif = null; }
+}
+
+function toggleSirenEnabled(force) {
+  const next = typeof force === 'boolean' ? force : !isSirenEnabled();
+  localStorage.setItem('volna_admin_siren_enabled', next ? '1' : '0');
+  updateSirenToggleBtn();
+  if (!next) dismissSirenBanner();
+  toast(next ? 'Сирена и уведомления включены 🚨' : 'Сирена и уведомления выключены 🔕');
+}
 
 function enablePush() {
   if (typeof Notification === 'undefined') { toast('Браузер не поддерживает уведомления'); return; }
@@ -910,6 +949,7 @@ function enablePush() {
 }
 
 function playSirenSound() {
+  stopSirenSound();
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const osc = ctx.createOscillator();
@@ -923,12 +963,19 @@ function playSirenSound() {
       osc.frequency.setValueAtTime(i % 2 === 0 ? 640 : 1140, t0 + i * 0.42);
       osc.frequency.linearRampToValueAtTime(i % 2 === 0 ? 1140 : 640, t0 + (i + 1) * 0.42);
     }
+    sirenAudioCtx = ctx;
+    sirenOsc = osc;
+    osc.onended = () => {
+      if (sirenOsc === osc) sirenOsc = null;
+      if (sirenAudioCtx === ctx) { try { ctx.close(); } catch {} sirenAudioCtx = null; }
+    };
     osc.start(t0);
     osc.stop(t0 + 2.6);
   } catch {}
 }
 
 function checkSirenAlerts(nowPlaying, onlineMap) {
+  if (!isSirenEnabled()) return;
   for (const [uid, np] of Object.entries(nowPlaying || {})) {
     if (!np || !np.title) continue;
     const hay = ((np.artist || '') + ' ' + (np.title || '')).toLowerCase();
@@ -944,7 +991,7 @@ function checkSirenAlerts(nowPlaying, onlineMap) {
     if (banner && txt) { txt.textContent = msg; banner.style.display = 'flex'; }
     playSirenSound();
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      try { new Notification('🚨 ОБНАРУЖЕН ДОЛБОЁБ!', { body: msg }); } catch {}
+      try { lastSirenNotif = new Notification('🚨 ОБНАРУЖЕН ДОЛБОЁБ!', { body: msg }); } catch {}
     }
   }
 }
@@ -1368,6 +1415,7 @@ function leaveVoiceRoom(silent) {
   if (!silent) loadVoiceRooms();
 }
 
+updateSirenToggleBtn();
 init();
 </script>
 </body>
