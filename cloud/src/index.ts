@@ -511,6 +511,23 @@ async function sendTgAndLink(env: Env, chatId: string | number, htmlText: string
   }
 }
 
+const CLOSED_TICKET_TTL_SEC = 15 * 60;
+
+async function purgeExpiredClosedTickets(env: Env, nowSec: number): Promise<void> {
+  const cutoff = nowSec - CLOSED_TICKET_TTL_SEC;
+  const expiredCond =
+    "SELECT id FROM bug_reports WHERE status = 'closed' AND (CASE WHEN updated_at > 0 THEN updated_at ELSE created_at END) <= ?";
+  try {
+    await env.DB.batch([
+      env.DB.prepare(`DELETE FROM ticket_messages WHERE ticket_id IN (${expiredCond})`).bind(cutoff),
+      env.DB.prepare(`DELETE FROM tg_ticket_links WHERE ticket_id IN (${expiredCond})`).bind(cutoff),
+      env.DB.prepare(
+        "DELETE FROM bug_reports WHERE status = 'closed' AND (CASE WHEN updated_at > 0 THEN updated_at ELSE created_at END) <= ?"
+      ).bind(cutoff),
+    ]);
+  } catch {}
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -1590,6 +1607,7 @@ export default {
 
       if (path === '/admin/reports' && req.method === 'GET') {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
+        await purgeExpiredClosedTickets(env, now);
         const rows = (await env.DB.prepare(
           'SELECT *, (SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = bug_reports.id) AS messages_count FROM bug_reports ORDER BY created_at DESC LIMIT 50'
         ).all<Record<string, unknown>>()).results;
@@ -1601,6 +1619,7 @@ export default {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         await env.DB.prepare('DELETE FROM bug_reports WHERE id = ?').bind(admRepDel[1]).run();
         await env.DB.prepare('DELETE FROM ticket_messages WHERE ticket_id = ?').bind(admRepDel[1]).run().catch(() => {});
+        await env.DB.prepare('DELETE FROM tg_ticket_links WHERE ticket_id = ?').bind(admRepDel[1]).run().catch(() => {});
         return json({ ok: true });
       }
 
@@ -1780,6 +1799,7 @@ export default {
       if (path === '/mod/reports' && req.method === 'GET') {
         const staff = await getModAuth(req, env);
         if (!staff) return json({ error: 'Forbidden' }, 403);
+        await purgeExpiredClosedTickets(env, now);
         const rows = (await env.DB.prepare(
           'SELECT *, (SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = bug_reports.id) AS messages_count FROM bug_reports ORDER BY created_at DESC LIMIT 60'
         ).all<Record<string, unknown>>()).results;
@@ -1962,6 +1982,7 @@ export default {
       if (path === '/support/tickets' && req.method === 'GET') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
+        await purgeExpiredClosedTickets(env, now);
         const rows = (await env.DB.prepare(
           'SELECT id, category, message, status, updated_at, created_at FROM bug_reports WHERE user_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 30'
         ).bind(user.id).all<Record<string, unknown>>()).results;
@@ -2365,6 +2386,9 @@ export default {
       console.error(err);
       return json({ error: 'Internal Server Error' }, 500);
     }
+  },
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(purgeExpiredClosedTickets(env, Math.floor(Date.now() / 1000)));
   },
 };
 
