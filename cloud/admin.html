@@ -93,6 +93,16 @@
     }
     .v-tile.speaking { border-color: #4ade80; box-shadow: 0 0 18px rgba(74,222,128,0.28); }
     .v-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .v-tile:fullscreen video { object-fit: contain; background: #000; }
+    .v-tile .v-fs-btn {
+      position: absolute; top: 8px; right: 8px; z-index: 2;
+      background: rgba(0,0,0,0.62); color: #fff; border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 8px; padding: 3px 7px; font-size: 12px; cursor: pointer;
+    }
+    .v-tile .v-qbadge {
+      background: rgba(56,189,248,0.22); color: #7dd3fc; padding: 1px 6px;
+      border-radius: 6px; font-size: 11px; margin-left: 6px;
+    }
     .v-tile .v-lbl {
       position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; align-items: center; justify-content: space-between;
       background: rgba(0,0,0,0.62); backdrop-filter: blur(6px); padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 700;
@@ -248,6 +258,17 @@
             <button id="vDeafBtn" class="sec" onclick="toggleVoiceDeafen()">🎧 Звук вкл</button>
             <button id="vCamBtn" class="sec" onclick="toggleVoiceCam()">📹 Камера</button>
             <button id="vScrBtn" class="sec" onclick="toggleVoiceScreen()">🖥️ Экран</button>
+            <select id="vScrRes" onchange="applyScreenQuality()" title="Разрешение демки" style="padding:6px 8px;font-size:12px">
+              <option value="1280x720">720p</option>
+              <option value="1920x1080">1080p</option>
+              <option value="2560x1440" selected>2K 1440p</option>
+            </select>
+            <select id="vScrFps" onchange="applyScreenQuality()" title="FPS демки" style="padding:6px 8px;font-size:12px">
+              <option value="30">30 FPS</option>
+              <option value="60">60 FPS</option>
+              <option value="120" selected>120 FPS</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);cursor:pointer"><input type="checkbox" id="vScrAudio" checked /> 🔊 Звук демки</label>
             <button class="danger" onclick="leaveVoiceRoom()">📞 Выйти</button>
           </div>
         </div>
@@ -953,7 +974,7 @@ async function callUser(uid) {
 // ── Staff Voice & Video WebRTC ──
 const VOICE_ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
 let vWs = null, vRoomId = '', vRoomName = '', vMyId = '', vCallTargetUid = '';
-let vLocalStream = null, vCamTrack = null, vScrTrack = null;
+let vLocalStream = null, vCamTrack = null, vScrTrack = null, vScrAudioTrack = null;
 let vMuted = false, vDeafened = false, vCamOn = false, vScrOn = false;
 let vPingTimer = null, vSpeakTimer = null, vStartedAt = 0;
 const vPeers = new Map();
@@ -1060,7 +1081,13 @@ async function createPeerConn(peerId, initiator) {
     for (const tr of vLocalStream.getTracks()) pc.addTrack(tr, vLocalStream);
   }
   if (vCamTrack) pc.addTrack(vCamTrack, new MediaStream([vCamTrack]));
-  if (vScrTrack) pc.addTrack(vScrTrack, new MediaStream([vScrTrack]));
+  if (vScrTrack) {
+    const scrStream = vScrAudioTrack ? new MediaStream([vScrTrack, vScrAudioTrack]) : new MediaStream([vScrTrack]);
+    const scrSender = pc.addTrack(vScrTrack, scrStream);
+    const { w, h, fps } = getScreenConfig();
+    applySenderBitrate(scrSender, w, h, fps);
+    if (vScrAudioTrack) pc.addTrack(vScrAudioTrack, scrStream);
+  }
 
   pc.onicecandidate = (e) => {
     if (e.candidate && vWs?.readyState === 1) {
@@ -1199,24 +1226,80 @@ async function toggleVoiceCam() {
   updateVoiceButtons(); sendVoiceState(); renderVoiceGrid();
 }
 
+function getScreenConfig() {
+  const res = (document.getElementById('vScrRes')?.value || '2560x1440').split('x');
+  const w = parseInt(res[0], 10) || 2560;
+  const h = parseInt(res[1], 10) || 1440;
+  const fps = parseInt(document.getElementById('vScrFps')?.value || '120', 10) || 120;
+  const audio = document.getElementById('vScrAudio')?.checked !== false;
+  return { w, h, fps, audio };
+}
+
+async function applySenderBitrate(sender, w, h, fps) {
+  if (!sender || !sender.getParameters) return;
+  const maxBitrate = h >= 1440 ? 12000000 : h >= 1080 ? 8000000 : 4000000;
+  try {
+    const p = sender.getParameters();
+    if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+    p.encodings[0].maxBitrate = maxBitrate;
+    p.encodings[0].maxFramerate = fps;
+    p.degradationPreference = 'maintain-framerate';
+    await sender.setParameters(p);
+  } catch {}
+}
+
+async function applyScreenQuality() {
+  if (!vScrTrack) return;
+  const { w, h, fps } = getScreenConfig();
+  try {
+    await vScrTrack.applyConstraints({ width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps, max: fps } });
+  } catch {}
+  if ('contentHint' in vScrTrack) vScrTrack.contentHint = fps >= 60 ? 'motion' : 'detail';
+  for (const entry of vPeers.values()) {
+    const sender = entry.pc?.getSenders().find(s => s.track === vScrTrack);
+    if (sender) await applySenderBitrate(sender, w, h, fps);
+  }
+  renderVoiceGrid();
+}
+
+function fsVoiceTile(id) {
+  const el = document.getElementById('vtile_' + id);
+  if (!el) return;
+  if (document.fullscreenElement === el) document.exitFullscreen().catch(() => {});
+  else el.requestFullscreen?.().catch(() => {});
+}
+
 async function toggleVoiceScreen() {
   if (vScrOn) {
-    if (vScrTrack) {
-      for (const entry of vPeers.values()) {
+    for (const entry of vPeers.values()) {
+      if (vScrTrack) {
         const sender = entry.pc?.getSenders().find(s => s.track === vScrTrack);
         if (sender) entry.pc.removeTrack(sender);
       }
-      vScrTrack.stop(); vScrTrack = null;
+      if (vScrAudioTrack) {
+        const aSender = entry.pc?.getSenders().find(s => s.track === vScrAudioTrack);
+        if (aSender) entry.pc.removeTrack(aSender);
+      }
     }
+    if (vScrTrack) { vScrTrack.stop(); vScrTrack = null; }
+    if (vScrAudioTrack) { vScrAudioTrack.stop(); vScrAudioTrack = null; }
     vScrOn = false;
   } else {
     try {
-      const s = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const { w, h, fps, audio } = getScreenConfig();
+      const s = await navigator.mediaDevices.getDisplayMedia({
+        video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps, max: fps } },
+        audio: audio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
+      });
       vScrTrack = s.getVideoTracks()[0];
+      if ('contentHint' in vScrTrack) vScrTrack.contentHint = fps >= 60 ? 'motion' : 'detail';
+      vScrAudioTrack = s.getAudioTracks()[0] || null;
       vScrTrack.onended = () => { if (vScrOn) toggleVoiceScreen(); };
       vScrOn = true;
       for (const entry of vPeers.values()) {
-        entry.pc?.addTrack(vScrTrack, s);
+        const sender = entry.pc?.addTrack(vScrTrack, s);
+        if (sender) applySenderBitrate(sender, w, h, fps);
+        if (vScrAudioTrack) entry.pc?.addTrack(vScrAudioTrack, s);
       }
     } catch (e) { toast('Экран: ' + e.message); }
   }
@@ -1238,14 +1321,19 @@ function renderVoiceGrid() {
   const tiles = [];
   const myName = document.getElementById('meName')?.textContent || 'Я';
   const myVidTrack = vScrTrack || vCamTrack;
-  tiles.push({ id: 'me', name: myName + ' (Вы)', muted: vMuted, stream: myVidTrack ? new MediaStream([myVidTrack]) : null, isSelf: true });
+  let qBadge = '';
+  if (vScrTrack) {
+    const st = vScrTrack.getSettings ? vScrTrack.getSettings() : {};
+    if (st.height) qBadge = `${st.height}p ${Math.round(st.frameRate || 0) || getScreenConfig().fps}fps`;
+  }
+  tiles.push({ id: 'me', name: myName + ' (Вы)', muted: vMuted, stream: myVidTrack ? new MediaStream([myVidTrack]) : null, isSelf: true, qBadge });
   for (const [pid, entry] of vPeers.entries()) {
-    tiles.push({ id: pid, name: entry.meta.name || pid, muted: !!entry.meta.muted, stream: entry.stream, isSelf: false });
+    tiles.push({ id: pid, name: entry.meta.name || pid, muted: !!entry.meta.muted, stream: entry.stream, isSelf: false, qBadge: '' });
   }
   grid.innerHTML = tiles.map(t => `
     <div class="v-tile" id="vtile_${esc(t.id)}">
-      ${t.stream ? `<video autoplay playsinline ${t.isSelf || vDeafened ? 'muted' : ''} id="vvid_${esc(t.id)}"></video>` : `<div class="av" style="width:58px;height:58px;font-size:22px">${esc(t.name[0].toUpperCase())}</div>`}
-      <div class="v-lbl"><span>${esc(t.name)}</span><span>${t.muted ? '🔇' : '🎙️'}</span></div>
+      ${t.stream ? `<video autoplay playsinline ${t.isSelf || vDeafened ? 'muted' : ''} id="vvid_${esc(t.id)}"></video><button class="v-fs-btn" onclick="fsVoiceTile('${esc(t.id)}')" title="На весь экран">⛶</button>` : `<div class="av" style="width:58px;height:58px;font-size:22px">${esc(t.name[0].toUpperCase())}</div>`}
+      <div class="v-lbl"><span>${esc(t.name)}${t.qBadge ? `<span class="v-qbadge">${esc(t.qBadge)}</span>` : ''}</span><span>${t.muted ? '🔇' : '🎙️'}</span></div>
     </div>
   `).join('');
   for (const t of tiles) {
@@ -1271,6 +1359,7 @@ function leaveVoiceRoom(silent) {
   if (vLocalStream) { vLocalStream.getTracks().forEach(t => t.stop()); vLocalStream = null; }
   if (vCamTrack) { vCamTrack.stop(); vCamTrack = null; }
   if (vScrTrack) { vScrTrack.stop(); vScrTrack = null; }
+  if (vScrAudioTrack) { vScrAudioTrack.stop(); vScrAudioTrack = null; }
   for (const entry of vPeers.values()) { try { entry.pc?.close(); } catch {} }
   vPeers.clear();
   vRoomId = ''; vCamOn = false; vScrOn = false; vStartedAt = 0;
