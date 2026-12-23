@@ -957,12 +957,12 @@ class CloudStore {
     }
   }
 
-  async publishCustomPlaylist(pl: CustomPlaylist, description: string, tagsRaw: string) {
+  async publishCustomPlaylist(pl: CustomPlaylist, description: string, tagsRaw: string, customCover?: string) {
     const tags = tagsRaw
       .split(/[,\s]+/)
       .map((t) => t.trim().replace(/^#/, ''))
       .filter(Boolean);
-    const cover_url = pl.tracks.find((t) => t.cover_url)?.cover_url || '';
+    const cover_url = (customCover ?? pl.cover_url ?? '').trim() || pl.tracks.find((t) => t.cover_url)?.cover_url || '';
     await this.req('/playlists', {
       method: 'POST',
       body: JSON.stringify({

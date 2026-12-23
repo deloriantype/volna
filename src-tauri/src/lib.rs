@@ -1038,6 +1038,18 @@ async fn create_custom_playlist(
 }
 
 #[tauri::command]
+async fn set_custom_playlist_cover(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    cover_url: String,
+) -> Result<(), String> {
+    state
+        .db
+        .set_custom_playlist_cover(&playlist_id, &cover_url)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn add_track_to_custom_playlist(
     state: State<'_, AppState>,
     playlist_id: String,
@@ -7156,6 +7168,7 @@ pub fn run() {
             dislike_track,
             list_custom_playlists,
             create_custom_playlist,
+            set_custom_playlist_cover,
             add_track_to_custom_playlist,
             remove_track_from_custom_playlist,
             delete_custom_playlist,

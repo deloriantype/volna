@@ -213,6 +213,7 @@ impl Database {
             );
             ",
         )?;
+        let _ = conn.execute("ALTER TABLE custom_playlists ADD COLUMN cover_url TEXT DEFAULT ''", []);
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -431,7 +432,7 @@ impl Database {
     pub fn list_custom_playlists(&self) -> Vec<CustomPlaylist> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = match conn.prepare(
-            "SELECT id, title, tracks_json FROM custom_playlists ORDER BY created_at DESC",
+            "SELECT id, title, tracks_json, COALESCE(cover_url, '') FROM custom_playlists ORDER BY created_at DESC",
         ) {
             Ok(s) => s,
             Err(_) => return vec![],
@@ -441,16 +442,18 @@ impl Database {
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
             ))
         }) {
             Ok(r) => r,
             Err(_) => return vec![],
         };
         rows.filter_map(|r| r.ok())
-            .map(|(id, title, tracks_json)| CustomPlaylist {
+            .map(|(id, title, tracks_json, cov)| CustomPlaylist {
                 id,
                 title,
                 tracks: serde_json::from_str(&tracks_json).unwrap_or_default(),
+                cover_url: if cov.trim().is_empty() { None } else { Some(cov) },
             })
             .collect()
     }
@@ -467,7 +470,17 @@ impl Database {
             id,
             title: title.to_string(),
             tracks: vec![],
+            cover_url: None,
         })
+    }
+
+    pub fn set_custom_playlist_cover(&self, playlist_id: &str, cover_url: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE custom_playlists SET cover_url = ?1 WHERE id = ?2",
+            params![cover_url, playlist_id],
+        )?;
+        Ok(())
     }
 
     pub fn add_track_to_custom_playlist(&self, playlist_id: &str, track: &Track) -> Result<()> {

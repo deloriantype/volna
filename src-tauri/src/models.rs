@@ -91,6 +91,8 @@ pub struct CustomPlaylist {
     pub id: String,
     pub title: String,
     pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub cover_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

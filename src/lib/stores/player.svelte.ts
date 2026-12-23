@@ -74,6 +74,7 @@ export interface CustomPlaylist {
   id: string;
   title: string;
   tracks: Track[];
+  cover_url?: string;
 }
 
 export interface SloplessResult {
@@ -1143,6 +1144,15 @@ class PlayerStore {
     await invoke('add_track_to_custom_playlist', { playlistId, track });
     await this.loadCustomPlaylists();
     this.showToast(`Добавлено в плейлист: ${track.title}`);
+  }
+
+  async setCustomPlaylistCover(playlistId: string, coverUrl: string) {
+    const clean = coverUrl.trim();
+    await invoke('set_custom_playlist_cover', { playlistId, coverUrl: clean });
+    this.customPlaylists = this.customPlaylists.map((p) =>
+      p.id === playlistId ? { ...p, cover_url: clean || undefined } : p
+    );
+    this.showToast(clean ? 'Обложка плейлиста обновлена' : 'Обложка плейлиста сброшена');
   }
 
   async dislikeCurrentTrack() {

@@ -74,6 +74,7 @@
   let pubPlaylistId = $state('');
   let pubDesc = $state('');
   let pubTags = $state('');
+  let pubCover = $state('');
   let pubBusy = $state(false);
 
   // Edit profile & account linking modal
@@ -273,15 +274,58 @@
     }
   }
 
+  function onPubCoverFileChange(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) {
+      if (file.size > 650 * 1024) {
+        player.showToast('GIF должен быть до 650 КБ');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') pubCover = reader.result;
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const size = 320;
+      const cv = document.createElement('canvas');
+      cv.width = size;
+      cv.height = size;
+      const ctx = cv.getContext('2d');
+      if (ctx) {
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        let dataUrl = cv.toDataURL('image/webp', 0.84);
+        if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 130_000) {
+          dataUrl = cv.toDataURL('image/jpeg', 0.8);
+        }
+        pubCover = dataUrl;
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  }
+
   async function submitPublish() {
     const pl = player.customPlaylists.find((p) => p.id === pubPlaylistId);
     if (!pl || pubBusy) return;
     pubBusy = true;
     try {
-      await cloud.publishCustomPlaylist(pl, pubDesc, pubTags);
+      await cloud.publishCustomPlaylist(pl, pubDesc, pubTags, pubCover);
       pubOpen = false;
       pubDesc = '';
       pubTags = '';
+      pubCover = '';
       subTab = 'new';
     } catch (e) {
       player.showToast(String(e));
@@ -1016,11 +1060,37 @@
       {#if player.customPlaylists.length === 0}
         <div class="err">Сначала создай смешанный плейлист во вкладке «Коллекция → Плейлисты».</div>
       {:else}
-        <select bind:value={pubPlaylistId}>
+        <select
+          bind:value={pubPlaylistId}
+          onchange={() => {
+            const sel = player.customPlaylists.find((p) => p.id === pubPlaylistId);
+            pubCover = sel?.cover_url || '';
+          }}
+        >
           {#each player.customPlaylists as cp}
             <option value={cp.id}>{cp.title} ({cp.tracks.length} треков)</option>
           {/each}
         </select>
+        <div class="edit-av-row">
+          <div class="u-av" style="border-radius:12px">
+            {#if pubCover || player.customPlaylists.find((p) => p.id === pubPlaylistId)?.cover_url || player.customPlaylists.find((p) => p.id === pubPlaylistId)?.tracks[0]?.cover_url}
+              <img
+                src={pubCover || player.customPlaylists.find((p) => p.id === pubPlaylistId)?.cover_url || player.customPlaylists.find((p) => p.id === pubPlaylistId)?.tracks[0]?.cover_url}
+                alt="обложка"
+              />
+            {:else}
+              <span>♫</span>
+            {/if}
+          </div>
+          <label class="sec-btn" style="cursor:pointer">
+            <Upload size={14} /> Своя обложка
+            <input type="file" accept="image/*" style="display:none" onchange={onPubCoverFileChange} />
+          </label>
+          {#if pubCover}
+            <button type="button" class="sec-btn" onclick={() => (pubCover = '')}>Сбросить</button>
+          {/if}
+        </div>
+        <input bind:value={pubCover} placeholder="Или https:// ссылка на обложку (необязательно)" />
         <input bind:value={pubDesc} placeholder="Описание (например: для ночных каток)" />
         <input bind:value={pubTags} placeholder="Теги через запятую: ночь, фонк, вайб" />
         <button type="button" class="cta" disabled={pubBusy} onclick={submitPublish}>

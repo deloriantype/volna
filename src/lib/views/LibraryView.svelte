@@ -219,8 +219,73 @@
   );
 
   const detailCover = $derived(
-    selectedPlaylist?.cover_url ?? selectedCustomPl?.tracks[0]?.cover_url ?? null
+    selectedPlaylist?.cover_url ?? (selectedCustomPl?.cover_url || selectedCustomPl?.tracks[0]?.cover_url) ?? null
   );
+
+  async function onCustomPlCoverChange(e: Event) {
+    if (!selectedCustomPl) return;
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const plId = selectedCustomPl.id;
+    try {
+      if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) {
+        if (file.size > 650 * 1024) {
+          player.showToast('GIF должен быть до 650 КБ');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = async () => {
+          if (typeof reader.result === 'string') {
+            await player.setCustomPlaylistCover(plId, reader.result);
+            if (selectedCustomPl?.id === plId) {
+              selectedCustomPl = { ...selectedCustomPl, cover_url: reader.result };
+            }
+          }
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = async () => {
+        const size = 320;
+        const cv = document.createElement('canvas');
+        cv.width = size;
+        cv.height = size;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          let dataUrl = cv.toDataURL('image/webp', 0.84);
+          if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 130_000) {
+            dataUrl = cv.toDataURL('image/jpeg', 0.8);
+          }
+          await player.setCustomPlaylistCover(plId, dataUrl);
+          if (selectedCustomPl?.id === plId) {
+            selectedCustomPl = { ...selectedCustomPl, cover_url: dataUrl };
+          }
+        }
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => URL.revokeObjectURL(url);
+      img.src = url;
+    } catch {
+      player.showToast('Не удалось загрузить обложку');
+    }
+  }
+
+  async function resetCustomPlCover() {
+    if (!selectedCustomPl) return;
+    const plId = selectedCustomPl.id;
+    await player.setCustomPlaylistCover(plId, '');
+    if (selectedCustomPl?.id === plId) {
+      selectedCustomPl = { ...selectedCustomPl, cover_url: undefined };
+    }
+  }
 </script>
 
 <div class="col-view">
@@ -303,8 +368,8 @@
             onkeydown={(e) => e.key === 'Enter' && openCustomPlaylist(cp)}
           >
             <div class="pl-cov">
-              {#if cp.tracks[0]?.cover_url}
-                <img src={cp.tracks[0].cover_url} alt={cp.title} />
+              {#if cp.cover_url || cp.tracks[0]?.cover_url}
+                <img src={cp.cover_url || cp.tracks[0]?.cover_url} alt={cp.title} />
               {:else}
                 <div class="pl-empty">♫</div>
               {/if}
@@ -416,6 +481,17 @@
           <button class="act-shuf" onclick={() => playList(true)} disabled={filteredTracks.length === 0}>
             <Shuffle size={15} /> Перемешать
           </button>
+          {#if selectedCustomPl}
+            <label class="act-shuf" style="cursor:pointer" title="Загрузить свою обложку для плейлиста">
+              🖼️ Обложка
+              <input type="file" accept="image/*" style="display:none" onchange={onCustomPlCoverChange} />
+            </label>
+            {#if selectedCustomPl.cover_url}
+              <button class="act-shuf" onclick={resetCustomPlCover} title="Вернуть обложку первого трека">
+                Сбросить обложку
+              </button>
+            {/if}
+          {/if}
           <input
             class="filter-input"
             bind:value={filterText}

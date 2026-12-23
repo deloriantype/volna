@@ -2566,7 +2566,7 @@ export default {
         const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 500) : [];
         if (!title || tracks.length === 0) return json({ error: 'Нужно название и хотя бы 1 трек' }, 400);
         const rawCover = typeof body.cover_url === 'string' ? body.cover_url.trim() : '';
-        const coverUrl = rawCover === '' || (rawCover.startsWith('https://') && rawCover.length <= 500) ? rawCover : '';
+        const coverUrl = rawCover === '' ? '' : (sanitizeAvatarUrl(rawCover) ?? '');
         const tracksJson = JSON.stringify(tracks);
         if (tracksJson.length > 524288) {
           return json({ error: 'Плейлист слишком большой (максимум 512 КБ)' }, 400);
