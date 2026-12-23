@@ -6365,7 +6365,10 @@ struct UpdateCheckResult {
 fn version_is_newer(latest: &str, current: &str) -> bool {
     let parse = |s: &str| -> (u64, u64, u64) {
         let clean = s.trim().trim_start_matches('v').split('-').next().unwrap_or("");
-        let mut parts = clean.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+        let mut parts = clean.split('.').map(|p| {
+            let digits: String = p.chars().take_while(|c| c.is_ascii_digit()).collect();
+            digits.parse::<u64>().unwrap_or(0)
+        });
         (
             parts.next().unwrap_or(0),
             parts.next().unwrap_or(0),
