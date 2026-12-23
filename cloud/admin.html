@@ -424,6 +424,7 @@ async function loadUsers() {
   }
   const box = document.getElementById('usersPane');
   const users = data.users || [];
+  window.__usersById = new Map(users.map(u => [u.id, u]));
   if (!users.length) {
     box.innerHTML = '<div class="card muted">Пользователи не найдены</div>';
     return;
@@ -462,7 +463,7 @@ async function loadUsers() {
             : `<button class="danger" onclick="setBan('${esc(u.id)}', true)">🚫 Забанить</button>`}
         </div>
         <div class="row">
-          <button class="sec" onclick="modRenameUser('${esc(u.id)}', '${esc(u.username)}')">✏️ Ник</button>
+          <button class="sec" onclick="modRenameUser('${esc(u.id)}')">✏️ Ник</button>
           <button class="sec" onclick="modClearAvatar('${esc(u.id)}')">🖼️ Сброс авы</button>
           <button class="sec" onclick="modSetStats('${esc(u.id)}', ${u.total_seconds || 0}, ${u.today_seconds || 0})">⏱️ Статы</button>
           <button class="${u.is_support ? 'accent' : 'sec'}" onclick="modToggleSupport('${esc(u.id)}', ${!u.is_support})">🛟 Саппорт</button>
@@ -476,7 +477,7 @@ async function loadUsers() {
           <button class="sec" onclick="troll('${esc(u.id)}','resume')">▶️ Вкл</button>
           <button class="sec" onclick="troll('${esc(u.id)}','skip_next')">⏭️ Скип</button>
           <button class="sec" onclick="trollToast('${esc(u.id)}')">💬 Тост</button>
-          ${isOnline ? `<button class="accent" onclick="callUser('${esc(u.id)}', '${esc(u.username)}')">📞 Позвонить</button>` : ''}
+          ${isOnline ? `<button class="accent" onclick="callUser('${esc(u.id)}')">📞 Позвонить</button>` : ''}
           ${jamCode ? `<a href="volna://jam/${esc(jamCode)}" style="text-decoration:none"><button type="button" class="accent">🎧 Зайти в Jam</button></a>` : ''}
         </div>
       </div>
@@ -556,7 +557,8 @@ function broadcastToast() {
   if (msg) broadcastTroll('toast', msg);
 }
 
-async function modRenameUser(uid, oldName) {
+async function modRenameUser(uid) {
+  const oldName = window.__usersById?.get(uid)?.username || '';
   const next = prompt('Новый никнейм пользователя:', oldName);
   if (!next || !next.trim()) return;
   try {
@@ -623,6 +625,7 @@ async function loadAdminPlaylists() {
     const data = await api('/admin/playlists');
     const box = document.getElementById('playlistsPane');
     const list = data.playlists || [];
+    window.__playlistsById = new Map(list.map(p => [p.id, p]));
     if (!list.length) { box.innerHTML = '<div class="card muted">Плейлистов нет</div>'; return; }
     box.innerHTML = list.map(p => `
       <div class="user-card">
@@ -635,7 +638,7 @@ async function loadAdminPlaylists() {
         </div>
         ${p.description ? `<div class="muted">${esc(p.description)}</div>` : ''}
         <div class="row">
-          <button class="sec" onclick="editAdminPlaylist('${esc(p.id)}', '${esc(p.title)}', '${esc(p.description || '')}')">✏️ Редактировать</button>
+          <button class="sec" onclick="editAdminPlaylist('${esc(p.id)}')">✏️ Редактировать</button>
           <button class="sec" onclick="clearPlCover('${esc(p.id)}')">🖼️ Убрать обложку</button>
           <button class="danger" onclick="delAdminPlaylist('${esc(p.id)}')">🗑️ Удалить</button>
         </div>
@@ -644,10 +647,11 @@ async function loadAdminPlaylists() {
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
-async function editAdminPlaylist(id, oldTitle, oldDesc) {
-  const title = prompt('Новое название плейлиста:', oldTitle);
+async function editAdminPlaylist(id) {
+  const p = window.__playlistsById?.get(id);
+  const title = prompt('Новое название плейлиста:', p?.title || '');
   if (title === null || !title.trim()) return;
-  const description = prompt('Описание плейлиста:', oldDesc);
+  const description = prompt('Описание плейлиста:', p?.description || '');
   if (description === null) return;
   try {
     await api('/mod/playlists/' + encodeURIComponent(id), {
@@ -934,10 +938,12 @@ function startLiveWatcher() {
   }, 5000);
 }
 
-async function callUser(uid, uname) {
+async function callUser(uid) {
+  const uname = window.__usersById?.get(uid)?.username || uid;
   try {
     const res = await api('/admin/users/' + encodeURIComponent(uid) + '/call', { method: 'POST' });
     if (!res.delivered) { toast('Пользователь не в сети'); return; }
+    vCallTargetUid = uid;
     switchTab('voice');
     await joinVoiceRoom(res.roomId, '📞 Звонок: ' + uname);
     toast('Звоним пользователю ' + uname + '...');
@@ -946,10 +952,12 @@ async function callUser(uid, uname) {
 
 // ── Staff Voice & Video WebRTC ──
 const VOICE_ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
-let vWs = null, vRoomId = '', vRoomName = '', vMyId = '';
+let vWs = null, vRoomId = '', vRoomName = '', vMyId = '', vCallTargetUid = '';
 let vLocalStream = null, vCamTrack = null, vScrTrack = null;
 let vMuted = false, vDeafened = false, vCamOn = false, vScrOn = false;
+let vPingTimer = null, vSpeakTimer = null, vStartedAt = 0;
 const vPeers = new Map();
+const vAnalysers = new Map();
 const vAudioCtx = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
 
 async function loadVoiceRooms() {
@@ -984,32 +992,48 @@ async function joinVoiceRoom(roomId, roomName) {
     toast('Нет доступа к микрофону: ' + e.message);
     return;
   }
-  vRoomId = roomId; vRoomName = roomName;
+  vRoomId = roomId; vRoomName = roomName; vStartedAt = Date.now();
   vMuted = false; vDeafened = false; vCamOn = false; vScrOn = false;
   updateVoiceButtons();
   document.getElementById('voiceActiveBox').style.display = 'block';
   document.getElementById('voiceRoomTitle').textContent = '● ' + roomName;
+  attachSpeakingAnalyser('me', vLocalStream);
+  startVoiceTimers();
 
   const wsUrl = DEFAULT_API.replace(/^http/, 'ws') + '/mod/voice/' + encodeURIComponent(roomId) + '/ws?token=' + encodeURIComponent(tok);
   vWs = new WebSocket(wsUrl);
+  vWs.onopen = () => {
+    if (vPingTimer) clearInterval(vPingTimer);
+    vPingTimer = setInterval(() => {
+      if (vWs?.readyState === 1) {
+        try { vWs.send(JSON.stringify({ type: 'ping', t: Date.now() })); } catch {}
+      }
+    }, 15000);
+  };
   vWs.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'voice_welcome') {
       vMyId = msg.peerId;
       for (const p of (msg.peers || [])) {
-        vPeers.set(p.peerId, { meta: p, pc: null, stream: null, speaking: false });
+        vPeers.set(p.peerId, { meta: p, pc: null, stream: null, pendingIce: [] });
         await createPeerConn(p.peerId, true);
       }
       renderVoiceGrid();
       loadVoiceRooms();
     } else if (msg.type === 'voice_peer_joined' && msg.peer) {
-      vPeers.set(msg.peer.peerId, { meta: msg.peer, pc: null, stream: null, speaking: false });
+      vCallTargetUid = '';
+      vPeers.set(msg.peer.peerId, { meta: msg.peer, pc: null, stream: null, pendingIce: [] });
       renderVoiceGrid();
       loadVoiceRooms();
+    } else if (msg.type === 'voice_declined') {
+      vCallTargetUid = '';
+      toast((msg.by || 'Пользователь') + ' отклонил звонок');
+      leaveVoiceRoom();
     } else if (msg.type === 'voice_peer_left') {
       const entry = vPeers.get(msg.peerId);
       if (entry?.pc) entry.pc.close();
       vPeers.delete(msg.peerId);
+      vAnalysers.delete(msg.peerId);
       renderVoiceGrid();
       loadVoiceRooms();
     } else if (msg.type === 'voice_state') {
@@ -1027,7 +1051,7 @@ async function joinVoiceRoom(roomId, roomName) {
 }
 
 async function createPeerConn(peerId, initiator) {
-  const entry = vPeers.get(peerId) || { meta: { peerId, name: 'Модератор' }, pc: null, stream: null, speaking: false };
+  const entry = vPeers.get(peerId) || { meta: { peerId, name: 'Модератор' }, pc: null, stream: null, pendingIce: [] };
   const pc = new RTCPeerConnection(VOICE_ICE);
   entry.pc = pc;
   vPeers.set(peerId, entry);
@@ -1045,7 +1069,8 @@ async function createPeerConn(peerId, initiator) {
   };
   pc.ontrack = (e) => {
     if (!entry.stream) entry.stream = new MediaStream();
-    entry.stream.addTrack(e.track);
+    if (!entry.stream.getTracks().some(t => t.id === e.track.id)) entry.stream.addTrack(e.track);
+    if (e.track.kind === 'audio') attachSpeakingAnalyser(peerId, entry.stream);
     e.track.onended = () => renderVoiceGrid();
     renderVoiceGrid();
   };
@@ -1074,14 +1099,55 @@ async function handleVoiceSignal(fromId, data) {
   const pc = entry.pc;
   if (data.sdp) {
     await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+    for (const c of (entry.pendingIce || [])) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
+    }
+    entry.pendingIce = [];
     if (data.sdp.type === 'offer') {
       const ans = await pc.createAnswer();
       await pc.setLocalDescription(ans);
       vWs?.send(JSON.stringify({ type: 'signal', to: fromId, data: { sdp: pc.localDescription } }));
     }
   } else if (data.candidate) {
-    try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
+    if (pc.remoteDescription) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
+    } else {
+      entry.pendingIce = entry.pendingIce || [];
+      entry.pendingIce.push(data.candidate);
+    }
   }
+}
+
+function attachSpeakingAnalyser(id, stream) {
+  if (!vAudioCtx || !stream || !stream.getAudioTracks().length) return;
+  try {
+    if (vAudioCtx.state === 'suspended') vAudioCtx.resume().catch(() => {});
+    const src = vAudioCtx.createMediaStreamSource(stream);
+    const analyser = vAudioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    vAnalysers.set(id, { analyser, data: new Uint8Array(analyser.frequencyBinCount) });
+  } catch {}
+}
+
+function startVoiceTimers() {
+  if (vSpeakTimer) clearInterval(vSpeakTimer);
+  vSpeakTimer = setInterval(() => {
+    if (vRoomId && vStartedAt) {
+      const sec = Math.max(0, Math.floor((Date.now() - vStartedAt) / 1000));
+      const m = Math.floor(sec / 60), s = sec % 60;
+      const tEl = document.getElementById('voiceRoomTitle');
+      if (tEl) tEl.textContent = '● ' + vRoomName + ' • ' + m + ':' + (s < 10 ? '0' : '') + s;
+    }
+    for (const [id, item] of vAnalysers.entries()) {
+      item.analyser.getByteFrequencyData(item.data);
+      let sum = 0;
+      for (let i = 0; i < item.data.length; i++) sum += item.data[i];
+      const avg = sum / item.data.length;
+      const tile = document.getElementById('vtile_' + id);
+      if (tile) tile.classList.toggle('speaking', avg > 14);
+    }
+  }, 150);
 }
 
 function sendVoiceState() {
@@ -1191,13 +1257,23 @@ function renderVoiceGrid() {
 }
 
 function leaveVoiceRoom(silent) {
+  if (!silent && vCallTargetUid && vRoomId && vPeers.size === 0) {
+    api('/admin/users/' + encodeURIComponent(vCallTargetUid) + '/call-cancel', {
+      method: 'POST',
+      body: JSON.stringify({ roomId: vRoomId }),
+    }).catch(() => {});
+  }
+  vCallTargetUid = '';
+  if (vPingTimer) { clearInterval(vPingTimer); vPingTimer = null; }
+  if (vSpeakTimer) { clearInterval(vSpeakTimer); vSpeakTimer = null; }
+  vAnalysers.clear();
   if (vWs) { try { vWs.close(); } catch {} vWs = null; }
   if (vLocalStream) { vLocalStream.getTracks().forEach(t => t.stop()); vLocalStream = null; }
   if (vCamTrack) { vCamTrack.stop(); vCamTrack = null; }
   if (vScrTrack) { vScrTrack.stop(); vScrTrack = null; }
   for (const entry of vPeers.values()) { try { entry.pc?.close(); } catch {} }
   vPeers.clear();
-  vRoomId = ''; vCamOn = false; vScrOn = false;
+  vRoomId = ''; vCamOn = false; vScrOn = false; vStartedAt = 0;
   const box = document.getElementById('voiceActiveBox');
   if (box) box.style.display = 'none';
   if (!silent) loadVoiceRooms();

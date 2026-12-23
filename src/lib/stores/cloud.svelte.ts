@@ -179,10 +179,15 @@ class CloudStore {
   activeCall = $state<{ roomId: string; callerName: string; muted: boolean; connected: boolean } | null>(null);
   callRemoteStream = $state<MediaStream | null>(null);
   callHasVideo = $state<boolean>(false);
+  callVolume = $state<number>(1.0);
+  callStartedAt = $state<number>(0);
   private callWs: WebSocket | null = null;
   private callPc: RTCPeerConnection | null = null;
   private callStream: MediaStream | null = null;
   private callAudioEl: HTMLAudioElement | null = null;
+  private callPendingIce: RTCIceCandidateInit[] = [];
+  private callPingTimer: ReturnType<typeof setInterval> | null = null;
+  private callWasPlaying = false;
   loadingTickets = $state<boolean>(false);
 
   private ws: WebSocket | null = null;
@@ -1036,6 +1041,10 @@ class CloudStore {
             callerAvatar: String(msg.callerAvatar || ''),
           };
           this.playCallRingtone();
+        } else if (msg.type === 'call_cancelled') {
+          if (this.incomingCall && (!msg.roomId || this.incomingCall.roomId === msg.roomId)) {
+            this.incomingCall = null;
+          }
         } else if (msg.type === 'remote_cmd' && msg.action) {
           await this.handleRemoteCommand(msg.action, msg.value);
         } else if (msg.type === 'troll' && msg.cmd && this.user) {
@@ -1588,7 +1597,18 @@ class CloudStore {
   }
 
   declineIncomingCall() {
+    const call = this.incomingCall;
     this.incomingCall = null;
+    if (call && this.token) {
+      this.req(`/voice/${encodeURIComponent(call.roomId)}/decline`, { method: 'POST' }).catch(() => {});
+    }
+  }
+
+  setCallVolume(v: number) {
+    this.callVolume = Math.max(0, Math.min(1, v));
+    if (this.callAudioEl) {
+      this.callAudioEl.volume = this.callVolume;
+    }
   }
 
   async acceptIncomingCall() {
@@ -1596,6 +1616,13 @@ class CloudStore {
     if (!call || !this.token) return;
     this.incomingCall = null;
     this.endActiveCall();
+
+    if (player.isPlaying) {
+      this.callWasPlaying = true;
+      player.togglePlay();
+    } else {
+      this.callWasPlaying = false;
+    }
 
     try {
       this.callStream = await navigator.mediaDevices.getUserMedia({
@@ -1608,9 +1635,18 @@ class CloudStore {
     }
 
     this.activeCall = { roomId: call.roomId, callerName: call.callerName, muted: false, connected: false };
+    this.callPendingIce = [];
     const wsUrl = `${this.apiUrl.replace(/^http/, 'ws')}/voice/${encodeURIComponent(call.roomId)}/ws?token=${encodeURIComponent(this.token)}`;
     const ws = new WebSocket(wsUrl);
     this.callWs = ws;
+    ws.onopen = () => {
+      if (this.callPingTimer) clearInterval(this.callPingTimer);
+      this.callPingTimer = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          try { ws.send(JSON.stringify({ type: 'ping', t: Date.now() })); } catch {}
+        }
+      }, 15000);
+    };
 
     const setupPc = async (peerId: string, initiator: boolean) => {
       if (this.callPc) { try { this.callPc.close(); } catch {} }
@@ -1626,13 +1662,16 @@ class CloudStore {
           ws.send(JSON.stringify({ type: 'signal', to: peerId, data: { candidate: ev.candidate } }));
         }
       };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected' && this.activeCall && !this.activeCall.connected) {
+          this.activeCall = { ...this.activeCall, connected: true };
+          if (!this.callStartedAt) this.callStartedAt = Date.now();
+        }
+      };
       pc.ontrack = (ev) => {
-        if (!this.callRemoteStream) {
-          this.callRemoteStream = new MediaStream();
-        }
-        if (!this.callRemoteStream.getTracks().some((t) => t.id === ev.track.id)) {
-          this.callRemoteStream.addTrack(ev.track);
-        }
+        const existing = this.callRemoteStream ? this.callRemoteStream.getTracks() : [];
+        const tracks = existing.some((t) => t.id === ev.track.id) ? existing : [...existing, ev.track];
+        this.callRemoteStream = new MediaStream(tracks);
         if (ev.track.kind === 'video') {
           this.callHasVideo = true;
           ev.track.onended = () => {
@@ -1645,9 +1684,13 @@ class CloudStore {
           this.callAudioEl = document.createElement('audio');
           this.callAudioEl.autoplay = true;
         }
+        this.callAudioEl.volume = this.callVolume;
         this.callAudioEl.srcObject = this.callRemoteStream;
         this.callAudioEl.play().catch(() => {});
-        if (this.activeCall) this.activeCall = { ...this.activeCall, connected: true };
+        if (this.activeCall && !this.activeCall.connected) {
+          this.activeCall = { ...this.activeCall, connected: true };
+        }
+        if (!this.callStartedAt) this.callStartedAt = Date.now();
       };
       if (initiator) {
         const offer = await pc.createOffer();
@@ -1672,13 +1715,21 @@ class CloudStore {
           const pc = this.callPc!;
           if (msg.data.sdp) {
             await pc.setRemoteDescription(new RTCSessionDescription(msg.data.sdp));
+            for (const c of this.callPendingIce) {
+              await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
+            this.callPendingIce = [];
             if (msg.data.sdp.type === 'offer') {
               const ans = await pc.createAnswer();
               await pc.setLocalDescription(ans);
               ws.send(JSON.stringify({ type: 'signal', to: msg.from, data: { sdp: pc.localDescription } }));
             }
           } else if (msg.data.candidate) {
-            await pc.addIceCandidate(new RTCIceCandidate(msg.data.candidate)).catch(() => {});
+            if (pc.remoteDescription) {
+              await pc.addIceCandidate(new RTCIceCandidate(msg.data.candidate)).catch(() => {});
+            } else {
+              this.callPendingIce.push(msg.data.candidate);
+            }
           }
         }
       } catch {}
@@ -1699,13 +1750,20 @@ class CloudStore {
   }
 
   endActiveCall() {
+    if (this.callPingTimer) { clearInterval(this.callPingTimer); this.callPingTimer = null; }
     if (this.callWs) { try { this.callWs.close(); } catch {} this.callWs = null; }
     if (this.callPc) { try { this.callPc.close(); } catch {} this.callPc = null; }
     if (this.callStream) { this.callStream.getTracks().forEach((t) => t.stop()); this.callStream = null; }
     if (this.callAudioEl) { this.callAudioEl.srcObject = null; }
+    this.callPendingIce = [];
     this.callRemoteStream = null;
     this.callHasVideo = false;
+    this.callStartedAt = 0;
     this.activeCall = null;
+    if (this.callWasPlaying) {
+      this.callWasPlaying = false;
+      if (!player.isPlaying && player.currentTrack) player.togglePlay();
+    }
   }
 
   clearJamUnread() {

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Phone, PhoneOff, Mic, MicOff } from 'lucide-svelte';
+  import { Phone, PhoneOff, Mic, MicOff, Volume2 } from 'lucide-svelte';
   import { cloud } from '../stores/cloud.svelte';
 
   let videoEl: HTMLVideoElement | undefined = $state();
+  let elapsedSec = $state(0);
 
   $effect(() => {
     if (videoEl && cloud.callHasVideo && cloud.callRemoteStream) {
@@ -11,6 +12,25 @@
       videoEl.srcObject = null;
     }
   });
+
+  $effect(() => {
+    if (!cloud.activeCall || !cloud.callStartedAt) {
+      elapsedSec = 0;
+      return;
+    }
+    const update = () => {
+      elapsedSec = Math.max(0, Math.floor((Date.now() - cloud.callStartedAt) / 1000));
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  });
+
+  function fmtDur(sec: number): string {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  }
 </script>
 
 {#if cloud.incomingCall}
@@ -45,8 +65,21 @@
     <div class="call-toast liquid-glass active">
       <div class="c-av on"><Phone size={17} /></div>
       <div class="c-info">
-        <div class="c-title">{cloud.activeCall.connected ? 'На связи' : 'Подключение...'}</div>
+        <div class="c-title">
+          {cloud.activeCall.connected ? `На связи • ${fmtDur(elapsedSec)}` : 'Подключение...'}
+        </div>
         <div class="c-sub">{cloud.activeCall.callerName}</div>
+        <div class="c-vol">
+          <Volume2 size={12} />
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={cloud.callVolume}
+            oninput={(e) => cloud.setCallVolume(Number(e.currentTarget.value))}
+          />
+        </div>
       </div>
       <div class="c-acts">
         <button type="button" class="c-btn sec" onclick={() => cloud.toggleCallMute()} title={cloud.activeCall.muted ? 'Включить микрофон' : 'Выключить микрофон'}>
@@ -115,6 +148,12 @@
   .c-info { min-width: 0; flex: 1; }
   .c-title { font-size: 13px; font-weight: 800; color: #fff; }
   .c-sub { font-size: 11.5px; color: rgba(255, 255, 255, 0.68); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-vol {
+    display: flex; align-items: center; gap: 6px; margin-top: 5px; color: rgba(255,255,255,0.65);
+  }
+  .c-vol input {
+    width: 96px; height: 4px; accent-color: rgb(var(--dw-b)); cursor: pointer;
+  }
   .c-acts { display: flex; gap: 6px; }
   .c-btn {
     display: inline-flex; align-items: center; gap: 5px; padding: 7px 11px; border-radius: 999px;

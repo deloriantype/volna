@@ -1419,6 +1419,12 @@ export default {
         if (!adm.ok) return json({ error: 'Forbidden' }, 403);
         const uid = admCallUser[1];
         const roomId = 'call-' + crypto.randomUUID().replace(/-/g, '').slice(0, 10);
+        const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(`__VOLNA_VOICE_${roomId}__`));
+        await stub.fetch('https://voice/voice/init-call', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: uid }),
+        });
         const pushRes = await pushLiveHub(env, {
           targetUserId: uid,
           event: {
@@ -1429,6 +1435,31 @@ export default {
           },
         });
         return json({ ok: true, roomId, delivered: pushRes.delivered });
+      }
+
+      const admCallCancel = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/call-cancel$/);
+      if (admCallCancel && req.method === 'POST') {
+        const adm = await getAdminAuth(req, env);
+        if (!adm.ok) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json().catch(() => ({}))) as { roomId?: string };
+        await pushLiveHub(env, {
+          targetUserId: admCallCancel[1],
+          event: { type: 'call_cancelled', roomId: body.roomId || '' },
+        });
+        return json({ ok: true });
+      }
+
+      const voiceDecline = path.match(/^\/voice\/(call-[a-z0-9]{6,20})\/decline$/);
+      if (voiceDecline && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(`__VOLNA_VOICE_${voiceDecline[1]}__`));
+        await stub.fetch('https://voice/voice/decline', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userName: user.username }),
+        });
+        return json({ ok: true });
       }
 
       if (path === '/admin/broadcast/troll' && req.method === 'POST') {
@@ -2334,6 +2365,7 @@ export class JamRoom {
     { peerId: string; userId: string; name: string; avatar: string; role: string; muted: boolean; cam: boolean; deafened: boolean }
   >();
   private remoteStates = new Map<string, { state: unknown; updatedAt: number; username: string }>();
+  private allowedCallUserId = '';
   private chatHistory: { id: string; name: string; text: string; isHost: boolean; ts: number }[] = [];
   private roomState: {
     track: unknown | null;
@@ -2352,6 +2384,21 @@ export class JamRoom {
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
 
+    if (url.pathname === '/voice/init-call' && req.method === 'POST') {
+      const body = (await req.json().catch(() => ({}))) as { userId?: string };
+      this.allowedCallUserId = (body.userId || '').trim();
+      return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (url.pathname === '/voice/decline' && req.method === 'POST') {
+      const body = (await req.json().catch(() => ({}))) as { userName?: string };
+      const raw = JSON.stringify({ type: 'voice_declined', by: body.userName || 'Пользователь' });
+      for (const ws of this.voiceSessions.keys()) {
+        try { ws.send(raw); } catch {}
+      }
+      return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
     if (url.pathname === '/voice/status') {
       const peers = Array.from(this.voiceSessions.values());
       return new Response(JSON.stringify({ count: peers.length, peers }), {
@@ -2362,6 +2409,11 @@ export class JamRoom {
     if (url.pathname === '/voice/ws') {
       if (req.headers.get('Upgrade') !== 'websocket') {
         return new Response('Expected WebSocket', { status: 426 });
+      }
+      const hdrUid = req.headers.get('X-User-Id') || '';
+      const hdrRole = req.headers.get('X-User-Role') || 'mod';
+      if (hdrRole === 'user' && this.allowedCallUserId && hdrUid !== this.allowedCallUserId) {
+        return new Response('Forbidden', { status: 403 });
       }
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);

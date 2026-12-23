@@ -94,7 +94,9 @@
       position: relative; aspect-ratio: 16/10; border-radius: 14px; overflow: hidden;
       background: rgba(0,0,0,0.42); border: 2px solid var(--border);
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+      transition: border-color .15s, box-shadow .15s;
     }
+    .v-tile.speaking { border-color: #4ade80; box-shadow: 0 0 18px rgba(74,222,128,0.28); }
     .v-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .v-tile .v-lbl {
       position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; align-items: center; justify-content: space-between;
@@ -281,202 +283,7 @@ async function startTgLogin() {
           localStorage.setItem('volna_mod_token', p.token);
           localStorage.setItem('volna_staff_token', p.token);
           st.style.display = 'none';
-          await const VOICE_ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
-let vWs = null, vRoomId = '', vRoomName = '', vMyId = '';
-let vLocalStream = null, vCamTrack = null, vScrTrack = null;
-let vMuted = false, vDeafened = false, vCamOn = false, vScrOn = false;
-const vPeers = new Map();
-
-async function loadVoiceRooms() {
-  try {
-    const data = await api('/mod/voice/rooms');
-    const box = document.getElementById('voiceRoomsList');
-    box.innerHTML = (data.rooms || []).map(r => `
-      <div class="item-card">
-        <div class="row" style="justify-content:space-between">
-          <div class="u-name">${esc(r.name)}</div>
-          <span class="chip" style="color:${r.count > 0 ? '#86efac' : '#9ca3af'}">👥 ${r.count}</span>
-        </div>
-        <div class="u-meta">${(r.peers || []).map(p => esc(p.name)).join(', ') || 'Комната пуста'}</div>
-        ${vRoomId === r.id
-          ? `<button class="danger" onclick="leaveVoiceRoom()">📞 Выйти</button>`
-          : `<button class="accent" onclick="joinVoiceRoom('${esc(r.id)}', '${esc(r.name)}')">🎙️ Подключиться</button>`}
-      </div>
-    `).join('');
-  } catch (e) { toast('Войс: ' + e.message); }
-}
-
-async function joinVoiceRoom(roomId, roomName) {
-  leaveVoiceRoom(true);
-  const tok = localStorage.getItem('volna_mod_token') || localStorage.getItem('volna_staff_token') || '';
-  if (!tok) { toast('Сначала войди в панель'); return; }
-  try {
-    vLocalStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: false,
-    });
-  } catch (e) {
-    toast('Нет доступа к микрофону: ' + e.message);
-    return;
-  }
-  vRoomId = roomId; vRoomName = roomName;
-  vMuted = false; vDeafened = false; vCamOn = false; vScrOn = false;
-  updateVoiceButtons();
-  document.getElementById('voiceActiveBox').style.display = 'block';
-  document.getElementById('voiceRoomTitle').textContent = '● ' + roomName;
-
-  const wsUrl = API.replace(/^http/, 'ws') + '/mod/voice/' + encodeURIComponent(roomId) + '/ws?token=' + encodeURIComponent(tok);
-  vWs = new WebSocket(wsUrl);
-  vWs.onmessage = async (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.type === 'voice_welcome') {
-      vMyId = msg.peerId;
-      for (const p of (msg.peers || [])) {
-        vPeers.set(p.peerId, { meta: p, pc: null, stream: null });
-        await createPeerConn(p.peerId, true);
-      }
-      renderVoiceGrid(); loadVoiceRooms();
-    } else if (msg.type === 'voice_peer_joined' && msg.peer) {
-      vPeers.set(msg.peer.peerId, { meta: msg.peer, pc: null, stream: null });
-      renderVoiceGrid(); loadVoiceRooms();
-    } else if (msg.type === 'voice_peer_left') {
-      const entry = vPeers.get(msg.peerId);
-      if (entry?.pc) entry.pc.close();
-      vPeers.delete(msg.peerId);
-      renderVoiceGrid(); loadVoiceRooms();
-    } else if (msg.type === 'voice_state') {
-      const entry = vPeers.get(msg.peerId);
-      if (entry) { entry.meta.muted = msg.muted; entry.meta.cam = msg.cam; entry.meta.deafened = msg.deafened; renderVoiceGrid(); }
-    } else if (msg.type === 'signal' && msg.from) {
-      await handleVoiceSignal(msg.from, msg.data);
-    }
-  };
-  vWs.onclose = () => { if (vRoomId === roomId) leaveVoiceRoom(true); };
-  renderVoiceGrid();
-}
-
-async function createPeerConn(peerId, initiator) {
-  const entry = vPeers.get(peerId) || { meta: { peerId, name: 'Модератор' }, pc: null, stream: null };
-  const pc = new RTCPeerConnection(VOICE_ICE);
-  entry.pc = pc; vPeers.set(peerId, entry);
-  if (vLocalStream) for (const tr of vLocalStream.getTracks()) pc.addTrack(tr, vLocalStream);
-  if (vCamTrack) pc.addTrack(vCamTrack, new MediaStream([vCamTrack]));
-  if (vScrTrack) pc.addTrack(vScrTrack, new MediaStream([vScrTrack]));
-  pc.onicecandidate = (e) => { if (e.candidate && vWs?.readyState === 1) vWs.send(JSON.stringify({ type: 'signal', to: peerId, data: { candidate: e.candidate } })); };
-  pc.ontrack = (e) => {
-    if (!entry.stream) entry.stream = new MediaStream();
-    entry.stream.addTrack(e.track);
-    e.track.onended = () => renderVoiceGrid();
-    renderVoiceGrid();
-  };
-  pc.onnegotiationneeded = async () => {
-    if (pc.signalingState !== 'stable') return;
-    try { const o = await pc.createOffer(); await pc.setLocalDescription(o); vWs?.send(JSON.stringify({ type: 'signal', to: peerId, data: { sdp: pc.localDescription } })); } catch {}
-  };
-  if (initiator) {
-    const o = await pc.createOffer(); await pc.setLocalDescription(o);
-    vWs?.send(JSON.stringify({ type: 'signal', to: peerId, data: { sdp: pc.localDescription } }));
-  }
-  return pc;
-}
-
-async function handleVoiceSignal(fromId, data) {
-  let entry = vPeers.get(fromId);
-  if (!entry || !entry.pc) { await createPeerConn(fromId, false); entry = vPeers.get(fromId); }
-  const pc = entry.pc;
-  if (data.sdp) {
-    await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
-    if (data.sdp.type === 'offer') {
-      const a = await pc.createAnswer(); await pc.setLocalDescription(a);
-      vWs?.send(JSON.stringify({ type: 'signal', to: fromId, data: { sdp: pc.localDescription } }));
-    }
-  } else if (data.candidate) {
-    try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
-  }
-}
-
-function sendVoiceState() { if (vWs?.readyState === 1) vWs.send(JSON.stringify({ type: 'voice_state', muted: vMuted, cam: vCamOn || vScrOn, deafened: vDeafened })); }
-function toggleVoiceMute() { vMuted = !vMuted; if (vLocalStream) vLocalStream.getAudioTracks().forEach(t => (t.enabled = !vMuted)); updateVoiceButtons(); sendVoiceState(); renderVoiceGrid(); }
-function toggleVoiceDeafen() { vDeafened = !vDeafened; if (vDeafened && !vMuted) toggleVoiceMute(); document.querySelectorAll('#voiceGrid video').forEach(el => (el.muted = vDeafened)); updateVoiceButtons(); sendVoiceState(); }
-
-async function toggleVoiceCam() {
-  if (vCamOn) {
-    if (vCamTrack) {
-      for (const [pid, entry] of vPeers.entries()) {
-        const s = entry.pc?.getSenders().find(x => x.track === vCamTrack);
-        if (s && entry.pc) {
-          entry.pc.removeTrack(s);
-          try {
-            const o = await entry.pc.createOffer();
-            await entry.pc.setLocalDescription(o);
-            vWs?.send(JSON.stringify({ type: 'signal', to: pid, data: { sdp: entry.pc.localDescription } }));
-          } catch {}
-        }
-      }
-      vCamTrack.stop(); vCamTrack = null;
-    }
-    vCamOn = false;
-  } else {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
-      vCamTrack = s.getVideoTracks()[0]; vCamOn = true;
-      for (const entry of vPeers.values()) entry.pc?.addTrack(vCamTrack, s);
-    } catch (e) { toast('Камера: ' + e.message); }
-  }
-  updateVoiceButtons(); sendVoiceState(); renderVoiceGrid();
-}
-
-async function toggleVoiceScreen() {
-  if (vScrOn) {
-    if (vScrTrack) { for (const entry of vPeers.values()) { const s = entry.pc?.getSenders().find(x => x.track === vScrTrack); if (s) entry.pc.removeTrack(s); } vScrTrack.stop(); vScrTrack = null; }
-    vScrOn = false;
-  } else {
-    try {
-      const s = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      vScrTrack = s.getVideoTracks()[0]; vScrTrack.onended = () => { if (vScrOn) toggleVoiceScreen(); }; vScrOn = true;
-      for (const entry of vPeers.values()) entry.pc?.addTrack(vScrTrack, s);
-    } catch (e) { toast('Экран: ' + e.message); }
-  }
-  updateVoiceButtons(); sendVoiceState(); renderVoiceGrid();
-}
-
-function updateVoiceButtons() {
-  const m = document.getElementById('vMicBtn'), d = document.getElementById('vDeafBtn');
-  const c = document.getElementById('vCamBtn'), s = document.getElementById('vScrBtn');
-  if (m) m.textContent = vMuted ? '🔇 Микрофон выкл' : '🎙️ Микрофон вкл';
-  if (d) d.textContent = vDeafened ? '🔇 Звук выкл' : '🎧 Звук вкл';
-  if (c) { c.className = vCamOn ? 'accent' : 'sec'; c.textContent = vCamOn ? '📹 Камера вкл (выкл)' : '📹 Камера выкл'; }
-  if (s) s.className = vScrOn ? 'accent' : 'sec';
-}
-
-function renderVoiceGrid() {
-  const grid = document.getElementById('voiceGrid'); if (!grid) return;
-  const tiles = [];
-  const myName = document.getElementById('meName')?.textContent || 'Я';
-  const myVidTrack = vScrTrack || vCamTrack;
-  tiles.push({ id: 'me', name: myName + ' (Вы)', muted: vMuted, stream: myVidTrack ? new MediaStream([myVidTrack]) : null, isSelf: true });
-  for (const [pid, entry] of vPeers.entries()) tiles.push({ id: pid, name: entry.meta.name || pid, muted: !!entry.meta.muted, stream: entry.stream, isSelf: false });
-  grid.innerHTML = tiles.map(t => `
-    <div class="v-tile" id="vtile_${esc(t.id)}">
-      ${t.stream ? `<video autoplay playsinline ${t.isSelf || vDeafened ? 'muted' : ''} id="vvid_${esc(t.id)}"></video>` : `<div class="av" style="width:58px;height:58px;font-size:22px">${esc(t.name[0].toUpperCase())}</div>`}
-      <div class="v-lbl"><span>${esc(t.name)}</span><span>${t.muted ? '🔇' : '🎙️'}</span></div>
-    </div>
-  `).join('');
-  for (const t of tiles) { if (t.stream) { const v = document.getElementById('vvid_' + t.id); if (v) v.srcObject = t.stream; } }
-}
-
-function leaveVoiceRoom(silent) {
-  if (vWs) { try { vWs.close(); } catch {} vWs = null; }
-  if (vLocalStream) { vLocalStream.getTracks().forEach(t => t.stop()); vLocalStream = null; }
-  if (vCamTrack) { vCamTrack.stop(); vCamTrack = null; }
-  if (vScrTrack) { vScrTrack.stop(); vScrTrack = null; }
-  for (const entry of vPeers.values()) { try { entry.pc?.close(); } catch {} }
-  vPeers.clear(); vRoomId = ''; vCamOn = false; vScrOn = false;
-  const box = document.getElementById('voiceActiveBox'); if (box) box.style.display = 'none';
-  if (!silent) loadVoiceRooms();
-}
-
-checkSession();
+          await checkSession();
         }
       } catch {}
     }, 1500);
@@ -489,202 +296,7 @@ async function loginWithManualToken() {
   const tok = document.getElementById('manualTok').value.trim();
   if (!tok) return;
   localStorage.setItem('volna_mod_token', tok);
-  await const VOICE_ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }] };
-let vWs = null, vRoomId = '', vRoomName = '', vMyId = '';
-let vLocalStream = null, vCamTrack = null, vScrTrack = null;
-let vMuted = false, vDeafened = false, vCamOn = false, vScrOn = false;
-const vPeers = new Map();
-
-async function loadVoiceRooms() {
-  try {
-    const data = await api('/mod/voice/rooms');
-    const box = document.getElementById('voiceRoomsList');
-    box.innerHTML = (data.rooms || []).map(r => `
-      <div class="item-card">
-        <div class="row" style="justify-content:space-between">
-          <div class="u-name">${esc(r.name)}</div>
-          <span class="chip" style="color:${r.count > 0 ? '#86efac' : '#9ca3af'}">👥 ${r.count}</span>
-        </div>
-        <div class="u-meta">${(r.peers || []).map(p => esc(p.name)).join(', ') || 'Комната пуста'}</div>
-        ${vRoomId === r.id
-          ? `<button class="danger" onclick="leaveVoiceRoom()">📞 Выйти</button>`
-          : `<button class="accent" onclick="joinVoiceRoom('${esc(r.id)}', '${esc(r.name)}')">🎙️ Подключиться</button>`}
-      </div>
-    `).join('');
-  } catch (e) { toast('Войс: ' + e.message); }
-}
-
-async function joinVoiceRoom(roomId, roomName) {
-  leaveVoiceRoom(true);
-  const tok = localStorage.getItem('volna_mod_token') || localStorage.getItem('volna_staff_token') || '';
-  if (!tok) { toast('Сначала войди в панель'); return; }
-  try {
-    vLocalStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: false,
-    });
-  } catch (e) {
-    toast('Нет доступа к микрофону: ' + e.message);
-    return;
-  }
-  vRoomId = roomId; vRoomName = roomName;
-  vMuted = false; vDeafened = false; vCamOn = false; vScrOn = false;
-  updateVoiceButtons();
-  document.getElementById('voiceActiveBox').style.display = 'block';
-  document.getElementById('voiceRoomTitle').textContent = '● ' + roomName;
-
-  const wsUrl = API.replace(/^http/, 'ws') + '/mod/voice/' + encodeURIComponent(roomId) + '/ws?token=' + encodeURIComponent(tok);
-  vWs = new WebSocket(wsUrl);
-  vWs.onmessage = async (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.type === 'voice_welcome') {
-      vMyId = msg.peerId;
-      for (const p of (msg.peers || [])) {
-        vPeers.set(p.peerId, { meta: p, pc: null, stream: null });
-        await createPeerConn(p.peerId, true);
-      }
-      renderVoiceGrid(); loadVoiceRooms();
-    } else if (msg.type === 'voice_peer_joined' && msg.peer) {
-      vPeers.set(msg.peer.peerId, { meta: msg.peer, pc: null, stream: null });
-      renderVoiceGrid(); loadVoiceRooms();
-    } else if (msg.type === 'voice_peer_left') {
-      const entry = vPeers.get(msg.peerId);
-      if (entry?.pc) entry.pc.close();
-      vPeers.delete(msg.peerId);
-      renderVoiceGrid(); loadVoiceRooms();
-    } else if (msg.type === 'voice_state') {
-      const entry = vPeers.get(msg.peerId);
-      if (entry) { entry.meta.muted = msg.muted; entry.meta.cam = msg.cam; entry.meta.deafened = msg.deafened; renderVoiceGrid(); }
-    } else if (msg.type === 'signal' && msg.from) {
-      await handleVoiceSignal(msg.from, msg.data);
-    }
-  };
-  vWs.onclose = () => { if (vRoomId === roomId) leaveVoiceRoom(true); };
-  renderVoiceGrid();
-}
-
-async function createPeerConn(peerId, initiator) {
-  const entry = vPeers.get(peerId) || { meta: { peerId, name: 'Модератор' }, pc: null, stream: null };
-  const pc = new RTCPeerConnection(VOICE_ICE);
-  entry.pc = pc; vPeers.set(peerId, entry);
-  if (vLocalStream) for (const tr of vLocalStream.getTracks()) pc.addTrack(tr, vLocalStream);
-  if (vCamTrack) pc.addTrack(vCamTrack, new MediaStream([vCamTrack]));
-  if (vScrTrack) pc.addTrack(vScrTrack, new MediaStream([vScrTrack]));
-  pc.onicecandidate = (e) => { if (e.candidate && vWs?.readyState === 1) vWs.send(JSON.stringify({ type: 'signal', to: peerId, data: { candidate: e.candidate } })); };
-  pc.ontrack = (e) => {
-    if (!entry.stream) entry.stream = new MediaStream();
-    entry.stream.addTrack(e.track);
-    e.track.onended = () => renderVoiceGrid();
-    renderVoiceGrid();
-  };
-  pc.onnegotiationneeded = async () => {
-    if (pc.signalingState !== 'stable') return;
-    try { const o = await pc.createOffer(); await pc.setLocalDescription(o); vWs?.send(JSON.stringify({ type: 'signal', to: peerId, data: { sdp: pc.localDescription } })); } catch {}
-  };
-  if (initiator) {
-    const o = await pc.createOffer(); await pc.setLocalDescription(o);
-    vWs?.send(JSON.stringify({ type: 'signal', to: peerId, data: { sdp: pc.localDescription } }));
-  }
-  return pc;
-}
-
-async function handleVoiceSignal(fromId, data) {
-  let entry = vPeers.get(fromId);
-  if (!entry || !entry.pc) { await createPeerConn(fromId, false); entry = vPeers.get(fromId); }
-  const pc = entry.pc;
-  if (data.sdp) {
-    await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
-    if (data.sdp.type === 'offer') {
-      const a = await pc.createAnswer(); await pc.setLocalDescription(a);
-      vWs?.send(JSON.stringify({ type: 'signal', to: fromId, data: { sdp: pc.localDescription } }));
-    }
-  } else if (data.candidate) {
-    try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
-  }
-}
-
-function sendVoiceState() { if (vWs?.readyState === 1) vWs.send(JSON.stringify({ type: 'voice_state', muted: vMuted, cam: vCamOn || vScrOn, deafened: vDeafened })); }
-function toggleVoiceMute() { vMuted = !vMuted; if (vLocalStream) vLocalStream.getAudioTracks().forEach(t => (t.enabled = !vMuted)); updateVoiceButtons(); sendVoiceState(); renderVoiceGrid(); }
-function toggleVoiceDeafen() { vDeafened = !vDeafened; if (vDeafened && !vMuted) toggleVoiceMute(); document.querySelectorAll('#voiceGrid video').forEach(el => (el.muted = vDeafened)); updateVoiceButtons(); sendVoiceState(); }
-
-async function toggleVoiceCam() {
-  if (vCamOn) {
-    if (vCamTrack) {
-      for (const [pid, entry] of vPeers.entries()) {
-        const s = entry.pc?.getSenders().find(x => x.track === vCamTrack);
-        if (s && entry.pc) {
-          entry.pc.removeTrack(s);
-          try {
-            const o = await entry.pc.createOffer();
-            await entry.pc.setLocalDescription(o);
-            vWs?.send(JSON.stringify({ type: 'signal', to: pid, data: { sdp: entry.pc.localDescription } }));
-          } catch {}
-        }
-      }
-      vCamTrack.stop(); vCamTrack = null;
-    }
-    vCamOn = false;
-  } else {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
-      vCamTrack = s.getVideoTracks()[0]; vCamOn = true;
-      for (const entry of vPeers.values()) entry.pc?.addTrack(vCamTrack, s);
-    } catch (e) { toast('Камера: ' + e.message); }
-  }
-  updateVoiceButtons(); sendVoiceState(); renderVoiceGrid();
-}
-
-async function toggleVoiceScreen() {
-  if (vScrOn) {
-    if (vScrTrack) { for (const entry of vPeers.values()) { const s = entry.pc?.getSenders().find(x => x.track === vScrTrack); if (s) entry.pc.removeTrack(s); } vScrTrack.stop(); vScrTrack = null; }
-    vScrOn = false;
-  } else {
-    try {
-      const s = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      vScrTrack = s.getVideoTracks()[0]; vScrTrack.onended = () => { if (vScrOn) toggleVoiceScreen(); }; vScrOn = true;
-      for (const entry of vPeers.values()) entry.pc?.addTrack(vScrTrack, s);
-    } catch (e) { toast('Экран: ' + e.message); }
-  }
-  updateVoiceButtons(); sendVoiceState(); renderVoiceGrid();
-}
-
-function updateVoiceButtons() {
-  const m = document.getElementById('vMicBtn'), d = document.getElementById('vDeafBtn');
-  const c = document.getElementById('vCamBtn'), s = document.getElementById('vScrBtn');
-  if (m) m.textContent = vMuted ? '🔇 Микрофон выкл' : '🎙️ Микрофон вкл';
-  if (d) d.textContent = vDeafened ? '🔇 Звук выкл' : '🎧 Звук вкл';
-  if (c) { c.className = vCamOn ? 'accent' : 'sec'; c.textContent = vCamOn ? '📹 Камера вкл (выкл)' : '📹 Камера выкл'; }
-  if (s) s.className = vScrOn ? 'accent' : 'sec';
-}
-
-function renderVoiceGrid() {
-  const grid = document.getElementById('voiceGrid'); if (!grid) return;
-  const tiles = [];
-  const myName = document.getElementById('meName')?.textContent || 'Я';
-  const myVidTrack = vScrTrack || vCamTrack;
-  tiles.push({ id: 'me', name: myName + ' (Вы)', muted: vMuted, stream: myVidTrack ? new MediaStream([myVidTrack]) : null, isSelf: true });
-  for (const [pid, entry] of vPeers.entries()) tiles.push({ id: pid, name: entry.meta.name || pid, muted: !!entry.meta.muted, stream: entry.stream, isSelf: false });
-  grid.innerHTML = tiles.map(t => `
-    <div class="v-tile" id="vtile_${esc(t.id)}">
-      ${t.stream ? `<video autoplay playsinline ${t.isSelf || vDeafened ? 'muted' : ''} id="vvid_${esc(t.id)}"></video>` : `<div class="av" style="width:58px;height:58px;font-size:22px">${esc(t.name[0].toUpperCase())}</div>`}
-      <div class="v-lbl"><span>${esc(t.name)}</span><span>${t.muted ? '🔇' : '🎙️'}</span></div>
-    </div>
-  `).join('');
-  for (const t of tiles) { if (t.stream) { const v = document.getElementById('vvid_' + t.id); if (v) v.srcObject = t.stream; } }
-}
-
-function leaveVoiceRoom(silent) {
-  if (vWs) { try { vWs.close(); } catch {} vWs = null; }
-  if (vLocalStream) { vLocalStream.getTracks().forEach(t => t.stop()); vLocalStream = null; }
-  if (vCamTrack) { vCamTrack.stop(); vCamTrack = null; }
-  if (vScrTrack) { vScrTrack.stop(); vScrTrack = null; }
-  for (const entry of vPeers.values()) { try { entry.pc?.close(); } catch {} }
-  vPeers.clear(); vRoomId = ''; vCamOn = false; vScrOn = false;
-  const box = document.getElementById('voiceActiveBox'); if (box) box.style.display = 'none';
-  if (!silent) loadVoiceRooms();
-}
-
-checkSession();
+  await checkSession();
 }
 
 function logout() {
@@ -888,6 +500,7 @@ async function loadUsers() {
     const data = await api('/mod/users?q=' + encodeURIComponent(q));
     const box = document.getElementById('usersPane');
     const list = data.users || [];
+    window.__usersById = new Map(list.map(u => [u.id, u]));
     if (!list.length) { box.innerHTML = '<div class="card muted">Пользователи не найдены</div>'; return; }
     box.innerHTML = list.map(u => `
       <div class="item-card">
@@ -904,7 +517,7 @@ async function loadUsers() {
           </div>
         </div>
         <div class="row">
-          <button class="sec" onclick="renameUser('${esc(u.id)}', '${esc(u.username)}')">✏️ Сменить ник</button>
+          <button class="sec" onclick="renameUser('${esc(u.id)}')">✏️ Сменить ник</button>
           <button class="sec" onclick="resetUsername('${esc(u.id)}')">🧹 Сбросить ник</button>
           <button class="sec" onclick="clearAvatar('${esc(u.id)}')">🖼️ Сбросить аву</button>
         </div>
@@ -913,7 +526,8 @@ async function loadUsers() {
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
-async function renameUser(uid, oldName) {
+async function renameUser(uid) {
+  const oldName = window.__usersById?.get(uid)?.username || '';
   const next = prompt('Новый никнейм:', oldName);
   if (!next || !next.trim()) return;
   try {
@@ -953,6 +567,7 @@ async function loadPlaylists() {
     const data = await api('/mod/playlists');
     const box = document.getElementById('playlistsPane');
     const list = data.playlists || [];
+    window.__playlistsById = new Map(list.map(p => [p.id, p]));
     if (!list.length) { box.innerHTML = '<div class="card muted">Плейлистов нет</div>'; return; }
     box.innerHTML = list.map(p => `
       <div class="item-card">
@@ -965,7 +580,7 @@ async function loadPlaylists() {
         </div>
         ${p.description ? `<div class="muted">${esc(p.description)}</div>` : ''}
         <div class="row">
-          <button class="sec" onclick="editPlaylist('${esc(p.id)}', '${esc(p.title)}', '${esc(p.description || '')}')">✏️ Редактировать</button>
+          <button class="sec" onclick="editPlaylist('${esc(p.id)}')">✏️ Редактировать</button>
           <button class="sec" onclick="clearPlCover('${esc(p.id)}')">🖼️ Убрать обложку</button>
           <button class="danger" onclick="delPlaylist('${esc(p.id)}')">🗑️ Удалить</button>
         </div>
@@ -974,10 +589,11 @@ async function loadPlaylists() {
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
-async function editPlaylist(id, oldTitle, oldDesc) {
-  const title = prompt('Новое название плейлиста:', oldTitle);
+async function editPlaylist(id) {
+  const p = window.__playlistsById?.get(id);
+  const title = prompt('Новое название плейлиста:', p?.title || '');
   if (title === null || !title.trim()) return;
-  const description = prompt('Описание плейлиста (можно оставить пустым):', oldDesc);
+  const description = prompt('Описание плейлиста (можно оставить пустым):', p?.description || '');
   if (description === null) return;
   try {
     await api('/mod/playlists/' + encodeURIComponent(id), {
@@ -1010,7 +626,10 @@ const VOICE_ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { ur
 let vWs = null, vRoomId = '', vRoomName = '', vMyId = '';
 let vLocalStream = null, vCamTrack = null, vScrTrack = null;
 let vMuted = false, vDeafened = false, vCamOn = false, vScrOn = false;
+let vPingTimer = null, vSpeakTimer = null, vStartedAt = 0;
 const vPeers = new Map();
+const vAnalysers = new Map();
+const vAudioCtx = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
 
 async function loadVoiceRooms() {
   try {
@@ -1044,30 +663,41 @@ async function joinVoiceRoom(roomId, roomName) {
     toast('Нет доступа к микрофону: ' + e.message);
     return;
   }
-  vRoomId = roomId; vRoomName = roomName;
+  vRoomId = roomId; vRoomName = roomName; vStartedAt = Date.now();
   vMuted = false; vDeafened = false; vCamOn = false; vScrOn = false;
   updateVoiceButtons();
   document.getElementById('voiceActiveBox').style.display = 'block';
   document.getElementById('voiceRoomTitle').textContent = '● ' + roomName;
+  attachSpeakingAnalyser('me', vLocalStream);
+  startVoiceTimers();
 
   const wsUrl = API.replace(/^http/, 'ws') + '/mod/voice/' + encodeURIComponent(roomId) + '/ws?token=' + encodeURIComponent(tok);
   vWs = new WebSocket(wsUrl);
+  vWs.onopen = () => {
+    if (vPingTimer) clearInterval(vPingTimer);
+    vPingTimer = setInterval(() => {
+      if (vWs?.readyState === 1) {
+        try { vWs.send(JSON.stringify({ type: 'ping', t: Date.now() })); } catch {}
+      }
+    }, 15000);
+  };
   vWs.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'voice_welcome') {
       vMyId = msg.peerId;
       for (const p of (msg.peers || [])) {
-        vPeers.set(p.peerId, { meta: p, pc: null, stream: null });
+        vPeers.set(p.peerId, { meta: p, pc: null, stream: null, pendingIce: [] });
         await createPeerConn(p.peerId, true);
       }
       renderVoiceGrid(); loadVoiceRooms();
     } else if (msg.type === 'voice_peer_joined' && msg.peer) {
-      vPeers.set(msg.peer.peerId, { meta: msg.peer, pc: null, stream: null });
+      vPeers.set(msg.peer.peerId, { meta: msg.peer, pc: null, stream: null, pendingIce: [] });
       renderVoiceGrid(); loadVoiceRooms();
     } else if (msg.type === 'voice_peer_left') {
       const entry = vPeers.get(msg.peerId);
       if (entry?.pc) entry.pc.close();
       vPeers.delete(msg.peerId);
+      vAnalysers.delete(msg.peerId);
       renderVoiceGrid(); loadVoiceRooms();
     } else if (msg.type === 'voice_state') {
       const entry = vPeers.get(msg.peerId);
@@ -1081,7 +711,7 @@ async function joinVoiceRoom(roomId, roomName) {
 }
 
 async function createPeerConn(peerId, initiator) {
-  const entry = vPeers.get(peerId) || { meta: { peerId, name: 'Модератор' }, pc: null, stream: null };
+  const entry = vPeers.get(peerId) || { meta: { peerId, name: 'Модератор' }, pc: null, stream: null, pendingIce: [] };
   const pc = new RTCPeerConnection(VOICE_ICE);
   entry.pc = pc; vPeers.set(peerId, entry);
   if (vLocalStream) for (const tr of vLocalStream.getTracks()) pc.addTrack(tr, vLocalStream);
@@ -1090,7 +720,8 @@ async function createPeerConn(peerId, initiator) {
   pc.onicecandidate = (e) => { if (e.candidate && vWs?.readyState === 1) vWs.send(JSON.stringify({ type: 'signal', to: peerId, data: { candidate: e.candidate } })); };
   pc.ontrack = (e) => {
     if (!entry.stream) entry.stream = new MediaStream();
-    entry.stream.addTrack(e.track);
+    if (!entry.stream.getTracks().some(t => t.id === e.track.id)) entry.stream.addTrack(e.track);
+    if (e.track.kind === 'audio') attachSpeakingAnalyser(peerId, entry.stream);
     e.track.onended = () => renderVoiceGrid();
     renderVoiceGrid();
   };
@@ -1111,13 +742,54 @@ async function handleVoiceSignal(fromId, data) {
   const pc = entry.pc;
   if (data.sdp) {
     await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+    for (const c of (entry.pendingIce || [])) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
+    }
+    entry.pendingIce = [];
     if (data.sdp.type === 'offer') {
       const a = await pc.createAnswer(); await pc.setLocalDescription(a);
       vWs?.send(JSON.stringify({ type: 'signal', to: fromId, data: { sdp: pc.localDescription } }));
     }
   } else if (data.candidate) {
-    try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
+    if (pc.remoteDescription) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
+    } else {
+      entry.pendingIce = entry.pendingIce || [];
+      entry.pendingIce.push(data.candidate);
+    }
   }
+}
+
+function attachSpeakingAnalyser(id, stream) {
+  if (!vAudioCtx || !stream || !stream.getAudioTracks().length) return;
+  try {
+    if (vAudioCtx.state === 'suspended') vAudioCtx.resume().catch(() => {});
+    const src = vAudioCtx.createMediaStreamSource(stream);
+    const analyser = vAudioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    vAnalysers.set(id, { analyser, data: new Uint8Array(analyser.frequencyBinCount) });
+  } catch {}
+}
+
+function startVoiceTimers() {
+  if (vSpeakTimer) clearInterval(vSpeakTimer);
+  vSpeakTimer = setInterval(() => {
+    if (vRoomId && vStartedAt) {
+      const sec = Math.max(0, Math.floor((Date.now() - vStartedAt) / 1000));
+      const m = Math.floor(sec / 60), s = sec % 60;
+      const tEl = document.getElementById('voiceRoomTitle');
+      if (tEl) tEl.textContent = '● ' + vRoomName + ' • ' + m + ':' + (s < 10 ? '0' : '') + s;
+    }
+    for (const [id, item] of vAnalysers.entries()) {
+      item.analyser.getByteFrequencyData(item.data);
+      let sum = 0;
+      for (let i = 0; i < item.data.length; i++) sum += item.data[i];
+      const avg = sum / item.data.length;
+      const tile = document.getElementById('vtile_' + id);
+      if (tile) tile.classList.toggle('speaking', avg > 14);
+    }
+  }, 150);
 }
 
 function sendVoiceState() { if (vWs?.readyState === 1) vWs.send(JSON.stringify({ type: 'voice_state', muted: vMuted, cam: vCamOn || vScrOn, deafened: vDeafened })); }
@@ -1191,12 +863,15 @@ function renderVoiceGrid() {
 }
 
 function leaveVoiceRoom(silent) {
+  if (vPingTimer) { clearInterval(vPingTimer); vPingTimer = null; }
+  if (vSpeakTimer) { clearInterval(vSpeakTimer); vSpeakTimer = null; }
+  vAnalysers.clear();
   if (vWs) { try { vWs.close(); } catch {} vWs = null; }
   if (vLocalStream) { vLocalStream.getTracks().forEach(t => t.stop()); vLocalStream = null; }
   if (vCamTrack) { vCamTrack.stop(); vCamTrack = null; }
   if (vScrTrack) { vScrTrack.stop(); vScrTrack = null; }
   for (const entry of vPeers.values()) { try { entry.pc?.close(); } catch {} }
-  vPeers.clear(); vRoomId = ''; vCamOn = false; vScrOn = false;
+  vPeers.clear(); vRoomId = ''; vCamOn = false; vScrOn = false; vStartedAt = 0;
   const box = document.getElementById('voiceActiveBox'); if (box) box.style.display = 'none';
   if (!silent) loadVoiceRooms();
 }
