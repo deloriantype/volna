@@ -598,9 +598,6 @@ export default {
         const password = body.password || '';
         const username = (body.username || email.split('@')[0] || 'Слушатель').trim().slice(0, 32);
         const gender = sanitizeGender(body.gender);
-        if (!gender) {
-          return json({ error: 'Выберите пол (мужской или женский) для регистрации' }, 400);
-        }
         if (!email.includes('@') || password.length < 6 || password.length > 128) {
           return json({ error: 'Нужен корректный email и пароль от 6 до 128 символов' }, 400);
         }
