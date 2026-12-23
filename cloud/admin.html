@@ -325,6 +325,7 @@
             <button class="tab active" id="tgAll" onclick="setTinderGender('all')">Все</button>
             <button class="tab" id="tgMale" onclick="setTinderGender('male')">♂ Мужской</button>
             <button class="tab" id="tgFemale" onclick="setTinderGender('female')">♀ Женский</button>
+            <button class="tab" id="tgUnset" onclick="setTinderGender('unset')">❔ Без пола</button>
           </div>
           <div class="row">
             <span class="muted" id="tinderCounter">0 / 0</span>
@@ -628,6 +629,7 @@ function setTinderGender(g) {
   document.getElementById('tgAll').classList.toggle('active', g === 'all');
   document.getElementById('tgMale').classList.toggle('active', g === 'male');
   document.getElementById('tgFemale').classList.toggle('active', g === 'female');
+  document.getElementById('tgUnset').classList.toggle('active', g === 'unset');
   loadTinder();
 }
 
@@ -638,10 +640,22 @@ async function loadTinder() {
     const data = await api('/admin/tinder?gender=' + encodeURIComponent(tinderGender));
     tinderList = data.profiles || [];
     tinderIdx = 0;
+    if (data.counts) {
+      document.getElementById('tgAll').textContent = `Все (${data.counts.all ?? 0})`;
+      document.getElementById('tgMale').textContent = `♂ (${data.counts.male ?? 0})`;
+      document.getElementById('tgFemale').textContent = `♀ (${data.counts.female ?? 0})`;
+      document.getElementById('tgUnset').textContent = `❔ Без пола (${data.counts.unset ?? 0})`;
+    }
     renderTinderCard();
   } catch (e) {
     if (host) host.innerHTML = '<div class="card muted">Ошибка: ' + esc(e.message) + '</div>';
   }
+}
+
+function tinderPrev() {
+  if (!tinderList.length) return;
+  if (tinderIdx > 0) tinderIdx--;
+  renderTinderCard();
 }
 
 function shuffleTinder() {
@@ -704,6 +718,7 @@ function renderTinderCard() {
         <div class="tinder-tracks">${tracksHtml}</div>
       </div>
       <div class="tinder-actions">
+        ${tinderIdx > 0 ? '<button class="sec" onclick="tinderPrev()" style="flex:0 0 auto">◀️ Назад</button>' : ''}
         <button class="sec" onclick="tinderSwipe(false)">👎 Пропустить (←)</button>
         <button class="accent" onclick="tinderSwipe(true)">❤️ Нравится (→)</button>
       </div>

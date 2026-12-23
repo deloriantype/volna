@@ -1823,18 +1823,38 @@ export default {
       }
 
       if (path === '/admin/tinder' && req.method === 'GET') {
-        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
+        const adm = await getAdminAuth(req, env);
+        if (!adm.ok) return json({ error: 'Forbidden' }, 403);
         const gParam = (url.searchParams.get('gender') || 'all').trim();
         const badgeMap = await loadBadgeMap(env);
+        const cntRows = (await env.DB.prepare(
+          "SELECT COALESCE(gender, '') AS g, COUNT(*) AS cnt FROM users WHERE COALESCE(banned, 0) = 0 GROUP BY g"
+        ).all<{ g: string; cnt: number }>()).results;
+        const counts = { all: 0, male: 0, female: 0, unset: 0 };
+        for (const r of cntRows) {
+          const n = Number(r.cnt || 0);
+          counts.all += n;
+          if (r.g === 'male') counts.male += n;
+          else if (r.g === 'female') counts.female += n;
+          else counts.unset += n;
+        }
+        type TinderRow = UserRow & { chunk0_tracks?: string | null };
+        const baseSql =
+          'SELECT u.*, c.tracks_json AS chunk0_tracks FROM users u LEFT JOIN user_liked_chunks c ON c.user_id = u.id AND c.chunk_idx = 0 WHERE COALESCE(u.banned, 0) = 0';
         const rows = (gParam === 'male' || gParam === 'female'
-          ? await env.DB.prepare(
-              'SELECT * FROM users WHERE banned = 0 AND gender = ? ORDER BY total_seconds DESC, created_at DESC LIMIT 100'
-            ).bind(gParam).all<UserRow>()
-          : await env.DB.prepare(
-              'SELECT * FROM users WHERE banned = 0 ORDER BY total_seconds DESC, created_at DESC LIMIT 100'
-            ).all<UserRow>()
+          ? await env.DB.prepare(`${baseSql} AND u.gender = ? ORDER BY u.total_seconds DESC, u.created_at DESC LIMIT 100`)
+              .bind(gParam).all<TinderRow>()
+          : gParam === 'unset'
+          ? await env.DB.prepare(`${baseSql} AND COALESCE(u.gender, '') = '' ORDER BY u.total_seconds DESC, u.created_at DESC LIMIT 100`)
+              .all<TinderRow>()
+          : await env.DB.prepare(`${baseSql} ORDER BY u.total_seconds DESC, u.created_at DESC LIMIT 100`)
+              .all<TinderRow>()
         ).results;
         await backfillTgUsernames(env, rows);
+        const selfId = adm.user?.id || '';
+        if (selfId && rows.length > 1) {
+          rows.sort((a, b) => (a.id === selfId ? 1 : b.id === selfId ? -1 : 0));
+        }
         const srcLabel = (s: string) => {
           const l = (s || '').toLowerCase();
           if (l.includes('yandex') || l === 'ym') return 'Яндекс Музыка';
@@ -1845,7 +1865,8 @@ export default {
         const profiles = rows.map((u) => {
           let likedArr: Array<{ title?: string; artist?: string; source?: string }> = [];
           try {
-            const parsed = JSON.parse(u.liked_tracks_json || '[]');
+            const rawJson = u.chunk0_tracks || u.liked_tracks_json || '[]';
+            const parsed = JSON.parse(rawJson);
             if (Array.isArray(parsed)) likedArr = parsed;
           } catch {}
           const counts = new Map<string, number>();
@@ -1883,7 +1904,7 @@ export default {
             custom_badges: resolveVisibleCustomBadges(u.custom_badges_json, u.hidden_badges_json, badgeMap),
           };
         });
-        return json({ profiles });
+        return json({ profiles, counts });
       }
 
       if (path === '/admin/playlists' && req.method === 'GET') {
@@ -2000,6 +2021,19 @@ export default {
       // ── Moderator & Support Panel ──
       if (path === '/mod' && req.method === 'GET') {
         return html(MOD_HTML);
+      }
+
+      if (path === '/mod/online' && req.method === 'GET') {
+        const staff = await getModAuth(req, env);
+        if (!staff) return json({ error: 'Forbidden' }, 403);
+        const live = await getLiveOnline(env);
+        return json({
+          online_count: live.online_count,
+          users: live.users,
+          map: live.map,
+          active_jams: live.active_jams,
+          now_playing: live.now_playing,
+        });
       }
 
       if (path === '/mod/users' && req.method === 'GET') {
