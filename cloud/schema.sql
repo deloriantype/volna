@@ -121,3 +121,8 @@ CREATE TABLE IF NOT EXISTS pending_invites (
   inviter_id TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);

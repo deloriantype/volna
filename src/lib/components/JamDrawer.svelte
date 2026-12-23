@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, Radio, Copy, LogOut, Users, MessageCircle, Send } from 'lucide-svelte';
+  import { X, Radio, Copy, LogOut, Users, MessageCircle, Send, Mic, MicOff } from 'lucide-svelte';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { cloud } from '../stores/cloud.svelte';
   import { player } from '../stores/player.svelte';
@@ -203,6 +203,25 @@
       </div>
     {/if}
 
+    {#if cloud.jamSpeakerName}
+      <div class="jd-live-voice">🎙️ В эфире: <b>{cloud.jamSpeakerName}</b></div>
+    {/if}
+
+    {#if cloud.jamMembers.some((m) => m.id === cloud.jamMemberId && m.isCreator)}
+      <button
+        type="button"
+        class="jd-mic-btn"
+        class:active={cloud.jamMicOn}
+        onclick={() => cloud.toggleJamCreatorMic()}
+      >
+        {#if cloud.jamMicOn}
+          <MicOff size={14} /> Выключить микрофон (в эфире)
+        {:else}
+          <Mic size={14} /> Сказать всему джему
+        {/if}
+      </button>
+    {/if}
+
     <button type="button" class="jd-leave" onclick={() => cloud.leaveJam()}>
       <LogOut size={14} /> Покинуть Jam
     </button>
@@ -322,5 +341,33 @@
     display: flex; align-items: center; justify-content: center; gap: 6px;
     padding: 9px; border-radius: 10px; border: 1px solid rgba(239, 68, 68, 0.35);
     background: rgba(239, 68, 68, 0.14); color: #fca5a5; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  .jd-live-voice {
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(74, 222, 128, 0.4);
+    color: #bbf7d0;
+    font-size: 12px;
+  }
+  .jd-mic-btn {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 12px;
+    border-radius: 11px;
+    border: 1px solid rgba(168, 85, 247, 0.45);
+    background: rgba(168, 85, 247, 0.18);
+    color: #f3e8ff;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .jd-mic-btn.active {
+    background: rgba(239, 68, 68, 0.28);
+    border-color: rgba(248, 113, 113, 0.6);
+    color: #fecaca;
   }
 </style>

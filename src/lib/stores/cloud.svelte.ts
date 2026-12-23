@@ -175,6 +175,12 @@ class CloudStore {
   jamMessages = $state<JamChatMessage[]>([]);
   jamUnread = $state<number>(0);
   jamActiveTab = $state<'members' | 'chat'>('members');
+  jamMicOn = $state<boolean>(false);
+  jamSpeakerName = $state<string>('');
+  private jamMicStream: MediaStream | null = null;
+  private jamVoicePcs = new Map<string, RTCPeerConnection>();
+  private jamVoicePendingIce = new Map<string, RTCIceCandidateInit[]>();
+  private jamRemoteAudio: HTMLAudioElement | null = null;
   bugReportOpen = $state<boolean>(false);
   legalModalDoc = $state<'terms' | 'privacy' | 'license' | null>(null);
   tickets = $state<SupportTicket[]>([]);
@@ -1474,6 +1480,10 @@ class CloudStore {
           updatedAtMs?: number;
           serverNowMs?: number;
           allowGuestsControl?: boolean;
+          name?: string;
+          fromId?: string;
+          from?: string;
+          data?: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
         };
         if (msg.type === 'pong') {
           this.jamLastPongAt = Date.now();
@@ -1500,6 +1510,24 @@ class CloudStore {
         }
         if (msg.type === 'system' && msg.text) {
           player.showToast(msg.text);
+          return;
+        }
+        if (msg.type === 'jam_voice_start') {
+          this.jamSpeakerName = msg.name || 'Создатель 👑';
+          return;
+        }
+        if (msg.type === 'jam_voice_stop') {
+          this.jamSpeakerName = '';
+          const pc = this.jamVoicePcs.get(msg.fromId || '');
+          if (pc) { try { pc.close(); } catch {} this.jamVoicePcs.delete(msg.fromId || ''); }
+          if (this.jamRemoteAudio) {
+            try { this.jamRemoteAudio.pause(); this.jamRemoteAudio.srcObject = null; } catch {}
+            this.jamRemoteAudio = null;
+          }
+          return;
+        }
+        if (msg.type === 'jam_voice_signal' && msg.from && msg.data) {
+          this.handleJamVoiceSignal(msg.from, msg.data);
           return;
         }
         if (msg.type === 'chat_history' && Array.isArray(msg.messages)) {
@@ -1965,7 +1993,118 @@ class CloudStore {
     });
   }
 
+  private async handleJamVoiceSignal(fromId: string, data: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) {
+    try {
+      let pc = this.jamVoicePcs.get(fromId);
+      if (!pc) {
+        pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }],
+        });
+        this.jamVoicePcs.set(fromId, pc);
+        pc.onicecandidate = (e) => {
+          if (e.candidate && this.ws?.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'jam_voice_signal', to: fromId, data: { candidate: e.candidate } }));
+          }
+        };
+        pc.ontrack = (e) => {
+          const stream = e.streams?.[0] || new MediaStream([e.track]);
+          if (this.jamRemoteAudio) {
+            try { this.jamRemoteAudio.pause(); this.jamRemoteAudio.srcObject = null; } catch {}
+          }
+          const audio = new Audio();
+          audio.srcObject = stream;
+          audio.autoplay = true;
+          audio.play().catch(() => {});
+          this.jamRemoteAudio = audio;
+        };
+      }
+      if (data.sdp) {
+        await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+        const pend = this.jamVoicePendingIce.get(fromId) || [];
+        for (const c of pend) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
+        }
+        this.jamVoicePendingIce.delete(fromId);
+        if (data.sdp.type === 'offer') {
+          const ans = await pc.createAnswer();
+          await pc.setLocalDescription(ans);
+          if (this.ws?.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'jam_voice_signal', to: fromId, data: { sdp: pc.localDescription } }));
+          }
+        }
+      } else if (data.candidate) {
+        if (pc.remoteDescription) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch {}
+        } else {
+          const arr = this.jamVoicePendingIce.get(fromId) || [];
+          arr.push(data.candidate);
+          this.jamVoicePendingIce.set(fromId, arr);
+        }
+      }
+    } catch {}
+  }
+
+  async toggleJamCreatorMic() {
+    if (this.jamMicOn) {
+      this.stopJamCreatorMic();
+      return;
+    }
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      this.jamMicStream = stream;
+      this.jamMicOn = true;
+      this.ws.send(JSON.stringify({ type: 'jam_voice_start' }));
+      for (const m of this.jamMembers) {
+        if (!m.id || m.id === this.jamMemberId) continue;
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }],
+        });
+        this.jamVoicePcs.set(m.id, pc);
+        for (const tr of stream.getTracks()) pc.addTrack(tr, stream);
+        pc.onicecandidate = (e) => {
+          if (e.candidate && this.ws?.readyState === WebSocket.OPEN) {
+            this.ws.send(JSON.stringify({ type: 'jam_voice_signal', to: m.id, data: { candidate: e.candidate } }));
+          }
+        };
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        this.ws.send(JSON.stringify({ type: 'jam_voice_signal', to: m.id, data: { sdp: pc.localDescription } }));
+      }
+      player.showToast('🎙️ Микрофон включён для всего джема');
+    } catch (e) {
+      this.stopJamCreatorMic();
+      player.showToast(`Не удалось включить микрофон: ${String(e)}`);
+    }
+  }
+
+  stopJamCreatorMic() {
+    const wasOn = this.jamMicOn;
+    this.jamMicOn = false;
+    if (this.jamMicStream) {
+      this.jamMicStream.getTracks().forEach((t) => t.stop());
+      this.jamMicStream = null;
+    }
+    for (const pc of this.jamVoicePcs.values()) {
+      try { pc.close(); } catch {}
+    }
+    this.jamVoicePcs.clear();
+    this.jamVoicePendingIce.clear();
+    if (wasOn && this.ws?.readyState === WebSocket.OPEN) {
+      try { this.ws.send(JSON.stringify({ type: 'jam_voice_stop' })); } catch {}
+      player.showToast('🔇 Микрофон выключен');
+    }
+  }
+
   leaveJam(silent = false) {
+    this.stopJamCreatorMic();
+    if (this.jamRemoteAudio) {
+      try { this.jamRemoteAudio.pause(); this.jamRemoteAudio.srcObject = null; } catch {}
+      this.jamRemoteAudio = null;
+    }
+    this.jamSpeakerName = '';
     this.jamManualLeave = true;
     this.clearJamTimers();
     this.pendingRemoteState = null;

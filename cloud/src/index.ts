@@ -2692,9 +2692,38 @@ export default {
     }
   },
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(purgeExpiredClosedTickets(env, Math.floor(Date.now() / 1000)));
+    ctx.waitUntil(
+      Promise.all([
+        purgeExpiredClosedTickets(env, Math.floor(Date.now() / 1000)),
+        checkAndNotifyNewRelease(env),
+      ])
+    );
   },
 };
+
+async function checkAndNotifyNewRelease(env: Env): Promise<void> {
+  try {
+    const resp = await fetch('https://api.github.com/repos/deloriantype/volna/releases/latest', {
+      headers: { 'User-Agent': 'Volna-Cloud' },
+    });
+    if (!resp.ok) return;
+    const data = (await resp.json().catch(() => ({}))) as { tag_name?: string; html_url?: string };
+    const tag = (data.tag_name || '').trim();
+    const htmlUrl = (data.html_url || '').trim();
+    if (!tag || !htmlUrl) return;
+    const meta = await env.DB.prepare("SELECT value FROM app_meta WHERE key = 'last_notified_release'")
+      .first<{ value?: string }>();
+    if (meta?.value === tag) return;
+    await env.DB.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('last_notified_release', ?)")
+      .bind(tag)
+      .run();
+    await sendTgAndLink(
+      env,
+      '534216839',
+      `🚀 <b>Вышел новый релиз Volna ${escHtml(tag)}!</b>\n\n🔗 Релиз на GitHub: ${escHtml(htmlUrl)}\n⬇️ Скачать установщик: https://github.com/deloriantype/volna/releases/latest/download/Volna-Setup.exe`
+    );
+  } catch {}
+}
 
 export class JamRoom {
   private sessions = new Map<WebSocket, { id: string; userId: string; name: string; isHost: boolean; isCreator: boolean }>();
@@ -3018,6 +3047,8 @@ export class JamRoom {
           allowGuestsControl?: boolean;
           text?: string;
           memberId?: string;
+          to?: string;
+          data?: unknown;
         };
         const meta = this.sessions.get(server);
         if (!meta) return;
@@ -3064,6 +3095,25 @@ export class JamRoom {
           this.chatHistory.push(chatMsg);
           if (this.chatHistory.length > 50) this.chatHistory.shift();
           this.broadcast({ type: 'chat', message: chatMsg });
+          return;
+        }
+        if (msg.type === 'jam_voice_start' && meta.isCreator) {
+          this.broadcast({ type: 'jam_voice_start', fromId: meta.id, name: meta.name }, server);
+          return;
+        }
+        if (msg.type === 'jam_voice_stop' && meta.isCreator) {
+          this.broadcast({ type: 'jam_voice_stop', fromId: meta.id }, server);
+          return;
+        }
+        if (msg.type === 'jam_voice_signal' && msg.to && msg.data) {
+          for (const [targetWs, targetMeta] of this.sessions.entries()) {
+            if (targetMeta.id === msg.to && (meta.isCreator || targetMeta.isCreator)) {
+              try {
+                targetWs.send(JSON.stringify({ type: 'jam_voice_signal', from: meta.id, data: msg.data }));
+              } catch {}
+              return;
+            }
+          }
           return;
         }
         const canControl = meta.isHost || this.roomState.allowGuestsControl;
