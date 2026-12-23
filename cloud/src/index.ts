@@ -1118,6 +1118,71 @@ export default {
         return json({ ok: true, chunk_index: chunkIndex, count: tracks.length });
       }
 
+      if (path === '/me/liked/delta' && req.method === 'PATCH') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
+        const body = (await req.json().catch(() => ({}))) as {
+          added?: unknown[];
+          removed_ids?: string[];
+          expected_total?: number;
+        };
+        const chunkRows = (
+          await env.DB.prepare('SELECT chunk_idx, tracks_json FROM user_liked_chunks WHERE user_id = ? ORDER BY chunk_idx ASC')
+            .bind(user.id)
+            .all<{ chunk_idx: number; tracks_json: string }>()
+        ).results;
+        const existing: Array<{ id?: string; source?: string }> = [];
+        for (const r of chunkRows) {
+          try {
+            const parsed = JSON.parse(r.tracks_json || '[]');
+            if (Array.isArray(parsed)) existing.push(...parsed);
+          } catch {}
+        }
+        const expectedTotal = Math.max(0, Math.min(15000, Math.floor(Number(body.expected_total ?? 0))));
+        if (existing.length === 0 && expectedTotal > 0) {
+          return json({ ok: true, need_full: true });
+        }
+        const removedSet = new Set(
+          Array.isArray(body.removed_ids)
+            ? body.removed_ids.filter((x): x is string => typeof x === 'string').slice(0, 1000)
+            : []
+        );
+        const kept = existing.filter((t) => {
+          const tid = String(t?.id || '');
+          const key = `${String(t?.source || '')}:${tid}`;
+          return !removedSet.has(tid) && !removedSet.has(key);
+        });
+        const addedRaw = Array.isArray(body.added) ? body.added.slice(0, 300) : [];
+        const seen = new Set<string>();
+        const merged: unknown[] = [];
+        for (const t of [...addedRaw, ...kept]) {
+          if (!t || typeof t !== 'object') continue;
+          const rec = t as { id?: string; source?: string };
+          const key = `${String(rec.source || '')}:${String(rec.id || '')}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(t);
+          if (merged.length >= 15000) break;
+        }
+        const chunkSize = 250;
+        const totalChunks = Math.max(1, Math.ceil(merged.length / chunkSize));
+        const stmts: D1PreparedStatement[] = [];
+        for (let i = 0; i < totalChunks; i++) {
+          const slice = merged.slice(i * chunkSize, (i + 1) * chunkSize);
+          stmts.push(
+            env.DB.prepare('INSERT OR REPLACE INTO user_liked_chunks (user_id, chunk_idx, tracks_json) VALUES (?, ?, ?)')
+              .bind(user.id, i, JSON.stringify(slice))
+          );
+        }
+        stmts.push(
+          env.DB.prepare('DELETE FROM user_liked_chunks WHERE user_id = ? AND chunk_idx >= ?').bind(user.id, totalChunks),
+          env.DB.prepare("UPDATE users SET liked_count = ?, liked_tracks_json = '[]' WHERE id = ?").bind(merged.length, user.id)
+        );
+        await env.DB.batch(stmts);
+        return json({ ok: true, count: merged.length });
+      }
+
       // ── Users Search, Public Profiles & Friends ──
       if (path === '/users/search' && req.method === 'GET') {
         const q = (url.searchParams.get('q') || '').trim().toLowerCase();

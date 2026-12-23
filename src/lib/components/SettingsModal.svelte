@@ -11,6 +11,7 @@
   } from '../stores/player.svelte';
   import AddonsView from '../views/AddonsView.svelte';
   import { cloud } from '../stores/cloud.svelte';
+  import { achievements } from '../stores/achievements.svelte';
 
   interface DpiStatus {
     running: boolean;
@@ -1065,6 +1066,15 @@
           <label class="chk" style="margin-top:6px">
             <input type="checkbox" bind:checked={draft.minimize_to_tray} />
             <span><b>Сворачивать в трей при закрытии окна</b> (управление по ПКМ на иконке в трее)</span>
+          </label>
+
+          <label class="chk" style="margin-top:6px">
+            <input
+              type="checkbox"
+              checked={achievements.muteToasts}
+              onchange={(e) => achievements.setMuteToasts((e.currentTarget as HTMLInputElement).checked)}
+            />
+            <span><b>Скрывать всплывающие ачивки</b> (собираются в уведомлениях 🔔 сверху, без баннера)</span>
           </label>
 
           <div class="hint">

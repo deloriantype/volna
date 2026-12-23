@@ -4,6 +4,7 @@ import {
   type AchievementDef,
   type AchievementRarity,
 } from './achievementsCatalog';
+import { notifications } from './notifications.svelte';
 
 export { ACHIEVEMENTS, type AchievementCategory, type AchievementDef, type AchievementRarity };
 
@@ -72,6 +73,7 @@ class AchievementsStore {
   equipped = $state<string[]>([]);
   toastQueue = $state<AchievementDef[]>([]);
   currentToast = $derived(this.toastQueue[0] ?? null);
+  muteToasts = $state(typeof localStorage !== 'undefined' && localStorage.getItem('volna_mute_ach_toasts') === '1');
   specialPopup = $state<{ icon: string; title: string; text: string } | null>(null);
 
   private lastTrackKey = '';
@@ -143,7 +145,39 @@ class AchievementsStore {
     } catch {}
   }
 
+  setMuteToasts(v: boolean) {
+    this.muteToasts = v;
+    try {
+      localStorage.setItem('volna_mute_ach_toasts', v ? '1' : '0');
+    } catch {}
+    if (v) {
+      if (this.toastTimer) {
+        clearTimeout(this.toastTimer);
+        this.toastTimer = null;
+      }
+      this.toastQueue = [];
+    }
+  }
+
+  dismissToast() {
+    if (this.toastTimer) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    this.toastQueue = this.toastQueue.slice(1);
+    if (this.toastQueue.length > 0) {
+      this.scheduleNextToast();
+    }
+  }
+
   private enqueueToast(def: AchievementDef) {
+    notifications.push({
+      kind: 'achievement',
+      title: `${def.icon} ${def.title}`,
+      body: def.desc,
+      dedupeKey: `ach:${def.id}`,
+    });
+    if (this.muteToasts) return;
     this.toastQueue = [...this.toastQueue, def];
     if (!this.toastTimer) {
       this.scheduleNextToast();

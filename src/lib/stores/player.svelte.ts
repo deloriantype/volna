@@ -2,6 +2,7 @@ import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { achievements } from './achievements.svelte';
+import { notifications } from './notifications.svelte';
 import {
   DEFAULT_ADDONS_CONFIG,
   mergeAddonsConfig,
@@ -388,6 +389,10 @@ class PlayerStore {
   private consecutiveErrors = 0;
   private prevVolume = 0.8;
   private autoUpdateChecked = false;
+  availableUpdate = $state<{ version: string; downloadUrl: string } | null>(null);
+  updateBannerVisible = $state(false);
+  installingUpdate = $state(false);
+  private updateBannerTimer: ReturnType<typeof setTimeout> | null = null;
   private jamSyncHandler: (() => void) | null = null;
 
   setJamSyncHandler(fn: () => void) {
@@ -1308,6 +1313,29 @@ class PlayerStore {
     }
   }
 
+  dismissUpdateBanner() {
+    if (this.updateBannerTimer) {
+      clearTimeout(this.updateBannerTimer);
+      this.updateBannerTimer = null;
+    }
+    this.updateBannerVisible = false;
+  }
+
+  async installAvailableUpdate() {
+    const upd = this.availableUpdate;
+    if (!upd || this.installingUpdate) return;
+    this.installingUpdate = true;
+    this.dismissUpdateBanner();
+    this.showToast(`Скачиваем обновление v${upd.version}...`);
+    try {
+      await invoke('install_github_update', { downloadUrl: upd.downloadUrl });
+    } catch (e) {
+      this.showToast(`Ошибка обновления: ${String(e)}`);
+    } finally {
+      this.installingUpdate = false;
+    }
+  }
+
   async checkAndAutoUpdate() {
     if (this.autoUpdateChecked) return;
     this.autoUpdateChecked = true;
@@ -1319,8 +1347,21 @@ class PlayerStore {
         download_url?: string;
       }>('check_github_update');
       if (res.has_update && res.download_url) {
-        this.showToast(`Найдено обновление v${res.latest_version} — устанавливаем...`);
-        await invoke('install_github_update', { downloadUrl: res.download_url });
+        this.availableUpdate = { version: res.latest_version, downloadUrl: res.download_url };
+        this.updateBannerVisible = true;
+        if (this.updateBannerTimer) clearTimeout(this.updateBannerTimer);
+        this.updateBannerTimer = setTimeout(() => {
+          this.updateBannerVisible = false;
+          this.updateBannerTimer = null;
+        }, 8000);
+        notifications.push({
+          kind: 'update',
+          title: `Доступно обновление v${res.latest_version}`,
+          body: 'Нажмите, чтобы установить новую версию Volna',
+          actionLabel: 'Обновить',
+          actionData: { downloadUrl: res.download_url, version: res.latest_version },
+          dedupeKey: `update:${res.latest_version}`,
+        });
       }
     } catch {
       // Тихо игнорируем сетевые ошибки автопроверки при старте

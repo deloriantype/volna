@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { player, type CustomPlaylist, type Track, type ListeningStats } from './player.svelte';
 import { achievements } from './achievements.svelte';
+import { notifications } from './notifications.svelte';
 
 export interface CustomBadge {
   id: string;
@@ -329,6 +330,7 @@ class CloudStore {
   }
 
   private inviteClaimedForUid = '';
+  private knownFriendReqIds = new Set<string>();
 
   async claimFriendInvite(explicitInviterId?: string) {
     if (!this.token || !this.user) return;
@@ -692,6 +694,45 @@ class CloudStore {
       }
       if (compact.length === 0 && !manual) return;
 
+      const cacheKey = `volna_synced_like_ids_${this.user.id}`;
+      let prevIds: string[] = [];
+      try {
+        const rawPrev = localStorage.getItem(cacheKey);
+        if (rawPrev) {
+          const arr = JSON.parse(rawPrev);
+          if (Array.isArray(arr)) prevIds = arr;
+        }
+      } catch {}
+      const curKeys = compact.map((t) => `${t.source}:${t.id}`);
+      const prevSet = new Set(prevIds);
+      const curSet = new Set(curKeys);
+
+      if (prevSet.size > 0) {
+        const added = compact.filter((t) => !prevSet.has(`${t.source}:${t.id}`));
+        const removedIds = prevIds.filter((k) => !curSet.has(k));
+        if (added.length === 0 && removedIds.length === 0) {
+          if (manual) player.showToast(`Лайки уже синхронизированы (${compact.length})`);
+          return;
+        }
+        if (added.length <= 250 && removedIds.length <= 500) {
+          const deltaRes = await this.req<{ ok: boolean; need_full?: boolean; count?: number }>('/me/liked/delta', {
+            method: 'PATCH',
+            body: JSON.stringify({
+              added,
+              removed_ids: removedIds,
+              expected_total: compact.length,
+            }),
+          });
+          if (!deltaRes.need_full) {
+            try { localStorage.setItem(cacheKey, JSON.stringify(curKeys)); } catch {}
+            if (manual) {
+              player.showToast(`Синхронизировано: +${added.length} / -${removedIds.length} (всего ${compact.length})`);
+            }
+            return;
+          }
+        }
+      }
+
       const chunkSize = 250;
       const totalChunks = Math.max(1, Math.ceil(compact.length / chunkSize));
       if (manual && totalChunks > 1) {
@@ -710,6 +751,7 @@ class CloudStore {
           }),
         });
       }
+      try { localStorage.setItem(cacheKey, JSON.stringify(curKeys)); } catch {}
       if (manual) {
         player.showToast(`Синхронизировано лайков: ${compact.length}`);
       }
@@ -750,6 +792,18 @@ class CloudStore {
       this.friends = res.friends ?? [];
       this.incomingRequests = res.incoming ?? [];
       this.outgoingRequests = res.outgoing ?? [];
+      for (const reqUser of this.incomingRequests) {
+        if (!this.knownFriendReqIds.has(reqUser.id)) {
+          this.knownFriendReqIds.add(reqUser.id);
+          notifications.push({
+            kind: 'friend',
+            title: 'Заявка в друзья',
+            body: `${reqUser.username} хочет добавить тебя в друзья`,
+            actionLabel: 'Открыть',
+            dedupeKey: `friend_req:${reqUser.id}`,
+          });
+        }
+      }
     } catch {}
   }
 
@@ -1115,6 +1169,14 @@ class CloudStore {
             ts: msg.ts || Date.now(),
           };
           player.showToast(`${msg.from_name} зовёт тебя в Volna Jam!`);
+          notifications.push({
+            kind: 'jam',
+            title: 'Приглашение в Volna Jam',
+            body: `${msg.from_name} зовёт слушать вместе`,
+            actionLabel: 'Войти',
+            actionData: { code: msg.code },
+            dedupeKey: `jam:${msg.code}:${msg.from_id || msg.from_name}`,
+          });
         }
       } catch {}
     };
@@ -1447,6 +1509,15 @@ class CloudStore {
           this.jamMessages = [...this.jamMessages.slice(-49), msg.message];
           if (!this.jamDrawerOpen || this.jamActiveTab !== 'chat') {
             this.jamUnread += 1;
+          }
+          if (msg.message.name !== (this.user?.username || '')) {
+            notifications.push({
+              kind: 'dm',
+              title: `Чат Jam • ${msg.message.name}`,
+              body: msg.message.text,
+              actionLabel: 'Открыть',
+              actionData: { jamChat: '1' },
+            });
           }
         }
         if (msg.members) {

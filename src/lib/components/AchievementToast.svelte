@@ -1,6 +1,6 @@
 <script lang="ts">
   import { achievements } from '../stores/achievements.svelte';
-  import { Trophy } from 'lucide-svelte';
+  import { Trophy, X } from 'lucide-svelte';
 
   const item = $derived(achievements.currentToast);
 </script>
@@ -15,6 +15,14 @@
       <div class="ach-title">{item.title}</div>
       <div class="ach-desc">{item.desc}</div>
     </div>
+    <button
+      type="button"
+      class="ach-close"
+      onclick={() => achievements.dismissToast()}
+      title="Закрыть уведомление"
+    >
+      <X size={14} />
+    </button>
   </div>
 {/if}
 
@@ -56,7 +64,25 @@
     border: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
     animation: achSlideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-    pointer-events: none;
+    pointer-events: auto;
+  }
+  .ach-close {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.72);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    align-self: flex-start;
+  }
+  .ach-close:hover {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
   }
   .ach-toast.rarity-rare { border-color: rgba(56, 189, 248, 0.5); }
   .ach-toast.rarity-epic { border-color: rgba(168, 85, 247, 0.55); }

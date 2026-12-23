@@ -193,6 +193,21 @@
 <TitleBar />
 <SkinWipe />
 
+{#if player.updateBannerVisible && player.availableUpdate}
+  <div class="upd-pill liquid-glass" role="status">
+    <span>✨ Доступно обновление <b>Volna v{player.availableUpdate.version}</b></span>
+    <button
+      type="button"
+      class="upd-btn"
+      disabled={player.installingUpdate}
+      onclick={() => player.installAvailableUpdate()}
+    >
+      {player.installingUpdate ? 'Установка...' : 'Обновить'}
+    </button>
+    <button type="button" class="upd-x" onclick={() => player.dismissUpdateBanner()} title="Скрыть">×</button>
+  </div>
+{/if}
+
 {#if dw.enabled && dw.debugHud}
   <div class="dw-hud">
     <div>PULSE: {(player.telemetry.bass * 100).toFixed(0)}% | IMP: {(player.telemetry.beat_impulse * 100).toFixed(0)}%</div>
@@ -621,4 +636,45 @@
     background: rgba(255,255,255,0.08); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
   }
   .ji-btn.accept { background: rgb(var(--dw-a)); border-color: transparent; }
+  .upd-pill {
+    position: fixed;
+    top: 38px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9300;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(16, 18, 28, 0.88);
+    border: 1px solid rgba(168, 85, 247, 0.45);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    font-size: 12px;
+    color: #fff;
+    animation: updDrop 0.25s ease-out;
+  }
+  .upd-btn {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(135deg, #a855f7, #ec4899);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .upd-x {
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
+  }
+  @keyframes updDrop {
+    from { opacity: 0; transform: translate(-50%, -8px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+  }
 </style>
