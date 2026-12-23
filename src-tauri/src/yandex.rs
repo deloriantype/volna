@@ -1443,9 +1443,36 @@ fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
     Some(xml[start..end].to_string())
 }
 
+fn is_promo_lyrics(raw: &str, lines: &[LyricsLine]) -> bool {
+    let mut joined = raw.to_lowercase();
+    if !lines.is_empty() {
+        joined.push(' ');
+        for l in lines {
+            joined.push_str(&l.text.to_lowercase());
+            joined.push(' ');
+        }
+    }
+    const PROMO_MARKERS: &[&str] = &[
+        "подключите плюс",
+        "подключи плюс",
+        "оформите плюс",
+        "оформи плюс",
+        "яндекс плюс",
+        "подписка плюс",
+        "подписку плюс",
+        "доступно в плюсе",
+        "доступно с плюсом",
+        "доступно по подписке",
+        "yandex plus",
+        "subscribe to plus",
+        "plus.yandex",
+    ];
+    PROMO_MARKERS.iter().any(|m| joined.contains(m))
+}
+
 pub async fn get_lyrics_with_duration(
     client: &reqwest::Client,
-    _fallback_client: &reqwest::Client,
+    fallback_client: &reqwest::Client,
     token: &str,
     track_id: &str,
     title: &str,
@@ -1480,7 +1507,7 @@ pub async fn get_lyrics_with_duration(
                             if let Ok(lrc_resp) = client.get(dl).send().await {
                                 if let Ok(lrc_text) = lrc_resp.text().await {
                                     let lines = parse_lrc(&lrc_text);
-                                    if !lines.is_empty() {
+                                    if !lines.is_empty() && !is_promo_lyrics(&lrc_text, &lines) {
                                         return Some(LyricsData {
                                             synced: true,
                                             lines,
@@ -1514,24 +1541,34 @@ pub async fn get_lyrics_with_duration(
             continue;
         }
         let dur_param = target_dur_sec.map(|s| format!("{}", s.round() as u64));
-        let mut req = client.get("https://lrclib.net/api/get").query(&[
-            ("track_name", clean_title.as_str()),
-            ("artist_name", artist_cand.as_str()),
-        ]);
-        if let Some(ref dp) = dur_param {
-            req = req.query(&[("duration", dp.as_str())]);
-        }
-        let mut lrclib_res = req.send().await.ok();
-        if lrclib_res.as_ref().is_none_or(|r| !r.status().is_success()) && dur_param.is_some() {
-            lrclib_res = client
-                .get("https://lrclib.net/api/get")
-                .query(&[
-                    ("track_name", clean_title.as_str()),
-                    ("artist_name", artist_cand.as_str()),
-                ])
-                .send()
-                .await
-                .ok();
+        let mut lrclib_res = None;
+        for c in [client, fallback_client] {
+            let mut req = c.get("https://lrclib.net/api/get").query(&[
+                ("track_name", clean_title.as_str()),
+                ("artist_name", artist_cand.as_str()),
+            ]);
+            if let Some(ref dp) = dur_param {
+                req = req.query(&[("duration", dp.as_str())]);
+            }
+            let mut r = req.send().await.ok();
+            if r.as_ref().is_none_or(|x| !x.status().is_success()) && dur_param.is_some() {
+                r = c
+                    .get("https://lrclib.net/api/get")
+                    .query(&[
+                        ("track_name", clean_title.as_str()),
+                        ("artist_name", artist_cand.as_str()),
+                    ])
+                    .send()
+                    .await
+                    .ok();
+            }
+            if let Some(resp) = r {
+                let st = resp.status();
+                lrclib_res = Some(resp);
+                if st.is_success() || st == reqwest::StatusCode::NOT_FOUND {
+                    break;
+                }
+            }
         }
         if let Some(lrclib) = lrclib_res {
             if lrclib.status().is_success() {
@@ -1574,12 +1611,22 @@ pub async fn get_lyrics_with_duration(
     // Step 3: LRCLIB fuzzy search ranked by duration proximity
     let q = format!("{primary_artist} {clean_title}").trim().to_string();
     if !q.is_empty() {
-        if let Ok(resp) = client
-            .get("https://lrclib.net/api/search")
-            .query(&[("q", q.as_str())])
-            .send()
-            .await
-        {
+        let mut search_resp = None;
+        for c in [client, fallback_client] {
+            if let Ok(resp) = c
+                .get("https://lrclib.net/api/search")
+                .query(&[("q", q.as_str())])
+                .send()
+                .await
+            {
+                let st = resp.status();
+                search_resp = Some(resp);
+                if st.is_success() || st == reqwest::StatusCode::NOT_FOUND {
+                    break;
+                }
+            }
+        }
+        if let Some(resp) = search_resp {
             if resp.status().is_success() {
                 if let Ok(arr) = resp.json::<Vec<Value>>().await {
                     let mut best_synced: Option<(f64, String, Vec<LyricsLine>)> = None;

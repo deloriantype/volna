@@ -2617,8 +2617,10 @@ async fn get_lyrics(
     }
 
     // 2. Direct Yandex LRC (for YM tracks) OR cross-matched Yandex LRC (for Spotify/SC tracks)
+    let mut direct_ym_checked = false;
     if !settings.yandex_token.trim().is_empty() {
         if !track_id.starts_with("sc:") && !track_id.starts_with("sp:") {
+            direct_ym_checked = true;
             if let Some(found) = yandex::get_lyrics_with_duration(
                 &state.ym_client,
                 &sc_c,
@@ -2673,22 +2675,24 @@ async fn get_lyrics(
     }
 
     // 3. LRCLIB (duration-aware) + Genius fallback
-    if let Some(found) = yandex::get_lyrics_with_duration(
-        &state.ym_client,
-        &sc_c,
-        &settings.yandex_token,
-        &track_id,
-        &title,
-        &artist,
-        duration_ms,
-    )
-    .await
-    {
-        if found.synced && !found.lines.is_empty() {
-            return Ok(Some(found));
-        }
-        if !track_id.starts_with("sc:") {
-            return Ok(Some(found));
+    if !direct_ym_checked {
+        if let Some(found) = yandex::get_lyrics_with_duration(
+            &state.ym_client,
+            &sc_c,
+            &settings.yandex_token,
+            &track_id,
+            &title,
+            &artist,
+            duration_ms,
+        )
+        .await
+        {
+            if found.synced && !found.lines.is_empty() {
+                return Ok(Some(found));
+            }
+            if !track_id.starts_with("sc:") {
+                return Ok(Some(found));
+            }
         }
     }
 
