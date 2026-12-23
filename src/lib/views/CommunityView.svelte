@@ -66,6 +66,7 @@
   let email = $state('');
   let password = $state('');
   let username = $state('');
+  let regGender = $state<'male' | 'female'>('male');
   let authErr = $state('');
 
   // Publish modal
@@ -79,6 +80,7 @@
   let editOpen = $state(false);
   let editName = $state('');
   let editAvatar = $state('');
+  let editGender = $state<'male' | 'female' | ''>('');
   let editLikedPublic = $state(true);
   let editBusy = $state(false);
   let editErr = $state('');
@@ -110,6 +112,7 @@
     if (!cloud.user) return;
     editName = cloud.user.username;
     editAvatar = cloud.user.avatar_url || '';
+    editGender = cloud.user.gender || '';
     editLikedPublic = cloud.user.liked_public ?? true;
     editErr = '';
     linkEmailOpen = false;
@@ -172,6 +175,7 @@
       await cloud.updateProfile({
         username: editName.trim(),
         avatar_url: editAvatar.trim(),
+        gender: editGender,
         liked_public: editLikedPublic,
       });
       editOpen = false;
@@ -208,7 +212,7 @@
     authErr = '';
     try {
       if (authMode === 'register') {
-        await cloud.registerEmail(email, password, username);
+        await cloud.registerEmail(email, password, username, regGender);
       } else {
         await cloud.loginEmail(email, password);
       }
@@ -280,6 +284,7 @@
             <h1>{prof.user.username}</h1>
             <div class="u-sub">
               Ачивок: {prof.user.achievements_count} • Плейлистов: {prof.playlists.length} • Лайков: {prof.liked_total ?? prof.liked_tracks.length} • Прослушано: {formatDurationReadable(prof.user.total_seconds || 0)}
+              {#if prof.user.gender === 'male'} • ♂ Мужской{:else if prof.user.gender === 'female'} • ♀ Женский{/if}
             </div>
             {#if (prof.user.custom_badges?.length ?? 0) > 0 || resolveEquipped(prof.user.equipped_badges).length > 0}
               <div class="badges-row">
@@ -781,6 +786,10 @@
       </div>
       <input bind:value={editName} placeholder="Никнейм" maxlength="32" />
       <input bind:value={editAvatar} placeholder="Или прямая https:// ссылка на аватарку" />
+      <div class="mode-switch">
+        <button type="button" class:active={editGender === 'male'} onclick={() => (editGender = 'male')}>♂ Мужской</button>
+        <button type="button" class:active={editGender === 'female'} onclick={() => (editGender = 'female')}>♀ Женский</button>
+      </div>
       <label class="chk-row">
         <input type="checkbox" bind:checked={editLikedPublic} />
         <span>Показывать мои лайкнутые треки другим</span>
@@ -874,6 +883,10 @@
       </div>
       {#if authMode === 'register'}
         <input bind:value={username} placeholder="Никнейм" />
+        <div class="mode-switch">
+          <button type="button" class:active={regGender === 'male'} onclick={() => (regGender = 'male')}>♂ Мужской</button>
+          <button type="button" class:active={regGender === 'female'} onclick={() => (regGender = 'female')}>♀ Женский</button>
+        </div>
       {/if}
       <input type="email" bind:value={email} placeholder="Email" />
       <input type="password" bind:value={password} placeholder="Пароль (от 6 символов)" />

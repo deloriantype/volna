@@ -21,6 +21,7 @@ export interface CloudUser {
   id: string;
   username: string;
   avatar_url: string;
+  gender?: 'male' | 'female' | '';
   equipped_badges: string[];
   custom_badges?: CustomBadge[];
   achievements: Record<string, unknown>;
@@ -41,6 +42,7 @@ export interface PublicUserSummary {
   id: string;
   username: string;
   avatar_url: string;
+  gender?: 'male' | 'female' | '';
   equipped_badges: string[];
   custom_badges?: CustomBadge[];
   liked_count: number;
@@ -63,6 +65,7 @@ export interface PublicUserProfile {
     id: string;
     username: string;
     avatar_url: string;
+    gender?: 'male' | 'female' | '';
     equipped_badges: string[];
     custom_badges?: CustomBadge[];
     achievements_count: number;
@@ -443,10 +446,10 @@ class CloudStore {
     this.outgoingRequests = [];
   }
 
-  async registerEmail(email: string, password: string, username: string) {
+  async registerEmail(email: string, password: string, username: string, gender: 'male' | 'female' = 'male') {
     const res = await this.req<{ token: string; user: CloudUser }>('/auth/email/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, username }),
+      body: JSON.stringify({ email, password, username, gender }),
     });
     this.setSession(res.token, res.user);
     player.showToast(`Volna ID: добро пожаловать, ${res.user.username}!`);
@@ -587,7 +590,7 @@ class CloudStore {
     }, 2500);
   }
 
-  async updateProfile(patch: { username?: string; avatar_url?: string; liked_public?: boolean }) {
+  async updateProfile(patch: { username?: string; avatar_url?: string; liked_public?: boolean; gender?: 'male' | 'female' | '' }) {
     if (!this.token || !this.user) return;
     const res = await this.req<{ user: CloudUser }>('/me', {
       method: 'PATCH',

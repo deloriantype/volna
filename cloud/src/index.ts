@@ -22,6 +22,7 @@ interface UserRow {
   id: string;
   username: string;
   avatar_url: string;
+  gender?: string;
   email: string | null;
   password_hash: string | null;
   discord_id: string | null;
@@ -314,6 +315,7 @@ function publicUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
     id: u.id,
     username: u.username,
     avatar_url: u.avatar_url || '',
+    gender: u.gender || '',
     equipped_badges: badges,
     custom_badges: badgeMap ? resolveCustomBadges(u.custom_badges_json, badgeMap) : [],
     achievements,
@@ -346,12 +348,17 @@ function summarizeUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
     id: u.id,
     username: u.username,
     avatar_url: u.avatar_url || '',
+    gender: u.gender || '',
     equipped_badges: badges,
     custom_badges: badgeMap ? resolveCustomBadges(u.custom_badges_json, badgeMap) : [],
     liked_count: likedCount,
     today_seconds: u.today_seconds || 0,
     total_seconds: u.total_seconds || 0,
   };
+}
+
+function sanitizeGender(raw: unknown): 'male' | 'female' | '' {
+  return raw === 'male' || raw === 'female' ? raw : '';
 }
 
 function sanitizeAvatarUrl(raw: unknown): string | null {
@@ -517,10 +524,11 @@ export default {
 
       // ── Email Auth ──
       if (path === '/auth/email/register' && req.method === 'POST') {
-        const body = (await req.json()) as { email?: string; password?: string; username?: string };
+        const body = (await req.json()) as { email?: string; password?: string; username?: string; gender?: string };
         const email = (body.email || '').trim().toLowerCase();
         const password = body.password || '';
         const username = (body.username || email.split('@')[0] || 'Слушатель').trim().slice(0, 32);
+        const gender = sanitizeGender(body.gender);
         if (!email.includes('@') || password.length < 6 || password.length > 128) {
           return json({ error: 'Нужен корректный email и пароль от 6 до 128 символов' }, 400);
         }
@@ -530,8 +538,8 @@ export default {
         const id = crypto.randomUUID();
         const pwHash = await hashPassword(password);
         await env.DB.prepare(
-          'INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
-        ).bind(id, username, email, pwHash, now).run();
+          'INSERT INTO users (id, username, email, password_hash, gender, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(id, username, email, pwHash, gender, now).run();
         const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
         const token = await signJwt(id, env.JWT_SECRET);
         return json({ token, user: user ? publicUser(user) : null });
@@ -918,6 +926,7 @@ export default {
         const body = (await req.json()) as {
           username?: string;
           avatar_url?: string;
+          gender?: string;
           liked_public?: boolean;
           equipped_badges?: unknown[];
           achievements?: Record<string, unknown>;
@@ -928,6 +937,7 @@ export default {
           typeof body.username === 'string' && body.username.trim().length > 0
             ? body.username.trim().slice(0, 32)
             : user.username;
+        const nextGender = body.gender !== undefined ? sanitizeGender(body.gender) : (user.gender || '');
         let nextAvatar = user.avatar_url || '';
         if (body.avatar_url !== undefined) {
           const cleanAv = sanitizeAvatarUrl(body.avatar_url);
@@ -968,8 +978,8 @@ export default {
             ? Math.max(user.total_seconds || 0, Math.min(100_000_000, Math.floor(body.total_seconds)))
             : (user.total_seconds || 0);
         await env.DB.prepare(
-          'UPDATE users SET username = ?, avatar_url = ?, liked_public = ?, equipped_badges = ?, achievements_json = ?, today_seconds = ?, total_seconds = ? WHERE id = ?'
-        ).bind(nextName, nextAvatar, nextLikedPublic, nextBadges, nextAch, nextTodaySec, nextTotalSec, user.id).run();
+          'UPDATE users SET username = ?, avatar_url = ?, gender = ?, liked_public = ?, equipped_badges = ?, achievements_json = ?, today_seconds = ?, total_seconds = ? WHERE id = ?'
+        ).bind(nextName, nextAvatar, nextGender, nextLikedPublic, nextBadges, nextAch, nextTodaySec, nextTotalSec, user.id).run();
         if (nextName !== user.username) {
           await env.DB.prepare('UPDATE community_playlists SET author_name = ? WHERE author_id = ?')
             .bind(nextName, user.id).run().catch(() => {});
@@ -1094,6 +1104,7 @@ export default {
             id: target.id,
             username: target.username,
             avatar_url: target.avatar_url || '',
+            gender: target.gender || '',
             equipped_badges: badges,
             custom_badges: resolveCustomBadges(target.custom_badges_json, badgeMap),
             achievements_count: countAchievements(target.achievements_json),

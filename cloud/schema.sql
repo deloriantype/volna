@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL,
   avatar_url TEXT DEFAULT '',
+  gender TEXT DEFAULT '',
   email TEXT UNIQUE,
   password_hash TEXT,
   discord_id TEXT UNIQUE,
