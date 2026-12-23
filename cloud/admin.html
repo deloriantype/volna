@@ -322,6 +322,13 @@
       <div class="tinder-wrap">
         <div class="card row" style="justify-content:space-between">
           <div class="row">
+            <button class="tab active" id="tSubCards" onclick="setTinderSubTab('cards')">💘 Анкеты</button>
+            <button class="tab" id="tSubLikes" onclick="setTinderSubTab('likes')">❤️ Лайкнутые (0)</button>
+            <button class="tab" id="tSubSkips" onclick="setTinderSubTab('skips')">👎 Пропущенные (0)</button>
+          </div>
+        </div>
+        <div class="card row" id="tinderFiltersBar" style="justify-content:space-between">
+          <div class="row">
             <button class="tab active" id="tgAll" onclick="setTinderGender('all')">Все</button>
             <button class="tab" id="tgMale" onclick="setTinderGender('male')">♂ Мужской</button>
             <button class="tab" id="tgFemale" onclick="setTinderGender('female')">♀ Женский</button>
@@ -333,6 +340,7 @@
           </div>
         </div>
         <div id="tinderCardHost"></div>
+        <div id="tinderHistoryHost" style="display:none;flex-direction:column;gap:10px"></div>
       </div>
     </div>
   </div>
@@ -634,6 +642,8 @@ function setTinderGender(g) {
 }
 
 async function loadTinder() {
+  updateTinderSubTabs();
+  if (tinderSubTab !== 'cards') { renderTinderHistory(tinderSubTab); return; }
   const host = document.getElementById('tinderCardHost');
   if (host) host.innerHTML = '<div class="card muted">Загрузка анкет...</div>';
   try {
@@ -667,15 +677,114 @@ function shuffleTinder() {
   renderTinderCard();
 }
 
+let tinderSubTab = 'cards';
+
+function loadTinderMap(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch { return {}; }
+}
+
+function saveTinderMap(key, obj) {
+  try { localStorage.setItem(key, JSON.stringify(obj)); } catch {}
+}
+
+function updateTinderSubTabs() {
+  const likes = Object.keys(loadTinderMap('volna_tinder_likes_v1')).length;
+  const skips = Object.keys(loadTinderMap('volna_tinder_skips_v1')).length;
+  const lBtn = document.getElementById('tSubLikes');
+  const sBtn = document.getElementById('tSubSkips');
+  if (lBtn) lBtn.textContent = `❤️ Лайкнутые (${likes})`;
+  if (sBtn) sBtn.textContent = `👎 Пропущенные (${skips})`;
+}
+
+function setTinderSubTab(tab) {
+  tinderSubTab = tab;
+  document.getElementById('tSubCards').classList.toggle('active', tab === 'cards');
+  document.getElementById('tSubLikes').classList.toggle('active', tab === 'likes');
+  document.getElementById('tSubSkips').classList.toggle('active', tab === 'skips');
+  document.getElementById('tinderFiltersBar').style.display = tab === 'cards' ? 'flex' : 'none';
+  document.getElementById('tinderCardHost').style.display = tab === 'cards' ? 'block' : 'none';
+  document.getElementById('tinderHistoryHost').style.display = tab === 'cards' ? 'none' : 'flex';
+  updateTinderSubTabs();
+  if (tab === 'cards') renderTinderCard();
+  else renderTinderHistory(tab);
+}
+
+function moveTinderDecision(id, toKind, itemObj) {
+  const likes = loadTinderMap('volna_tinder_likes_v1');
+  const skips = loadTinderMap('volna_tinder_skips_v1');
+  const srcObj = itemObj || likes[id] || skips[id];
+  delete likes[id];
+  delete skips[id];
+  if (srcObj && toKind === 'likes') likes[id] = { ...srcObj, ts: Date.now() };
+  if (srcObj && toKind === 'skips') skips[id] = { ...srcObj, ts: Date.now() };
+  saveTinderMap('volna_tinder_likes_v1', likes);
+  saveTinderMap('volna_tinder_skips_v1', skips);
+  updateTinderSubTabs();
+  if (tinderSubTab !== 'cards') renderTinderHistory(tinderSubTab);
+}
+
+function renderTinderHistory(kind) {
+  const host = document.getElementById('tinderHistoryHost');
+  if (!host) return;
+  const map = loadTinderMap(kind === 'likes' ? 'volna_tinder_likes_v1' : 'volna_tinder_skips_v1');
+  const list = Object.values(map).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  if (!list.length) {
+    host.innerHTML = `<div class="card muted">${kind === 'likes' ? 'Пока нет лайкнутых анкет' : 'Пока нет пропущенных анкет'}</div>`;
+    return;
+  }
+  host.innerHTML = list.map(p => {
+    const gIcon = p.gender === 'male' ? '♂' : (p.gender === 'female' ? '♀' : '❔');
+    const tgBtns = p.telegram_id
+      ? (p.tg_username
+          ? `<button class="sec" style="padding:4px 8px;font-size:11.5px" onclick="copyTgUser('@${esc(p.tg_username)}')">📋 @${esc(p.tg_username)}</button><a href="https://t.me/${encodeURIComponent(p.tg_username)}" target="_blank" style="text-decoration:none"><button type="button" class="sec" style="padding:4px 8px;font-size:11.5px">✈️</button></a>`
+          : `<button class="sec" style="padding:4px 8px;font-size:11.5px" onclick="copyTgUser('${esc(p.telegram_id)}')">📋 ID</button><a href="tg://openmessage?user_id=${encodeURIComponent(p.telegram_id)}" style="text-decoration:none"><button type="button" class="sec" style="padding:4px 8px;font-size:11.5px">✈️ TG</button></a>`)
+      : '';
+    return `
+      <div class="card row" style="justify-content:space-between;gap:12px">
+        <div class="row" style="min-width:0;flex:1">
+          <div class="av" style="width:42px;height:42px;font-size:16px">${p.avatar_url ? `<img src="${esc(p.avatar_url)}" />` : esc((p.username || '?')[0].toUpperCase())}</div>
+          <div style="min-width:0">
+            <div style="font-weight:700">${esc(p.username)} <span class="muted">${gIcon}</span></div>
+            <div class="u-meta">🎧 ${esc(p.top_platform || '—')} ${tgBtns}</div>
+          </div>
+        </div>
+        <div class="row">
+          ${kind === 'likes'
+            ? `<button class="sec" onclick="moveTinderDecision('${esc(p.id)}','skips')" title="Перенести в пропущенные">👎</button>`
+            : `<button class="accent" onclick="moveTinderDecision('${esc(p.id)}','likes')" title="Перенести в лайкнутые">❤️</button>`}
+          <button class="danger" onclick="moveTinderDecision('${esc(p.id)}','none')" title="Убрать из списка">×</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
 function tinderSwipe(liked) {
-  if (!tinderList.length) return;
+  if (!tinderList.length || tinderIdx >= tinderList.length) return;
   const cur = tinderList[tinderIdx];
-  if (liked && cur) toast('❤️ Лайк: ' + cur.username);
+  if (cur) {
+    moveTinderDecision(cur.id, liked ? 'likes' : 'skips', {
+      id: cur.id,
+      username: cur.username,
+      avatar_url: cur.avatar_url || '',
+      gender: cur.gender || '',
+      top_platform: cur.top_platform || '—',
+      tg_username: cur.tg_username || '',
+      telegram_id: cur.telegram_id || '',
+    });
+    if (liked) toast('❤️ Лайк: ' + cur.username);
+  }
   tinderIdx++;
   renderTinderCard();
 }
 
 function renderTinderCard() {
+  updateTinderSubTabs();
+  if (tinderSubTab !== 'cards') { renderTinderHistory(tinderSubTab); return; }
   const host = document.getElementById('tinderCardHost');
   const cnt = document.getElementById('tinderCounter');
   if (cnt) cnt.textContent = tinderList.length ? `${Math.min(tinderIdx + 1, tinderList.length)} / ${tinderList.length}` : '0 / 0';

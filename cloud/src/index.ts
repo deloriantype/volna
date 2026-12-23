@@ -598,6 +598,9 @@ export default {
         const password = body.password || '';
         const username = (body.username || email.split('@')[0] || 'Слушатель').trim().slice(0, 32);
         const gender = sanitizeGender(body.gender);
+        if (!gender) {
+          return json({ error: 'Выберите пол (мужской или женский) для регистрации' }, 400);
+        }
         if (!email.includes('@') || password.length < 6 || password.length > 128) {
           return json({ error: 'Нужен корректный email и пароль от 6 до 128 символов' }, 400);
         }
@@ -658,7 +661,52 @@ export default {
             text?: string;
             reply_to_message?: { message_id: number; text?: string };
           };
+          callback_query?: {
+            id: string;
+            from: { id: number; username?: string; first_name?: string };
+            message?: { chat: { id: number }; message_id: number };
+            data?: string;
+          };
         };
+        const cb = update.callback_query;
+        if (cb && cb.from && cb.data && cb.data.startsWith('gender_login:')) {
+          const parts = cb.data.split(':');
+          const cbNonce = (parts[1] || '').trim();
+          const cbGender = sanitizeGender(parts[2]);
+          const tgId = String(cb.from.id);
+          if (cbNonce && cbGender) {
+            const row = await env.DB.prepare(
+              'SELECT nonce, link_user_id FROM auth_nonces WHERE nonce = ? AND provider = ? AND expires_at > ? AND token IS NULL'
+            ).bind(cbNonce, 'telegram', now).first<{ nonce: string; link_user_id: string | null }>();
+            if (row) {
+              await env.DB.prepare('UPDATE users SET gender = ? WHERE telegram_id = ?').bind(cbGender, tgId).run();
+              const user = await env.DB.prepare('SELECT * FROM users WHERE telegram_id = ?').bind(tgId).first<UserRow>();
+              if (user) {
+                const token = await signJwt(user.id, env.JWT_SECRET);
+                await env.DB.prepare('UPDATE auth_nonces SET token = ?, user_id = ? WHERE nonce = ?')
+                  .bind(token, user.id, cbNonce).run();
+              }
+              if (env.TELEGRAM_BOT_TOKEN) {
+                await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ callback_query_id: cb.id, text: 'Пол сохранён!' }),
+                }).catch(() => {});
+                if (cb.message?.chat?.id) {
+                  await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      chat_id: cb.message.chat.id,
+                      text: `✅ Пол выбран (${cbGender === 'male' ? '♂ Мужской' : '♀ Женский'})! Вход в Volna подтверждён — можно вернуться в приложение.`,
+                    }),
+                  }).catch(() => {});
+                }
+              }
+            }
+          }
+          return json({ ok: true });
+        }
         const msg = update.message;
         const text = (msg?.text || '').trim();
         if (msg?.from?.id) {
@@ -704,6 +752,25 @@ export default {
               replyText = `Вход в Volna подтверждён для @${uname}! Можно вернуться в приложение.`;
             }
             if (user) {
+              if (!row.link_user_id && !user.gender) {
+                if (env.TELEGRAM_BOT_TOKEN) {
+                  await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      chat_id: msg.chat.id,
+                      text: `Привет, @${uname}! Для завершения регистрации в Volna выбери свой пол:`,
+                      reply_markup: {
+                        inline_keyboard: [[
+                          { text: '♂ Мужской', callback_data: `gender_login:${nonce}:male` },
+                          { text: '♀ Женский', callback_data: `gender_login:${nonce}:female` },
+                        ]],
+                      },
+                    }),
+                  }).catch(() => {});
+                }
+                return json({ ok: true });
+              }
               const token = await signJwt(user.id, env.JWT_SECRET);
               await env.DB.prepare('UPDATE auth_nonces SET token = ?, user_id = ? WHERE nonce = ?')
                 .bind(token, user.id, nonce).run();
@@ -945,6 +1012,14 @@ export default {
             user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
           }
         }
+        if (user && !pendingNonce.link_user_id && !user.gender) {
+          await env.DB.prepare('UPDATE auth_nonces SET user_id = ? WHERE nonce = ?').bind(user.id, nonce).run();
+          return html(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Выбор пола — Volna</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d1018;color:#fff;font-family:system-ui,sans-serif;padding:20px}.box{max-width:360px;width:100%;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.14);border-radius:20px;padding:24px;text-align:center;display:flex;flex-direction:column;gap:12px}.row{display:flex;gap:10px}.btn{flex:1;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,0.16);background:rgba(168,85,247,0.22);color:#fff;font-size:15px;font-weight:700;cursor:pointer}.btn:hover{background:rgba(168,85,247,0.42)}</style></head><body>
+<div class="box" id="box"><h2 style="margin:0">Последний шаг!</h2><p style="margin:0;color:#a1a1b5;font-size:13.5px">Выбери пол для завершения регистрации в Volna:</p>
+<div class="row"><button class="btn" onclick="pick('male')">♂ Мужской</button><button class="btn" onclick="pick('female')">♀ Женский</button></div></div>
+<script>async function pick(g){const r=await fetch('/auth/complete-gender',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nonce:${JSON.stringify(nonce)},gender:g})});if(r.ok){document.getElementById('box').innerHTML='<h2>Готово!</h2><p style="color:#a1a1b5">Эту вкладку можно закрыть и вернуться в Volna.</p>';}}</script></body></html>`);
+        }
         if (user) {
           const token = await signJwt(user.id, env.JWT_SECRET);
           await env.DB.prepare('UPDATE auth_nonces SET token = ?, user_id = ? WHERE nonce = ?')
@@ -953,6 +1028,21 @@ export default {
         return html(
           '<!doctype html><html><body style="background:#0d1018;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh"><div><h2>Готово!</h2><p>Эту вкладку можно закрыть и вернуться в Volna.</p></div></body></html>'
         );
+      }
+
+      if (path === '/auth/complete-gender' && req.method === 'POST') {
+        const body = (await req.json().catch(() => ({}))) as { nonce?: string; gender?: string };
+        const nonce = (body.nonce || '').trim();
+        const gender = sanitizeGender(body.gender);
+        if (!nonce || !gender) return json({ error: 'Выберите пол' }, 400);
+        const row = await env.DB.prepare(
+          'SELECT nonce, user_id FROM auth_nonces WHERE nonce = ? AND token IS NULL AND user_id IS NOT NULL AND expires_at > ?'
+        ).bind(nonce, now).first<{ nonce: string; user_id: string }>();
+        if (!row) return json({ error: 'Сессия входа истекла' }, 400);
+        await env.DB.prepare('UPDATE users SET gender = ? WHERE id = ?').bind(gender, row.user_id).run();
+        const token = await signJwt(row.user_id, env.JWT_SECRET);
+        await env.DB.prepare('UPDATE auth_nonces SET token = ? WHERE nonce = ?').bind(token, nonce).run();
+        return json({ ok: true });
       }
 
       if (path === '/auth/poll' && req.method === 'GET') {
@@ -1863,7 +1953,7 @@ export default {
           return '';
         };
         const profiles = rows.map((u) => {
-          let likedArr: Array<{ title?: string; artist?: string; source?: string }> = [];
+          let likedArr: Array<{ title?: string; artist?: string; artists?: Array<{ name?: string } | string>; source?: string }> = [];
           try {
             const rawJson = u.chunk0_tracks || u.liked_tracks_json || '[]';
             const parsed = JSON.parse(rawJson);
@@ -1884,11 +1974,16 @@ export default {
             if (v > topPct) { topPlatform = k; topPct = v; }
           }
           const topPlatformPct = totalSrc > 0 ? Math.round((topPct / totalSrc) * 100) : 0;
-          const favTracks = likedArr.slice(0, 5).map((t) => ({
-            title: String(t?.title || 'Без названия').slice(0, 80),
-            artist: String(t?.artist || '').slice(0, 60),
-            source: String(t?.source || '').toLowerCase(),
-          }));
+          const favTracks = likedArr.slice(0, 5).map((t) => {
+            const art = Array.isArray(t?.artists)
+              ? t.artists.map((a) => (typeof a === 'string' ? a : String(a?.name || ''))).filter(Boolean).join(', ')
+              : String(t?.artist || '');
+            return {
+              title: String(t?.title || 'Без названия').slice(0, 80),
+              artist: art.slice(0, 60),
+              source: String(t?.source || '').toLowerCase(),
+            };
+          });
           return {
             id: u.id,
             username: u.username,
