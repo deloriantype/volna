@@ -2600,6 +2600,25 @@ async fn get_lyrics(
     let settings = state.settings.lock().unwrap().clone();
     let sc_c = state.sc_client.lock().unwrap().clone();
     let mut sp_plain_fallback: Option<LyricsData> = None;
+    let mut lrclib_plain_fallback: Option<LyricsData> = None;
+
+    // 0. Priority LRCLIB when enabled (default: true)
+    if settings.prefer_lrclib_lyrics {
+        if let Some(lrc) = yandex::get_lrclib_lyrics(
+            &state.ym_client,
+            &sc_c,
+            &title,
+            &artist,
+            duration_ms,
+        )
+        .await
+        {
+            if lrc.synced && !lrc.lines.is_empty() {
+                return Ok(Some(lrc));
+            }
+            lrclib_plain_fallback = Some(lrc);
+        }
+    }
 
     // 1. Native Spotify synced color-lyrics when playing a Spotify track
     if track_id.starts_with("sp:") && spotify_user_auth_present(&settings) {
@@ -2621,17 +2640,21 @@ async fn get_lyrics(
     if !settings.yandex_token.trim().is_empty() {
         if !track_id.starts_with("sc:") && !track_id.starts_with("sp:") {
             direct_ym_checked = true;
-            if let Some(found) = yandex::get_lyrics_with_duration(
-                &state.ym_client,
-                &sc_c,
-                &settings.yandex_token,
-                &track_id,
-                &title,
-                &artist,
-                duration_ms,
-            )
-            .await
-            {
+            let ym_found = if settings.prefer_lrclib_lyrics {
+                yandex::get_yandex_only_lyrics(&state.ym_client, &settings.yandex_token, &track_id).await
+            } else {
+                yandex::get_lyrics_with_duration(
+                    &state.ym_client,
+                    &sc_c,
+                    &settings.yandex_token,
+                    &track_id,
+                    &title,
+                    &artist,
+                    duration_ms,
+                )
+                .await
+            };
+            if let Some(found) = ym_found {
                 return Ok(Some(found));
             }
         } else {
@@ -2652,14 +2675,10 @@ async fn get_lyrics(
                             || best.duration_ms == 0
                             || best.duration_ms.abs_diff(target_dur) <= 6000;
                         if dur_ok {
-                            if let Some(ym_lyr) = yandex::get_lyrics_with_duration(
+                            if let Some(ym_lyr) = yandex::get_yandex_only_lyrics(
                                 &state.ym_client,
-                                &sc_c,
                                 &settings.yandex_token,
                                 &best.id,
-                                &title,
-                                &artist,
-                                duration_ms,
                             )
                             .await
                             {
@@ -2674,8 +2693,14 @@ async fn get_lyrics(
         }
     }
 
-    // 3. LRCLIB (duration-aware) + Genius fallback
-    if !direct_ym_checked {
+    // 3. LRCLIB (when not already checked in step 0) or plain LRCLIB fallback
+    if settings.prefer_lrclib_lyrics {
+        if let Some(plain_lrc) = lrclib_plain_fallback {
+            if !track_id.starts_with("sc:") {
+                return Ok(Some(plain_lrc));
+            }
+        }
+    } else if !direct_ym_checked {
         if let Some(found) = yandex::get_lyrics_with_duration(
             &state.ym_client,
             &sc_c,

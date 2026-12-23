@@ -212,6 +212,7 @@ export interface AppSettings {
   lyrics_style: 'grad' | 'apple' | 'neon' | 'chrome' | 'hl';
   lyrics_blur_focus: boolean;
   lyrics_offset_ms: number;
+  prefer_lrclib_lyrics?: boolean;
   player_glow: boolean;
   accent_borders: boolean;
   progress_bg: boolean;

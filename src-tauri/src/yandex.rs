@@ -1470,59 +1470,59 @@ fn is_promo_lyrics(raw: &str, lines: &[LyricsLine]) -> bool {
     PROMO_MARKERS.iter().any(|m| joined.contains(m))
 }
 
-pub async fn get_lyrics_with_duration(
+pub async fn get_yandex_only_lyrics(
     client: &reqwest::Client,
-    fallback_client: &reqwest::Client,
     token: &str,
     track_id: &str,
+) -> Option<LyricsData> {
+    if token.is_empty() || track_id.starts_with("sc:") || track_id.starts_with("sp:") {
+        return None;
+    }
+    let ts = chrono::Utc::now().timestamp();
+    let msg = format!("{track_id}{ts}");
+    let mut mac = Hmac::<Sha256>::new_from_slice(LYRICS_SECRET).ok()?;
+    mac.update(msg.as_bytes());
+    let sig = base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
+    let resp = client
+        .get(format!("{YM_API}/tracks/{track_id}/lyrics"))
+        .header("Authorization", auth_header(token))
+        .query(&[
+            ("format", "LRC"),
+            ("timeStamp", &ts.to_string()),
+            ("sign", &sig),
+        ])
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let json: Value = resp.json().await.ok()?;
+    let dl = json
+        .get("result")
+        .and_then(|r| r.get("downloadUrl"))
+        .and_then(|u| u.as_str())?;
+    let lrc_resp = client.get(dl).send().await.ok()?;
+    let lrc_text = lrc_resp.text().await.ok()?;
+    let lines = parse_lrc(&lrc_text);
+    if !lines.is_empty() && !is_promo_lyrics(&lrc_text, &lines) {
+        return Some(LyricsData {
+            synced: true,
+            lines,
+            plain: Some(lrc_text),
+            source: "yandex".to_string(),
+        });
+    }
+    None
+}
+
+pub async fn get_lrclib_lyrics(
+    client: &reqwest::Client,
+    fallback_client: &reqwest::Client,
     title: &str,
     artist: &str,
     duration_ms: Option<u64>,
 ) -> Option<LyricsData> {
-    if !token.is_empty() && !track_id.starts_with("sc:") && !track_id.starts_with("sp:") {
-        let ts = chrono::Utc::now().timestamp();
-        let msg = format!("{track_id}{ts}");
-        if let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(LYRICS_SECRET) {
-            mac.update(msg.as_bytes());
-            let sig = base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
-            let resp = client
-                .get(format!("{YM_API}/tracks/{track_id}/lyrics"))
-                .header("Authorization", auth_header(token))
-                .query(&[
-                    ("format", "LRC"),
-                    ("timeStamp", &ts.to_string()),
-                    ("sign", &sig),
-                ])
-                .send()
-                .await;
-
-            if let Ok(r) = resp {
-                if r.status().is_success() {
-                    if let Ok(json) = r.json::<Value>().await {
-                        if let Some(dl) = json
-                            .get("result")
-                            .and_then(|r| r.get("downloadUrl"))
-                            .and_then(|u| u.as_str())
-                        {
-                            if let Ok(lrc_resp) = client.get(dl).send().await {
-                                if let Ok(lrc_text) = lrc_resp.text().await {
-                                    let lines = parse_lrc(&lrc_text);
-                                    if !lines.is_empty() && !is_promo_lyrics(&lrc_text, &lines) {
-                                        return Some(LyricsData {
-                                            synced: true,
-                                            lines,
-                                            plain: Some(lrc_text),
-                                            source: "yandex".to_string(),
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     let clean_title = clean_lyrics_query(title);
     let clean_artist = clean_lyrics_query(artist);
@@ -1678,6 +1678,21 @@ pub async fn get_lyrics_with_duration(
     }
 
     None
+}
+
+pub async fn get_lyrics_with_duration(
+    client: &reqwest::Client,
+    fallback_client: &reqwest::Client,
+    token: &str,
+    track_id: &str,
+    title: &str,
+    artist: &str,
+    duration_ms: Option<u64>,
+) -> Option<LyricsData> {
+    if let Some(ym) = get_yandex_only_lyrics(client, token, track_id).await {
+        return Some(ym);
+    }
+    get_lrclib_lyrics(client, fallback_client, title, artist, duration_ms).await
 }
 
 fn clean_lyrics_query(s: &str) -> String {

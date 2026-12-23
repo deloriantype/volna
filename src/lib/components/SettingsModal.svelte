@@ -1077,6 +1077,20 @@
             <span><b>Скрывать всплывающие ачивки</b> (собираются в уведомлениях 🔔 сверху, без баннера)</span>
           </label>
 
+          <label class="chk" style="margin-top:6px">
+            <input
+              type="checkbox"
+              checked={draft.prefer_lrclib_lyrics ?? true}
+              onchange={(e) => {
+                if (!draft) return;
+                const val = (e.currentTarget as HTMLInputElement).checked;
+                draft = { ...draft, prefer_lrclib_lyrics: val };
+                player.saveSettings(draft);
+              }}
+            />
+            <span><b>Приоритетно брать текст песен из LRCLIB</b> (синхронизированные тексты из открытой базы в первую очередь)</span>
+          </label>
+
           <div class="hint">
             Яндекс Музыка всегда работает напрямую. Для SoundCloud / Spotify / Deezer при пустом поле ручного прокси автоматически используется встроенный DPI-обход Volna (ручной прокси имеет приоритет).
           </div>
