@@ -3,6 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { player, formatTime, type Track } from '../stores/player.svelte';
+  import { cloud } from '../stores/cloud.svelte';
   import { thumbCover } from '../utils/covers';
   import LikeButton from './LikeButton.svelte';
 
@@ -194,6 +195,19 @@
         </div>
       {/if}
     </div>
+    {#if cloud.jamCode}
+      <button
+        class="btn-ghost act"
+        style="width:auto;padding:0 6px;font-size:10.5px;font-weight:700"
+        title="Добавить в очередь Jam"
+        onclick={(e) => {
+          e.stopPropagation();
+          cloud.addToJamQueue(track);
+        }}
+      >
+        + Jam
+      </button>
+    {/if}
     {#if player.addons.copy_track_name.enabled}
       <button class="btn-ghost act" class:anim-done={copied} title="Копировать название" onclick={copyName}>
         {#if copied}<Check size={14} />{:else}<Copy size={14} />{/if}

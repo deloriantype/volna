@@ -805,6 +805,26 @@ async fn get_album_detail(
     album_id: String,
 ) -> Result<AlbumDetail, String> {
     let mut settings = state.settings.lock().unwrap().clone();
+    if album_id.starts_with("sc_likes:") {
+        let (sc_c, sc_alt) = sc_clients(&state);
+        if settings.soundcloud_client_id.is_empty() {
+            if let Ok(cid) = soundcloud::discover_client_id(&sc_c).await {
+                settings.soundcloud_client_id = cid.clone();
+                let mut s = state.settings.lock().unwrap();
+                s.soundcloud_client_id = cid;
+                let _ = state.db.save_settings(&s);
+            }
+        }
+        return soundcloud::get_user_likes_as_album(
+            &sc_c,
+            Some(&sc_alt),
+            &settings.soundcloud_client_id,
+            &settings.soundcloud_oauth_token,
+            &album_id,
+        )
+        .await
+        .map_err(|e| e.to_string());
+    }
     if album_id.starts_with("scpl:") {
         let sc_c = state.sc_client.lock().unwrap().clone();
         if settings.soundcloud_client_id.is_empty() {
@@ -6806,20 +6826,46 @@ async fn resolve_external_url(
         },
         ParsedDeepLink::SoundCloudUrl(sc_url) => {
             let (sc_c, sc_alt) = sc_clients(&state);
+            let clean_sc = sc_url.split('?').next().unwrap_or(&sc_url).trim_end_matches('/');
+            let is_likes_url = clean_sc.ends_with("/likes");
+            let resolve_target = if is_likes_url {
+                clean_sc.trim_end_matches("/likes").to_string()
+            } else {
+                sc_url.clone()
+            };
             let val = soundcloud::resolve_url(
                 &sc_c,
                 Some(&sc_alt),
                 &settings.soundcloud_client_id,
                 &settings.soundcloud_oauth_token,
-                &sc_url,
+                &resolve_target,
             )
             .await
             .map_err(|e| format!("Не удалось открыть ссылку SoundCloud: {e}"))?;
             let kind = val.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+            if is_likes_url && kind == "user" {
+                let id = val
+                    .get("id")
+                    .and_then(|x| x.as_u64())
+                    .map(|n| n.to_string())
+                    .ok_or_else(|| "Не удалось определить ID пользователя SoundCloud".to_string())?;
+                return Ok(DeepLinkTarget::Album {
+                    album_id: format!("sc_likes:{id}"),
+                });
+            }
             if kind == "track" {
                 let track = soundcloud::parse_sc_track(&val)
                     .ok_or_else(|| "Не удалось разобрать трек SoundCloud".to_string())?;
                 Ok(DeepLinkTarget::Track { track })
+            } else if kind == "playlist" {
+                let id = val
+                    .get("id")
+                    .and_then(|x| x.as_u64())
+                    .map(|n| n.to_string())
+                    .ok_or_else(|| "Не удалось определить ID плейлиста SoundCloud".to_string())?;
+                Ok(DeepLinkTarget::Album {
+                    album_id: format!("scpl:{id}"),
+                })
             } else if kind == "user" {
                 let id = val
                     .get("id")
@@ -6831,7 +6877,7 @@ async fn resolve_external_url(
                     artist_id: id,
                 })
             } else {
-                Err("Поддерживаются ссылки SoundCloud на трек или артиста".into())
+                Err("Поддерживаются ссылки SoundCloud на трек, плейлист, лайки или артиста".into())
             }
         }
     }

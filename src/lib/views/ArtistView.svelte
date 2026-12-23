@@ -371,6 +371,17 @@
               <Play size={16} fill="currentColor" /> Слушать популярное
             </button>
           {/if}
+          {#if detail.source === 'soundcloud'}
+            <button
+              type="button"
+              class="follow-btn p-soundcloud"
+              onclick={() => detail && player.openAlbum(`sc_likes:${detail.id}`)}
+              title="Открыть и слушать публичные лайки этого пользователя SoundCloud"
+            >
+              <Heart size={15} />
+              <span>Лайки пользователя</span>
+            </button>
+          {/if}
           <button
             type="button"
             class="follow-btn p-{detail.source}"

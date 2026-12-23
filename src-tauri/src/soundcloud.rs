@@ -1341,6 +1341,99 @@ pub async fn get_playlist_as_album(
     Ok(AlbumDetail { album, tracks })
 }
 
+pub async fn get_user_likes_as_album(
+    client: &reqwest::Client,
+    alt_client: Option<&reqwest::Client>,
+    client_id: &str,
+    oauth_token: &str,
+    user_id: &str,
+) -> Result<AlbumDetail> {
+    let clean_uid = user_id.trim_start_matches("sc_likes:").trim();
+    let mut active_cid = client_id.to_string();
+    if active_cid.trim().is_empty() {
+        if let Ok(found) = discover_client_id(client).await {
+            active_cid = found;
+        } else if let Some(alt) = alt_client {
+            if let Ok(found) = discover_client_id(alt).await {
+                active_cid = found;
+            }
+        }
+    }
+
+    let send_get = |c: &reqwest::Client, url: &str, cid_val: &str, limit: Option<&str>| {
+        let mut r = c.get(url).query(&[("client_id", cid_val)]);
+        if let Some(lim) = limit {
+            r = r.query(&[("limit", lim)]);
+        }
+        if !oauth_token.trim().is_empty() {
+            r = r.header("Authorization", format!("OAuth {oauth_token}"));
+        }
+        r
+    };
+
+    let user_url = format!("{SC_API_V2}/users/{clean_uid}");
+    let mut api_client = client;
+    let mut u_resp = send_get(api_client, &user_url, &active_cid, None).send().await;
+    if u_resp.is_err() {
+        if let Some(alt) = alt_client {
+            api_client = alt;
+            u_resp = send_get(api_client, &user_url, &active_cid, None).send().await;
+        }
+    }
+    let mut username = format!("User {clean_uid}");
+    let mut avatar_url: Option<String> = None;
+    if let Ok(resp) = u_resp {
+        if resp.status().is_success() {
+            if let Ok(ujson) = resp.json::<Value>().await {
+                if let Some(name) = ujson.get("username").and_then(|v| v.as_str()) {
+                    if !name.trim().is_empty() {
+                        username = name.trim().to_string();
+                    }
+                }
+                avatar_url = ujson
+                    .get("avatar_url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.replace("-large.", "-t500x500."));
+            }
+        }
+    }
+
+    let likes_url = format!("{SC_API_V2}/users/{clean_uid}/track_likes");
+    let mut l_resp = send_get(api_client, &likes_url, &active_cid, Some("100")).send().await?;
+    if l_resp.status().as_u16() == 401 || l_resp.status().as_u16() == 403 {
+        if let Ok(fresh_cid) = discover_client_id(api_client).await {
+            active_cid = fresh_cid;
+            l_resp = send_get(api_client, &likes_url, &active_cid, Some("100")).send().await?;
+        }
+    }
+    if !l_resp.status().is_success() {
+        return Err(anyhow!("SoundCloud user likes HTTP {}", l_resp.status()));
+    }
+    let ljson = l_resp.json::<Value>().await?;
+    let mut tracks = Vec::new();
+    if let Some(coll) = ljson.get("collection").and_then(|v| v.as_array()) {
+        for item in coll {
+            let t_val = item.get("track").unwrap_or(item);
+            if let Some(t) = parse_sc_track(t_val) {
+                tracks.push(t);
+            }
+        }
+    }
+
+    let album = Album {
+        id: format!("sc_likes:{clean_uid}"),
+        title: format!("Лайки {username}"),
+        artist_name: Some(username),
+        year: None,
+        release_date: None,
+        genre: Some("Лайки SoundCloud".to_string()),
+        cover_url: avatar_url,
+        label: None,
+    };
+
+    Ok(AlbumDetail { album, tracks })
+}
+
 pub async fn search_artist_id(
     client: &reqwest::Client,
     client_id: &str,

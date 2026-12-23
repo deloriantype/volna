@@ -413,7 +413,6 @@
     role="dialog"
     tabindex="-1"
     onclick={() => (menuOpen = false)}
-    onwheel={onFsWheel}
     onkeydown={(e) => { if (e.key === 'Escape') player.fullscreenOpen = false; }}
   >
     {#if bgMode === 'cover' && track.cover_url}
@@ -729,7 +728,7 @@
         </div>
       </div>
 
-      <div class="fs-am-vol" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <div class="fs-am-vol" role="presentation" onclick={(e) => e.stopPropagation()} onwheel={onFsWheel}>
         <button
           type="button"
           class="vol-icon-btn"

@@ -2014,6 +2014,19 @@ export default {
         return json({ ok: true });
       }
 
+      const admPlSetCover = path.match(/^\/admin\/playlists\/([a-zA-Z0-9_-]+)\/set-cover$/);
+      if (admPlSetCover && req.method === 'POST') {
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json().catch(() => ({}))) as { cover_url?: string };
+        const raw = typeof body.cover_url === 'string' ? body.cover_url.trim() : '';
+        const clean = raw === '' ? '' : sanitizeAvatarUrl(raw);
+        if (clean === null) {
+          return json({ error: 'Некорректная обложка (нужен https:// или картинка до 100 КБ)' }, 400);
+        }
+        await env.DB.prepare('UPDATE community_playlists SET cover_url = ? WHERE id = ?').bind(clean, admPlSetCover[1]).run();
+        return json({ ok: true });
+      }
+
       const admPlDel = path.match(/^\/admin\/playlists\/([a-zA-Z0-9_-]+)$/);
       if (admPlDel && req.method === 'DELETE') {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
@@ -2861,6 +2874,7 @@ export class JamRoom {
   private remoteStates = new Map<string, { state: unknown; updatedAt: number; username: string }>();
   private allowedCallUserId = '';
   private chatHistory: { id: string; name: string; text: string; isHost: boolean; ts: number }[] = [];
+  private jamQueue: unknown[] = [];
   private roomState: {
     track: unknown | null;
     isPlaying: boolean;
@@ -3154,7 +3168,7 @@ export class JamRoom {
     this.sessions.set(server, { id: memberId, userId, name, isHost, isCreator });
 
     server.send(JSON.stringify({ type: 'welcome', memberId, isHost, isCreator }));
-    server.send(JSON.stringify({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() }));
+    server.send(JSON.stringify({ type: 'state', ...this.roomState, queue: this.jamQueue, serverNowMs: Date.now(), members: this.memberList() }));
     if (this.chatHistory.length > 0) {
       server.send(JSON.stringify({ type: 'chat_history', messages: this.chatHistory }));
     }
@@ -3175,6 +3189,7 @@ export class JamRoom {
           memberId?: string;
           to?: string;
           data?: unknown;
+          index?: number;
         };
         const meta = this.sessions.get(server);
         if (!meta) return;
@@ -3243,6 +3258,38 @@ export class JamRoom {
           return;
         }
         const canControl = meta.isHost || this.roomState.allowGuestsControl;
+
+        if (msg.type === 'jam_queue_add' && msg.track) {
+          if (this.jamQueue.length < 100) {
+            this.jamQueue.push(msg.track);
+            this.broadcast({ type: 'jam_queue', queue: this.jamQueue });
+          }
+          return;
+        }
+        if (msg.type === 'jam_queue_remove' && typeof msg.index === 'number' && (canControl || meta.isCreator)) {
+          if (msg.index >= 0 && msg.index < this.jamQueue.length) {
+            this.jamQueue.splice(msg.index, 1);
+            this.broadcast({ type: 'jam_queue', queue: this.jamQueue });
+          }
+          return;
+        }
+        if (msg.type === 'jam_queue_play' && typeof msg.index === 'number' && (canControl || meta.isCreator)) {
+          if (msg.index >= 0 && msg.index < this.jamQueue.length) {
+            const [tr] = this.jamQueue.splice(msg.index, 1);
+            this.roomState.track = tr;
+            this.roomState.isPlaying = true;
+            this.roomState.positionSec = 0;
+            this.roomState.updatedAtMs = Date.now();
+            this.broadcast({ type: 'jam_queue', queue: this.jamQueue });
+            this.broadcast({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() });
+          }
+          return;
+        }
+        if (msg.type === 'jam_queue_clear' && (meta.isHost || meta.isCreator)) {
+          this.jamQueue = [];
+          this.broadcast({ type: 'jam_queue', queue: this.jamQueue });
+          return;
+        }
 
         if (msg.type === 'set_guest_control' && meta.isHost) {
           this.roomState.allowGuestsControl = !!msg.allowGuestsControl;

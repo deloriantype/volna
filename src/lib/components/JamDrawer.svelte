@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, Radio, Copy, LogOut, Users, MessageCircle, Send, Mic, MicOff } from 'lucide-svelte';
+  import { X, Radio, Copy, LogOut, Users, MessageCircle, Send, Mic, MicOff, ListMusic, Plus, Trash2 } from 'lucide-svelte';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { cloud } from '../stores/cloud.svelte';
   import { player } from '../stores/player.svelte';
@@ -94,7 +94,15 @@
         class:active={cloud.jamActiveTab === 'members'}
         onclick={() => (cloud.jamActiveTab = 'members')}
       >
-        <Users size={13} /> Участники ({cloud.jamMembers.length})
+        <Users size={13} /> ({cloud.jamMembers.length})
+      </button>
+      <button
+        type="button"
+        class="jd-tab"
+        class:active={cloud.jamActiveTab === 'queue'}
+        onclick={() => (cloud.jamActiveTab = 'queue')}
+      >
+        <ListMusic size={13} /> Очередь ({cloud.jamQueue.length})
       </button>
       <button
         type="button"
@@ -111,6 +119,62 @@
         {/if}
       </button>
     </div>
+
+    {#if cloud.jamActiveTab === 'queue'}
+      <div class="jd-queue-wrap">
+        <div class="jd-q-actions">
+          {#if player.currentTrack}
+            <button
+              type="button"
+              class="jd-btn"
+              style="flex:1;justify-content:center"
+              onclick={() => player.currentTrack && cloud.addToJamQueue(player.currentTrack)}
+            >
+              <Plus size={13} /> Текущий трек
+            </button>
+          {/if}
+          {#if cloud.jamQueue.length > 0 && (cloud.jamIsHost || cloud.jamMembers.some((m) => m.id === cloud.jamMemberId && m.isCreator))}
+            <button
+              type="button"
+              class="jd-btn"
+              onclick={() => cloud.clearJamQueue()}
+              title="Очистить очередь"
+            >
+              <Trash2 size={13} />
+            </button>
+          {/if}
+        </div>
+        <div class="jd-q-list">
+          {#if cloud.jamQueue.length === 0}
+            <div class="jd-chat-empty">Очередь комнаты пуста. Нажми «+ Jam» на любом треке.</div>
+          {:else}
+            {#each cloud.jamQueue as qt, idx (`${qt.source}:${qt.id}:${idx}`)}
+              <div class="jd-q-row">
+                <button
+                  type="button"
+                  class="jd-q-play"
+                  onclick={() => cloud.playFromJamQueue(idx)}
+                  title="Включить сейчас"
+                >
+                  <span class="jd-q-title">{qt.title}</span>
+                  <span class="jd-q-art">{qt.artists.map((a) => a.name).join(', ')}</span>
+                </button>
+                {#if cloud.jamIsHost || cloud.jamAllowGuestsControl || cloud.jamMembers.some((m) => m.id === cloud.jamMemberId && m.isCreator)}
+                  <button
+                    type="button"
+                    class="jd-kick"
+                    onclick={() => cloud.removeFromJamQueue(idx)}
+                    title="Убрать"
+                  >
+                    ×
+                  </button>
+                {/if}
+              </div>
+            {/each}
+          {/if}
+        </div>
+      </div>
+    {/if}
 
     {#if cloud.jamActiveTab === 'members'}
       {#if cloud.jamIsHost}
@@ -370,4 +434,17 @@
     border-color: rgba(248, 113, 113, 0.6);
     color: #fecaca;
   }
+  .jd-queue-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .jd-q-actions { display: flex; gap: 6px; }
+  .jd-q-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+  .jd-q-row {
+    display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 10px;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06);
+  }
+  .jd-q-play {
+    flex: 1; min-width: 0; background: none; border: none; color: #fff; text-align: left;
+    cursor: pointer; display: flex; flex-direction: column; gap: 1px; padding: 0;
+  }
+  .jd-q-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jd-q-art { font-size: 10.5px; color: rgba(255,255,255,0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

@@ -352,7 +352,78 @@
 </script>
 
 <div class="comm-view">
-  {#if cloud.viewingProfile}
+  {#if cloud.activeCommunityPlaylist}
+    {@const apl = cloud.activeCommunityPlaylist}
+    <div class="prof-view">
+      <button type="button" class="sec-btn back-btn" onclick={() => (cloud.activeCommunityPlaylist = null)}>
+        <ArrowLeft size={14} /> Назад к плейлистам
+      </button>
+
+      <div class="comm-hero liquid-glass">
+        <div class="user-row" style="width:100%;align-items:flex-start">
+          <div class="u-av lg" style="border-radius:16px">
+            {#if apl.cover_url}
+              <img src={apl.cover_url} alt={apl.title} />
+            {:else}
+              <span>♫</span>
+            {/if}
+          </div>
+          <div style="flex:1;min-width:200px">
+            <div class="kicker">ПЛЕЙЛИСТ СООБЩЕСТВА</div>
+            <h1 style="margin:2px 0">{apl.title}</h1>
+            <div class="u-sub">
+              от <button type="button" class="author-link" onclick={() => { cloud.activeCommunityPlaylist = null; cloud.openUserProfile(apl.author_id); }}>{apl.author_name}</button> • {apl.tracks.length} треков • ♥ {apl.likes_count}
+            </div>
+            {#if apl.description}
+              <div class="u-sub" style="margin-top:4px;color:rgba(255,255,255,0.8)">{apl.description}</div>
+            {/if}
+            {#if apl.tags.length > 0}
+              <div class="pl-tags" style="margin-top:8px">
+                {#each apl.tags as tg}
+                  <span class="tag-pill">#{tg}</span>
+                {/each}
+              </div>
+            {/if}
+            <div class="user-btns" style="margin-top:12px">
+              <button
+                type="button"
+                class="cta sm"
+                disabled={apl.tracks.length === 0}
+                onclick={() => player.playTrack(apl.tracks[0], apl.tracks, 0, false)}
+              >
+                <Play size={14} fill="currentColor" /> Слушать
+              </button>
+              <button
+                type="button"
+                class="sec-btn"
+                disabled={apl.tracks.length === 0}
+                onclick={() => {
+                  const shuf = [...apl.tracks].sort(() => Math.random() - 0.5);
+                  player.playTrack(shuf[0], shuf, 0, false);
+                }}
+              >
+                Перемешать
+              </button>
+              <button type="button" class="sec-btn" onclick={() => cloud.toggleLikePlaylist(apl.id)}>
+                <Heart size={14} /> {apl.likes_count}
+              </button>
+              <button type="button" class="sec-btn" onclick={() => cloud.saveCommunityPlaylist(apl.id)}>
+                <BookmarkPlus size={14} /> К себе
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section class="prof-sec">
+        <div class="tracks-list">
+          {#each apl.tracks as track, i (`${track.source}:${track.id}:${i}`)}
+            <TrackRow {track} index={i} list={apl.tracks} />
+          {/each}
+        </div>
+      </section>
+    </div>
+  {:else if cloud.viewingProfile}
     {@const prof = cloud.viewingProfile}
     <div class="prof-view">
       <button type="button" class="sec-btn back-btn" onclick={() => (cloud.viewingProfile = null)}>
@@ -816,17 +887,17 @@
     <div class="pl-grid">
       {#each visiblePlaylists as pl (pl.id)}
         <div class="pl-card liquid-glass">
-          <div class="pl-cov">
+          <div class="pl-cov" role="button" tabindex="0" onclick={() => cloud.openCommunityPlaylist(pl.id)} onkeydown={(e) => e.key === 'Enter' && cloud.openCommunityPlaylist(pl.id)} style="cursor:pointer">
             {#if pl.cover_url}
               <img src={pl.cover_url} alt={pl.title} loading="lazy" />
             {:else}
               <div class="no-cov">♫</div>
             {/if}
-            <button type="button" class="pl-play" onclick={() => cloud.playCommunityPlaylist(pl.id)} title="Слушать">
+            <button type="button" class="pl-play" onclick={(e) => { e.stopPropagation(); cloud.playCommunityPlaylist(pl.id); }} title="Слушать">
               <Play size={18} fill="currentColor" />
             </button>
           </div>
-          <div class="pl-title" title={pl.title}>{pl.title}</div>
+          <div class="pl-title" role="button" tabindex="0" onclick={() => cloud.openCommunityPlaylist(pl.id)} onkeydown={(e) => e.key === 'Enter' && cloud.openCommunityPlaylist(pl.id)} style="cursor:pointer" title={pl.title}>{pl.title}</div>
           <div class="pl-author">
             от <button type="button" class="author-link" onclick={() => cloud.openUserProfile(pl.author_id)}>{pl.author_name}</button> • {pl.track_count} треков
           </div>

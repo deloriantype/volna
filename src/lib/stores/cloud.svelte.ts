@@ -173,8 +173,20 @@ class CloudStore {
   jamMembers = $state<JamMember[]>([]);
   jamCurrentTrack = $state<Track | null>(null);
   jamMessages = $state<JamChatMessage[]>([]);
+  jamQueue = $state<Track[]>([]);
   jamUnread = $state<number>(0);
-  jamActiveTab = $state<'members' | 'chat'>('members');
+  jamActiveTab = $state<'members' | 'queue' | 'chat'>('members');
+  activeCommunityPlaylist = $state<{
+    id: string;
+    title: string;
+    author_id: string;
+    author_name: string;
+    description: string;
+    cover_url: string;
+    tags: string[];
+    likes_count: number;
+    tracks: Track[];
+  } | null>(null);
   jamMicOn = $state<boolean>(false);
   jamSpeakerName = $state<string>('');
   private jamMicStream: MediaStream | null = null;
@@ -1005,6 +1017,30 @@ class CloudStore {
     }
   }
 
+  async openCommunityPlaylist(plId: string) {
+    try {
+      const res = await this.req<{ playlist: CommunityPlaylistSummary & { tracks_json: string } }>(
+        `/playlists/${plId}`
+      );
+      const tracks = JSON.parse(res.playlist.tracks_json || '[]') as Track[];
+      let tags: string[] = [];
+      try { tags = JSON.parse(res.playlist.tags_json || '[]'); } catch {}
+      this.activeCommunityPlaylist = {
+        id: res.playlist.id,
+        title: res.playlist.title,
+        author_id: res.playlist.author_id,
+        author_name: res.playlist.author_name,
+        description: res.playlist.description || '',
+        cover_url: res.playlist.cover_url || '',
+        tags: Array.isArray(tags) ? tags : [],
+        likes_count: res.playlist.likes_count || 0,
+        tracks,
+      };
+    } catch (e) {
+      player.showToast(String(e));
+    }
+  }
+
   async playCommunityPlaylist(plId: string) {
     try {
       const res = await this.req<{ playlist: CommunityPlaylistSummary & { tracks_json: string } }>(
@@ -1484,6 +1520,7 @@ class CloudStore {
           fromId?: string;
           from?: string;
           data?: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
+          queue?: Track[];
         };
         if (msg.type === 'pong') {
           this.jamLastPongAt = Date.now();
@@ -1532,6 +1569,12 @@ class CloudStore {
         }
         if (msg.type === 'chat_history' && Array.isArray(msg.messages)) {
           this.jamMessages = msg.messages;
+        }
+        if (msg.type === 'jam_queue' && Array.isArray(msg.queue)) {
+          this.jamQueue = msg.queue;
+        }
+        if (Array.isArray(msg.queue)) {
+          this.jamQueue = msg.queue;
         }
         if (msg.type === 'chat' && msg.message) {
           this.jamMessages = [...this.jamMessages.slice(-49), msg.message];
@@ -2098,6 +2141,41 @@ class CloudStore {
     }
   }
 
+  addToJamQueue(track: Track) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const compact: Track = {
+      id: track.id,
+      source: track.source,
+      title: track.title,
+      version: track.version,
+      artists: track.artists.slice(0, 4),
+      album: track.album ? { id: track.album.id, title: track.album.title } : undefined,
+      cover_url: track.cover_url,
+      duration_ms: track.duration_ms,
+      explicit: track.explicit,
+      available: track.available,
+      share_url: track.share_url,
+      fckcensor_applied: !!track.fckcensor_applied,
+    };
+    this.ws.send(JSON.stringify({ type: 'jam_queue_add', track: compact }));
+    player.showToast(`Добавлено в очередь Jam: ${track.title}`);
+  }
+
+  removeFromJamQueue(index: number) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'jam_queue_remove', index }));
+  }
+
+  playFromJamQueue(index: number) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'jam_queue_play', index }));
+  }
+
+  clearJamQueue() {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify({ type: 'jam_queue_clear' }));
+  }
+
   leaveJam(silent = false) {
     this.stopJamCreatorMic();
     if (this.jamRemoteAudio) {
@@ -2124,6 +2202,7 @@ class CloudStore {
     this.jamIsHost = false;
     this.jamMembers = [];
     this.jamMessages = [];
+    this.jamQueue = [];
     this.jamUnread = 0;
     this.jamActiveTab = 'members';
     this.jamDrawerOpen = false;
