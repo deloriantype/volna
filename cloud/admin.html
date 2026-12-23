@@ -501,6 +501,14 @@ function renderOnlineChip(isOnline, jamCode) {
   return `${isOnline ? '<span class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.16)">● Онлайн</span>' : ''} ${jamCode ? `<span class="badge-chip" style="color:#d8b4fe;background:rgba(168,85,247,0.2)">🎧 ${esc(jamCode)}</span>` : ''}`;
 }
 
+function renderLiveActions(uid, isOnline, jamCode) {
+  if (!isOnline && !jamCode) return '';
+  return `<div class="row">
+    ${isOnline ? `<button class="accent" onclick="callUser('${esc(uid)}')">📞 Позвонить</button>` : ''}
+    ${jamCode ? `<a href="volna://jam/${esc(jamCode)}" style="text-decoration:none"><button type="button" class="accent">🎧 Зайти в Jam</button></a>` : ''}
+  </div>`;
+}
+
 async function loadUsers() {
   const q = document.getElementById('q').value.trim();
   const [data, onlineData] = await Promise.all([
@@ -557,10 +565,7 @@ async function loadUsers() {
           </div>
         </div>
         <div id="np_${esc(u.id)}">${renderNpPill(np)}</div>
-        ${(isOnline || jamCode) ? `<div class="row">
-          ${isOnline ? `<button class="accent" onclick="callUser('${esc(u.id)}')">📞 Позвонить</button>` : ''}
-          ${jamCode ? `<a href="volna://jam/${esc(jamCode)}" style="text-decoration:none"><button type="button" class="accent">🎧 Зайти в Jam</button></a>` : ''}
-        </div>` : ''}
+        <div id="liveact_${esc(u.id)}">${renderLiveActions(u.id, isOnline, jamCode)}</div>
         <details class="u-fold">
           <summary><span>🏷️ Роли и бейджи (${owned.size})</span><span class="muted">▾</span></summary>
           <div class="row">
@@ -932,7 +937,7 @@ async function setUserGender(uid, gender) {
     if (u) u.gender = gender;
     const tp = tinderList.find(x => x.id === uid);
     if (tp) tp.gender = gender;
-    renderUsers(window.__lastFilteredUsers || [...(window.__usersById?.values() || [])]);
+    await loadUsers();
     if (document.getElementById('tabTinder')?.style.display !== 'none') renderTinderCard();
   } catch (e) { toast('Ошибка: ' + e.message); }
 }
@@ -1428,13 +1433,14 @@ function startLiveWatcher() {
       }
       if (window.__usersById) {
         for (const uid of window.__usersById.keys()) {
+          const isOn = onlineSet.has(uid);
+          const jamCode = onlineMap[uid] && onlineMap[uid].jamCode ? onlineMap[uid].jamCode : '';
           const npEl = document.getElementById('np_' + uid);
           if (npEl) npEl.innerHTML = renderNpPill(nowPlaying[uid] || null);
           const onlEl = document.getElementById('onl_' + uid);
-          if (onlEl) {
-            const jamCode = onlineMap[uid] && onlineMap[uid].jamCode ? onlineMap[uid].jamCode : '';
-            onlEl.innerHTML = renderOnlineChip(onlineSet.has(uid), jamCode);
-          }
+          if (onlEl) onlEl.innerHTML = renderOnlineChip(isOn, jamCode);
+          const actEl = document.getElementById('liveact_' + uid);
+          if (actEl) actEl.innerHTML = renderLiveActions(uid, isOn, jamCode);
         }
       }
     } catch {}
