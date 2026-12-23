@@ -1,6 +1,219 @@
 import { ADMIN_HTML } from './adminHtml';
 import { MOD_HTML } from './modHtml';
 import { REMOTE_HTML } from './remoteHtml';
+import { APP_HTML } from './appHtml';
+
+const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1a1038"/>
+      <stop offset="50%" stop-color="#0d0e1a"/>
+      <stop offset="100%" stop-color="#1e1233"/>
+    </linearGradient>
+    <linearGradient id="wv" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="55%" stop-color="#ec4899"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <path d="M92 276 C140 160, 190 160, 232 256 C272 348, 316 348, 360 226 C384 162, 408 178, 424 236" fill="none" stroke="url(#wv)" stroke-width="44" stroke-linecap="round"/>
+  <circle cx="424" cy="236" r="20" fill="#38bdf8"/>
+</svg>`;
+
+const PWA_MANIFEST = JSON.stringify({
+  name: 'Volna',
+  short_name: 'Volna',
+  description: 'Volna — музыка, Jam, ЛС и Remote для ПК',
+  start_url: '/app',
+  scope: '/',
+  display: 'standalone',
+  orientation: 'portrait',
+  background_color: '#090b12',
+  theme_color: '#090b12',
+  icons: [
+    { src: '/app-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
+  ],
+});
+
+const SW_JS = `const CACHE = 'volna-pwa-v1';
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/app', '/manifest.webmanifest', '/app-icon.svg'])).catch(() => {}));
+  self.skipWaiting();
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(self.clients.claim());
+});
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.pathname.startsWith('/music/') || url.pathname.startsWith('/live/') || url.pathname.startsWith('/jam/')) return;
+  if (url.pathname === '/app' || url.pathname === '/manifest.webmanifest' || url.pathname === '/app-icon.svg') {
+    e.respondWith(fetch(e.request).then((r) => {
+      const cp = r.clone();
+      caches.open(CACHE).then((c) => c.put(e.request, cp)).catch(() => {});
+      return r;
+    }).catch(() => caches.match(e.request)));
+  }
+});`;
+
+let cachedScClientId = '';
+let cachedScClientIdAt = 0;
+
+async function getScClientId(): Promise<string> {
+  if (cachedScClientId && Date.now() - cachedScClientIdAt < 6 * 3600_000) {
+    return cachedScClientId;
+  }
+  try {
+    const page = await fetch('https://soundcloud.com', {
+      headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15' },
+    });
+    const htmlTxt = await page.text();
+    const scripts = [...htmlTxt.matchAll(/src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g)].map((m) => m[1]);
+    for (const sUrl of scripts.slice(-5).reverse()) {
+      try {
+        const js = await (await fetch(sUrl)).text();
+        const m = js.match(/client_id\s*:\s*"([a-zA-Z0-9]{24,40})"/);
+        if (m && m[1]) {
+          cachedScClientId = m[1];
+          cachedScClientIdAt = Date.now();
+          return cachedScClientId;
+        }
+      } catch {}
+    }
+  } catch {}
+  return cachedScClientId;
+}
+
+const AUDIUS_HOSTS = [
+  'https://discoveryprovider.audius.co',
+  'https://discoveryprovider2.audius.co',
+  'https://api.audius.co',
+];
+
+async function searchAudiusTracks(q: string, limit = 15): Promise<Array<Record<string, unknown>>> {
+  for (const host of AUDIUS_HOSTS) {
+    try {
+      const r = await fetch(`${host}/v1/tracks/search?query=${encodeURIComponent(q)}&limit=${limit}&app_name=volna`);
+      if (!r.ok) continue;
+      const d = (await r.json()) as { data?: Array<Record<string, unknown>> };
+      if (!Array.isArray(d.data)) continue;
+      return d.data.map((t) => {
+        const u = (t.user || {}) as Record<string, unknown>;
+        const art = (t.artwork || {}) as Record<string, unknown>;
+        const cover = String(art['480x480'] || art['150x150'] || art['1000x1000'] || '');
+        const artistName = String(u.name || u.handle || 'Unknown');
+        return {
+          id: `aud:${t.id}`,
+          source: 'soundcloud',
+          title: String(t.title || 'Untitled'),
+          artist: artistName,
+          artists: [{ id: String(u.id || ''), name: artistName }],
+          cover_url: cover,
+          duration_ms: Math.round(Number(t.duration || 0) * 1000),
+          play_count: Number(t.play_count || 0),
+        };
+      });
+    } catch {}
+  }
+  return [];
+}
+
+async function searchSoundCloudTracks(q: string, limit = 15): Promise<Array<Record<string, unknown>>> {
+  const cid = await getScClientId();
+  if (!cid) return [];
+  try {
+    const r = await fetch(
+      `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${encodeURIComponent(cid)}&limit=${limit}`
+    );
+    if (!r.ok) return [];
+    const d = (await r.json()) as { collection?: Array<Record<string, unknown>> };
+    if (!Array.isArray(d.collection)) return [];
+    return d.collection
+      .filter((t) => t && t.id && t.title)
+      .map((t) => {
+        const u = (t.user || {}) as Record<string, unknown>;
+        const rawArt = String(t.artwork_url || u.avatar_url || '');
+        const cover = rawArt ? rawArt.replace('-large.', '-t500x500.') : '';
+        const artistName = String(u.username || 'Unknown');
+        return {
+          id: `sc:${t.id}`,
+          source: 'soundcloud',
+          title: String(t.title || 'Untitled'),
+          artist: artistName,
+          artists: [{ id: String(u.id || ''), name: artistName }],
+          cover_url: cover,
+          duration_ms: Number(t.full_duration || t.duration || 0),
+          play_count: Number(t.playback_count || 0),
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+async function resolveScProgressiveUrl(rawId: string): Promise<string | null> {
+  const cid = await getScClientId();
+  if (!cid) return null;
+  try {
+    const r = await fetch(`https://api-v2.soundcloud.com/tracks/${encodeURIComponent(rawId)}?client_id=${encodeURIComponent(cid)}`);
+    if (!r.ok) return null;
+    const t = (await r.json()) as {
+      track_authorization?: string;
+      media?: { transcodings?: Array<{ url?: string; format?: { protocol?: string; mime_type?: string } }> };
+    };
+    const list = t.media?.transcodings || [];
+    const prog =
+      list.find((x) => x.format?.protocol === 'progressive' && (x.format?.mime_type || '').includes('mpeg')) ||
+      list.find((x) => x.format?.protocol === 'progressive');
+    if (!prog?.url) return null;
+    const sep = prog.url.includes('?') ? '&' : '?';
+    let trUrl = `${prog.url}${sep}client_id=${encodeURIComponent(cid)}`;
+    if (t.track_authorization) trUrl += `&track_authorization=${encodeURIComponent(t.track_authorization)}`;
+    const trResp = await fetch(trUrl);
+    if (!trResp.ok) return null;
+    const trJson = (await trResp.json()) as { url?: string };
+    return trJson.url || null;
+  } catch {
+    return null;
+  }
+}
+
+async function proxyAudioWithRange(targetUrl: string, req: Request): Promise<Response> {
+  const headers: Record<string, string> = {
+    'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15',
+  };
+  const rng = req.headers.get('Range');
+  if (rng) headers['Range'] = rng;
+  const upstream = await fetch(targetUrl, { headers, redirect: 'follow' });
+  const outHeaders = new Headers();
+  outHeaders.set('Content-Type', upstream.headers.get('Content-Type') || 'audio/mpeg');
+  outHeaders.set('Accept-Ranges', 'bytes');
+  outHeaders.set('Cache-Control', 'public, max-age=300');
+  outHeaders.set('Access-Control-Allow-Origin', '*');
+  const cl = upstream.headers.get('Content-Length');
+  if (cl) outHeaders.set('Content-Length', cl);
+  const cr = upstream.headers.get('Content-Range');
+  if (cr) outHeaders.set('Content-Range', cr);
+  return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
+}
+
+function parseLrcLines(lrc: string): Array<{ time_ms: number; text: string }> {
+  const out: Array<{ time_ms: number; text: string }> = [];
+  for (const rawLine of lrc.split(/\r?\n/)) {
+    const matches = [...rawLine.matchAll(/\[(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?\]/g)];
+    if (!matches.length) continue;
+    const text = rawLine.replace(/\[(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?\]/g, '').trim();
+    if (!text) continue;
+    for (const m of matches) {
+      const mins = Number(m[1] || 0);
+      const secs = Number(m[2] || 0);
+      const frac = m[3] ? Number(m[3].padEnd(3, '0').slice(0, 3)) : 0;
+      out.push({ time_ms: mins * 60_000 + secs * 1000 + frac, text });
+    }
+  }
+  out.sort((a, b) => a.time_ms - b.time_ms);
+  return out;
+}
 
 export interface Env {
   DB: D1Database;
@@ -1837,6 +2050,157 @@ export default {
         return html(REMOTE_HTML);
       }
 
+      // ── Volna Mobile Web App (iOS PWA) ──
+      if ((path === '/app' || path === '/app/') && req.method === 'GET') {
+        return html(APP_HTML);
+      }
+
+      if (path === '/manifest.webmanifest' && req.method === 'GET') {
+        return new Response(PWA_MANIFEST, {
+          headers: {
+            'Content-Type': 'application/manifest+json; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+            ...CORS,
+          },
+        });
+      }
+
+      if (path === '/app-icon.svg' && req.method === 'GET') {
+        return new Response(APP_ICON_SVG, {
+          headers: {
+            'Content-Type': 'image/svg+xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=86400',
+            ...CORS,
+          },
+        });
+      }
+
+      if (path === '/sw.js' && req.method === 'GET') {
+        return new Response(SW_JS, {
+          headers: {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            ...CORS,
+          },
+        });
+      }
+
+      // ── Personal Remote Control (per Volna ID) ──
+      if (path === '/me/remote/state' && req.method === 'GET') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const res = await getLiveHub(env).fetch(`https://hub/internal/remote-state?user_id=${encodeURIComponent(user.id)}`);
+        const data = await res.json().catch(() => ({ online: false, user_id: user.id, username: user.username, state: null }));
+        return json(data);
+      }
+
+      if (path === '/me/remote/cmd' && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
+        const body = (await req.json()) as { action?: string; value?: number };
+        const action = (body.action || '').trim();
+        const allowed = ['toggle_play', 'next', 'prev', 'seek', 'volume', 'like', 'dislike', 'mute'];
+        if (!allowed.includes(action)) return json({ error: 'Unknown remote action' }, 400);
+        const pushRes = await pushLiveHub(env, {
+          targetUserId: user.id,
+          onlyDesktop: true,
+          event: { type: 'remote_cmd', action, value: body.value },
+        });
+        return json({ ok: true, delivered: pushRes.delivered, user_id: user.id });
+      }
+
+      // ── Mobile Music Search, Stream Proxy (Range-capable for iOS) & Lyrics ──
+      if (path === '/music/search' && req.method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim();
+        if (!q) return json({ tracks: [] });
+        const [sc, aud] = await Promise.all([
+          searchSoundCloudTracks(q, 14),
+          searchAudiusTracks(q, 10),
+        ]);
+        const merged = [...sc, ...aud];
+        return json({ tracks: merged });
+      }
+
+      if (path === '/music/stream' && req.method === 'GET') {
+        const id = (url.searchParams.get('id') || '').trim();
+        const q = (url.searchParams.get('q') || '').trim();
+        if (id.startsWith('aud:')) {
+          const rawId = id.slice(4);
+          for (const host of AUDIUS_HOSTS) {
+            const resp = await proxyAudioWithRange(`${host}/v1/tracks/${encodeURIComponent(rawId)}/stream?app_name=volna`, req);
+            if (resp.status >= 200 && resp.status < 400) return resp;
+          }
+        }
+        if (id.startsWith('sc:')) {
+          const progUrl = await resolveScProgressiveUrl(id.slice(3));
+          if (progUrl) {
+            const resp = await proxyAudioWithRange(progUrl, req);
+            if (resp.status >= 200 && resp.status < 400) return resp;
+          }
+        }
+        if (q) {
+          const scList = await searchSoundCloudTracks(q, 5);
+          for (const item of scList) {
+            const sid = String(item.id || '');
+            if (sid.startsWith('sc:')) {
+              const progUrl = await resolveScProgressiveUrl(sid.slice(3));
+              if (progUrl) {
+                const resp = await proxyAudioWithRange(progUrl, req);
+                if (resp.status >= 200 && resp.status < 400) return resp;
+              }
+            }
+          }
+          const audList = await searchAudiusTracks(q, 4);
+          for (const item of audList) {
+            const aid = String(item.id || '');
+            if (aid.startsWith('aud:')) {
+              for (const host of AUDIUS_HOSTS) {
+                const resp = await proxyAudioWithRange(`${host}/v1/tracks/${encodeURIComponent(aid.slice(4))}/stream?app_name=volna`, req);
+                if (resp.status >= 200 && resp.status < 400) return resp;
+              }
+            }
+          }
+        }
+        return json({ error: 'Трек не найден для потокового воспроизведения' }, 404);
+      }
+
+      if (path === '/music/lyrics' && req.method === 'GET') {
+        const title = (url.searchParams.get('title') || '').trim();
+        const artist = (url.searchParams.get('artist') || '').trim();
+        const dur = (url.searchParams.get('duration') || '').trim();
+        if (!title) return json({ synced: false, lines: [], plain: '' });
+        try {
+          const params = new URLSearchParams({ track_name: title, artist_name: artist });
+          if (dur && Number(dur) > 0) params.set('duration', String(Math.round(Number(dur))));
+          let r = await fetch(`https://lrclib.net/api/get?${params.toString()}`);
+          if (!r.ok && dur) {
+            r = await fetch(`https://lrclib.net/api/get?${new URLSearchParams({ track_name: title, artist_name: artist }).toString()}`);
+          }
+          if (r.ok) {
+            const d = (await r.json()) as { syncedLyrics?: string; plainLyrics?: string };
+            if (d.syncedLyrics) {
+              const lines = parseLrcLines(d.syncedLyrics);
+              if (lines.length) return json({ synced: true, lines, plain: d.plainLyrics || d.syncedLyrics });
+            }
+            if (d.plainLyrics) return json({ synced: false, lines: [], plain: d.plainLyrics });
+          }
+          const q = `${artist} ${title}`.trim();
+          const sr = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
+          if (sr.ok) {
+            const arr = (await sr.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string }>;
+            const withSync = arr.find((x) => x.syncedLyrics);
+            if (withSync?.syncedLyrics) {
+              const lines = parseLrcLines(withSync.syncedLyrics);
+              if (lines.length) return json({ synced: true, lines, plain: withSync.plainLyrics || withSync.syncedLyrics });
+            }
+            const withPlain = arr.find((x) => x.plainLyrics);
+            if (withPlain?.plainLyrics) return json({ synced: false, lines: [], plain: withPlain.plainLyrics });
+          }
+        } catch {}
+        return json({ synced: false, lines: [], plain: '' });
+      }
+
       if (path === '/admin/remote/state' && req.method === 'GET') {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const uid = await resolveRemoteTarget(env, url.searchParams.get('user_id') || '');
@@ -2669,6 +3033,7 @@ export default {
         headers.set('X-User-Id', user.id);
         headers.set('X-Username', user.username);
         headers.set('X-Avatar-Url', user.avatar_url || '');
+        headers.set('X-Client-Type', (url.searchParams.get('client') || 'desktop').trim());
         const fwd = new Request('https://hub/live/ws', { headers, method: req.method });
         return getLiveHub(env).fetch(fwd);
       }
@@ -2922,7 +3287,7 @@ async function checkAndNotifyNewRelease(env: Env): Promise<void> {
 
 export class JamRoom {
   private sessions = new Map<WebSocket, { id: string; userId: string; name: string; isHost: boolean; isCreator: boolean }>();
-  private liveSessions = new Map<WebSocket, { userId: string; username: string; jamCode: string | null }>();
+  private liveSessions = new Map<WebSocket, { userId: string; username: string; jamCode: string | null; clientType: string }>();
   private voiceSessions = new Map<
     WebSocket,
     { peerId: string; userId: string; name: string; avatar: string; role: string; muted: boolean; cam: boolean; deafened: boolean }
@@ -3095,7 +3460,7 @@ export class JamRoom {
       let online = false;
       let username = '';
       for (const meta of this.liveSessions.values()) {
-        if (meta.userId === uid) {
+        if (meta.userId === uid && meta.clientType !== 'mobile') {
           online = true;
           username = meta.username;
           break;
@@ -3118,11 +3483,13 @@ export class JamRoom {
       const body = (await req.json().catch(() => ({}))) as {
         targetUserId?: string;
         broadcast?: boolean;
+        onlyDesktop?: boolean;
         event?: unknown;
       };
       const raw = JSON.stringify(body.event ?? {});
       const deliveredUsers = new Set<string>();
       for (const [ws, meta] of this.liveSessions.entries()) {
+        if (body.onlyDesktop && meta.clientType === 'mobile') continue;
         if (body.broadcast || (body.targetUserId && meta.userId === body.targetUserId)) {
           try {
             ws.send(raw);
@@ -3141,13 +3508,14 @@ export class JamRoom {
       }
       const userId = (req.headers.get('X-User-Id') || '').trim();
       const username = (req.headers.get('X-Username') || 'Слушатель').trim();
+      const clientType = (req.headers.get('X-Client-Type') || 'desktop').trim();
       if (!userId) return new Response('Unauthorized', { status: 401 });
 
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       server.accept();
 
-      this.liveSessions.set(server, { userId, username, jamCode: null });
+      this.liveSessions.set(server, { userId, username, jamCode: null, clientType });
       const snapshot: Record<string, { jamCode: string | null }> = {};
       for (const meta of this.liveSessions.values()) {
         snapshot[meta.userId] = { jamCode: meta.jamCode || snapshot[meta.userId]?.jamCode || null };
