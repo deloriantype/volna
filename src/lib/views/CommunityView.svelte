@@ -78,15 +78,28 @@
 
   // Edit profile & account linking modal
   let editOpen = $state(false);
+  let editTab = $state<'main' | 'badges' | 'links'>('main');
   let editName = $state('');
   let editAvatar = $state('');
   let editGender = $state<'male' | 'female' | ''>('');
   let editLikedPublic = $state(true);
+  let editHiddenBadges = $state<string[]>([]);
+  let editEquippedBadges = $state<string[]>([]);
+  let editAchSearch = $state('');
   let editBusy = $state(false);
   let editErr = $state('');
   let linkEmailInput = $state('');
   let linkPassInput = $state('');
   let linkEmailOpen = $state(false);
+
+  const unlockedAchList = $derived.by(() => {
+    const q = editAchSearch.trim().toLowerCase();
+    return ACHIEVEMENTS.filter((a) => {
+      if (!achievements.unlocked[a.id]) return false;
+      if (!q) return true;
+      return `${a.title} ${a.badgeLabel} ${a.desc}`.toLowerCase().includes(q);
+    });
+  });
 
   const visiblePlaylists = $derived(
     subTab === 'recommended' ? cloud.recommendedPlaylists : cloud.playlists
@@ -108,15 +121,50 @@
     } else cloud.loadPlaylists(next, searchQ, tagFilter);
   }
 
+  async function shareFriendInvite() {
+    if (!cloud.user) return;
+    const url = `https://volna-cloud.kyuispanec.workers.dev/invite/${cloud.user.id}`;
+    try {
+      await writeText(url);
+    } catch {
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {}
+    }
+    player.showToast('Ссылка дружбы скопирована! Отправь другу 🤝');
+  }
+
   function openEditProfile() {
     if (!cloud.user) return;
+    editTab = 'main';
     editName = cloud.user.username;
     editAvatar = cloud.user.avatar_url || '';
     editGender = cloud.user.gender || '';
     editLikedPublic = cloud.user.liked_public ?? true;
+    editHiddenBadges = [...(cloud.user.hidden_badges ?? [])];
+    editEquippedBadges = [...(achievements.equipped.length ? achievements.equipped : cloud.user.equipped_badges ?? [])];
+    editAchSearch = '';
     editErr = '';
     linkEmailOpen = false;
     editOpen = true;
+  }
+
+  function toggleEditHideRole(id: string) {
+    if (editHiddenBadges.includes(id)) {
+      editHiddenBadges = editHiddenBadges.filter((x) => x !== id);
+    } else {
+      editHiddenBadges = [...editHiddenBadges, id];
+    }
+  }
+
+  function toggleEditEquipAch(id: string) {
+    if (editEquippedBadges.includes(id)) {
+      editEquippedBadges = editEquippedBadges.filter((x) => x !== id);
+    } else if (editEquippedBadges.length < 3) {
+      editEquippedBadges = [...editEquippedBadges, id];
+    } else {
+      editEquippedBadges = [...editEquippedBadges.slice(1), id];
+    }
   }
 
   async function onAvatarFileChange(e: Event) {
@@ -177,7 +225,10 @@
         avatar_url: editAvatar.trim(),
         gender: editGender,
         liked_public: editLikedPublic,
+        hidden_badges: editHiddenBadges,
+        equipped_badges: editEquippedBadges,
       });
+      achievements.setEquipped(editEquippedBadges, false);
       editOpen = false;
     } catch (e) {
       editErr = String(e);
@@ -427,6 +478,9 @@
             {/if}
           </div>
           <div class="user-btns">
+            <button type="button" class="sec-btn" onclick={shareFriendInvite} title="Скопировать ссылку-приглашение в Volna и в друзья">
+              <UserPlus size={14} /> Ссылка дружбы
+            </button>
             <button type="button" class="sec-btn" onclick={openEditProfile}>
               <Edit3 size={14} /> Профиль
             </button>
@@ -766,76 +820,133 @@
 
 {#if editOpen && cloud.user}
   <div class="modal-bg" role="dialog" tabindex="-1" onclick={() => (editOpen = false)} onkeydown={(e) => e.key === 'Escape' && (editOpen = false)}>
-    <div class="modal liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()}>
+    <div class="modal liquid-glass modal-wide" role="presentation" onclick={(e) => e.stopPropagation()}>
       <h2>Редактировать профиль</h2>
-      <div class="edit-av-row">
-        <div class="u-av">
-          {#if editAvatar}
-            <img src={editAvatar} alt="preview" />
-          {:else}
-            <span>{(editName || 'V').slice(0, 1).toUpperCase()}</span>
-          {/if}
-        </div>
-        <label class="sec-btn" style="cursor:pointer">
-          <Upload size={14} /> Загрузить фото
-          <input type="file" accept="image/*" style="display:none" onchange={onAvatarFileChange} />
-        </label>
-        {#if editAvatar}
-          <button type="button" class="sec-btn" onclick={() => (editAvatar = '')}>Сбросить</button>
-        {/if}
-      </div>
-      <input bind:value={editName} placeholder="Никнейм" maxlength="32" />
-      <input bind:value={editAvatar} placeholder="Или прямая https:// ссылка на аватарку" />
       <div class="mode-switch">
-        <button type="button" class:active={editGender === 'male'} onclick={() => (editGender = 'male')}>♂ Мужской</button>
-        <button type="button" class:active={editGender === 'female'} onclick={() => (editGender = 'female')}>♀ Женский</button>
-      </div>
-      <label class="chk-row">
-        <input type="checkbox" bind:checked={editLikedPublic} />
-        <span>Показывать мои лайкнутые треки другим</span>
-      </label>
-
-      <div class="sep-line">Способы входа (привязка к одному Volna ID)</div>
-      <div class="link-grid">
-        <div class="link-item">
-          <span>Telegram</span>
-          {#if cloud.user.has_telegram}
-            <span class="linked-ok">✓ Привязан</span>
-          {:else}
-            <button type="button" class="sec-btn" onclick={() => cloud.linkTelegram()}>Привязать</button>
-          {/if}
-        </div>
-        <div class="link-item">
-          <span>Discord</span>
-          {#if cloud.user.has_discord}
-            <span class="linked-ok">✓ Привязан</span>
-          {:else}
-            <button type="button" class="sec-btn" onclick={() => cloud.linkDiscord()}>Привязать</button>
-          {/if}
-        </div>
-        <div class="link-item">
-          <span>Почта</span>
-          {#if cloud.user.has_email}
-            <span class="linked-ok">✓ Привязана</span>
-          {:else}
-            <button type="button" class="sec-btn" onclick={() => (linkEmailOpen = !linkEmailOpen)}>Привязать</button>
-          {/if}
-        </div>
+        <button type="button" class:active={editTab === 'main'} onclick={() => (editTab = 'main')}>Основное</button>
+        <button type="button" class:active={editTab === 'badges'} onclick={() => (editTab = 'badges')}>Роли и ачивки</button>
+        <button type="button" class:active={editTab === 'links'} onclick={() => (editTab = 'links')}>Вход</button>
       </div>
 
-      {#if linkEmailOpen && !cloud.user.has_email}
-        <input type="email" bind:value={linkEmailInput} placeholder="Email для привязки" />
-        <input type="password" bind:value={linkPassInput} placeholder="Пароль (от 6 символов)" />
-        <button type="button" class="sec-btn" onclick={submitLinkEmail}>Подтвердить почту</button>
-      {/if}
-
-      {#if cloud.authPolling && cloud.pendingTgCommand}
-        <div class="tg-box">
-          <div class="poll-note">Отправь боту @volna_connectbot:</div>
-          <button type="button" class="sec-btn" onclick={copyTgCmd}>
-            <Copy size={13} /> Скопировать команду
-          </button>
+      {#if editTab === 'main'}
+        <div class="edit-av-row">
+          <div class="u-av">
+            {#if editAvatar}
+              <img src={editAvatar} alt="preview" />
+            {:else}
+              <span>{(editName || 'V').slice(0, 1).toUpperCase()}</span>
+            {/if}
+          </div>
+          <label class="sec-btn" style="cursor:pointer">
+            <Upload size={14} /> Загрузить фото
+            <input type="file" accept="image/*" style="display:none" onchange={onAvatarFileChange} />
+          </label>
+          {#if editAvatar}
+            <button type="button" class="sec-btn" onclick={() => (editAvatar = '')}>Сбросить</button>
+          {/if}
         </div>
+        <input bind:value={editName} placeholder="Никнейм" maxlength="32" />
+        <input bind:value={editAvatar} placeholder="Или прямая https:// ссылка на аватарку" />
+        <div class="mode-switch">
+          <button type="button" class:active={editGender === 'male'} onclick={() => (editGender = 'male')}>♂ Мужской</button>
+          <button type="button" class:active={editGender === 'female'} onclick={() => (editGender = 'female')}>♀ Женский</button>
+        </div>
+        <label class="chk-row">
+          <input type="checkbox" bind:checked={editLikedPublic} />
+          <span>Показывать мои лайкнутые треки другим</span>
+        </label>
+      {:else if editTab === 'badges'}
+        <div class="sep-line">Мои роли и бейджи (можно скрыть из профиля)</div>
+        {#if (cloud.user.all_custom_badges ?? cloud.user.custom_badges ?? []).length === 0}
+          <div class="muted-note">У тебя пока нет кастомных ролей</div>
+        {:else}
+          <div class="role-list">
+            {#each (cloud.user.all_custom_badges ?? cloud.user.custom_badges ?? []) as cb}
+              {@const isHidden = editHiddenBadges.includes(cb.id)}
+              <div class="link-item">
+                <div>
+                  <span style="color:{cb.color};font-weight:700">{cb.icon} {cb.label}</span>
+                  {#if cb.id === 'creator'}
+                    <span class="muted-note"> · нельзя снять</span>
+                  {/if}
+                </div>
+                <button type="button" class="sec-btn" onclick={() => toggleEditHideRole(cb.id)}>
+                  {isHidden ? '🙈 Скрыт' : '👁️ Виден'}
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="sep-line">Закреплённые ачивки ({editEquippedBadges.length}/3)</div>
+        <div class="eq-chips-row">
+          {#each resolveEquipped(editEquippedBadges) as a}
+            <button type="button" class="eq-chip" onclick={() => toggleEditEquipAch(a.id)} title="Убрать из профиля">
+              {a.icon} {a.badgeLabel} <span>×</span>
+            </button>
+          {/each}
+          {#if editEquippedBadges.length > 0}
+            <button type="button" class="link-btn" onclick={() => (editEquippedBadges = [])}>Скрыть все</button>
+          {:else}
+            <span class="muted-note">Ничего не закреплено</span>
+          {/if}
+        </div>
+        <input bind:value={editAchSearch} placeholder="Поиск по открытым ачивкам..." />
+        <div class="ach-pick-list">
+          {#each unlockedAchList.slice(0, 60) as a (a.id)}
+            {@const pinned = editEquippedBadges.includes(a.id)}
+            <button type="button" class="ach-pick-row" class:pinned onclick={() => toggleEditEquipAch(a.id)}>
+              <span>{a.icon} <b>{a.badgeLabel}</b> <span class="muted-note">({a.title})</span></span>
+              <span class="ach-pick-act">{pinned ? '✓ Закреплено' : 'Закрепить'}</span>
+            </button>
+          {/each}
+          {#if unlockedAchList.length === 0}
+            <div class="muted-note" style="text-align:center;padding:8px">Нет подходящих открытых ачивок</div>
+          {/if}
+        </div>
+      {:else}
+        <div class="sep-line">Способы входа (привязка к одному Volna ID)</div>
+        <div class="link-grid">
+          <div class="link-item">
+            <span>Telegram</span>
+            {#if cloud.user.has_telegram}
+              <span class="linked-ok">✓ Привязан</span>
+            {:else}
+              <button type="button" class="sec-btn" onclick={() => cloud.linkTelegram()}>Привязать</button>
+            {/if}
+          </div>
+          <div class="link-item">
+            <span>Discord</span>
+            {#if cloud.user.has_discord}
+              <span class="linked-ok">✓ Привязан</span>
+            {:else}
+              <button type="button" class="sec-btn" onclick={() => cloud.linkDiscord()}>Привязать</button>
+            {/if}
+          </div>
+          <div class="link-item">
+            <span>Почта</span>
+            {#if cloud.user.has_email}
+              <span class="linked-ok">✓ Привязана</span>
+            {:else}
+              <button type="button" class="sec-btn" onclick={() => (linkEmailOpen = !linkEmailOpen)}>Привязать</button>
+            {/if}
+          </div>
+        </div>
+
+        {#if linkEmailOpen && !cloud.user.has_email}
+          <input type="email" bind:value={linkEmailInput} placeholder="Email для привязки" />
+          <input type="password" bind:value={linkPassInput} placeholder="Пароль (от 6 символов)" />
+          <button type="button" class="sec-btn" onclick={submitLinkEmail}>Подтвердить почту</button>
+        {/if}
+
+        {#if cloud.authPolling && cloud.pendingTgCommand}
+          <div class="tg-box">
+            <div class="poll-note">Отправь боту @volna_connectbot:</div>
+            <button type="button" class="sec-btn" onclick={copyTgCmd}>
+              <Copy size={13} /> Скопировать команду
+            </button>
+          </div>
+        {/if}
       {/if}
 
       {#if editErr}<div class="err">{editErr}</div>{/if}
@@ -1152,5 +1263,25 @@
     background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.7); cursor: pointer;
   }
   .mode-switch button.active { background: rgba(255,255,255,0.18); color: #fff; }
+  .modal-wide { width: 460px; }
+  .muted-note { font-size: 11.5px; color: rgba(255,255,255,0.5); }
+  .role-list { display: flex; flex-direction: column; gap: 6px; }
+  .eq-chips-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .eq-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.1);
+    color: #fff; font-size: 11.5px; cursor: pointer;
+  }
+  .ach-pick-list {
+    display: flex; flex-direction: column; gap: 4px; max-height: 190px; overflow-y: auto;
+    padding-right: 4px;
+  }
+  .ach-pick-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(255,255,255,0.03); color: #fff; font-size: 12px; text-align: left; cursor: pointer;
+  }
+  .ach-pick-row.pinned { border-color: rgba(168,85,247,0.65); background: rgba(168,85,247,0.16); }
+  .ach-pick-act { font-size: 11px; color: rgba(255,255,255,0.65); white-space: nowrap; }
   .err { font-size: 12px; color: #fca5a5; }
 </style>

@@ -97,8 +97,14 @@
             </span>
           {/each}
           {#each equippedDefs as eq}
-            <span class="eq-badge rarity-{eq.rarity}">{eq.icon} {eq.badgeLabel}</span>
+            <span class="eq-badge rarity-{eq.rarity}">
+              {eq.icon} {eq.badgeLabel}
+              <button type="button" style="background:none;border:none;color:inherit;cursor:pointer;padding:0 0 0 4px;font-weight:700" onclick={() => achievements.toggleEquip(eq.id)} title="Снять с витрины">×</button>
+            </span>
           {/each}
+          {#if equippedDefs.length > 0}
+            <button type="button" class="pill" style="padding:3px 9px;font-size:11px" onclick={() => achievements.setEquipped([], true)}>Скрыть все</button>
+          {/if}
         </div>
       {/if}
     </div>

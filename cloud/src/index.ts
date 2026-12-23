@@ -27,8 +27,10 @@ interface UserRow {
   password_hash: string | null;
   discord_id: string | null;
   telegram_id: string | null;
+  tg_username?: string | null;
   equipped_badges: string;
   custom_badges_json?: string;
+  hidden_badges_json?: string;
   achievements_json: string;
   liked_tracks_json?: string;
   liked_count?: number;
@@ -291,6 +293,23 @@ function resolveCustomBadges(rawJson: string | undefined, badgeMap: Map<string, 
   return out;
 }
 
+function parseHiddenBadges(raw?: string): string[] {
+  try {
+    const arr = JSON.parse(raw || '[]');
+    if (Array.isArray(arr)) return arr.filter((x): x is string => typeof x === 'string').slice(0, 20);
+  } catch {}
+  return [];
+}
+
+function resolveVisibleCustomBadges(
+  customJson: string | undefined,
+  hiddenJson: string | undefined,
+  badgeMap: Map<string, CustomBadgeRow>
+) {
+  const hidden = new Set(parseHiddenBadges(hiddenJson));
+  return resolveCustomBadges(customJson, badgeMap).filter((b) => !hidden.has(b.id));
+}
+
 function countAchievements(rawJson: string | undefined): number {
   try {
     const rawAch = JSON.parse(rawJson || '{}') as Record<string, unknown>;
@@ -317,7 +336,9 @@ function publicUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
     avatar_url: u.avatar_url || '',
     gender: u.gender || '',
     equipped_badges: badges,
-    custom_badges: badgeMap ? resolveCustomBadges(u.custom_badges_json, badgeMap) : [],
+    custom_badges: badgeMap ? resolveVisibleCustomBadges(u.custom_badges_json, u.hidden_badges_json, badgeMap) : [],
+    all_custom_badges: badgeMap ? resolveCustomBadges(u.custom_badges_json, badgeMap) : [],
+    hidden_badges: parseHiddenBadges(u.hidden_badges_json),
     achievements,
     has_discord: !!u.discord_id,
     has_telegram: !!u.telegram_id,
@@ -350,7 +371,7 @@ function summarizeUser(u: UserRow, badgeMap?: Map<string, CustomBadgeRow>) {
     avatar_url: u.avatar_url || '',
     gender: u.gender || '',
     equipped_badges: badges,
-    custom_badges: badgeMap ? resolveCustomBadges(u.custom_badges_json, badgeMap) : [],
+    custom_badges: badgeMap ? resolveVisibleCustomBadges(u.custom_badges_json, u.hidden_badges_json, badgeMap) : [],
     liked_count: likedCount,
     today_seconds: u.today_seconds || 0,
     total_seconds: u.total_seconds || 0,
@@ -513,6 +534,37 @@ async function sendTgAndLink(env: Env, chatId: string | number, htmlText: string
 
 const CLOSED_TICKET_TTL_SEC = 15 * 60;
 
+async function hashInviteIp(req: Request, env: Env): Promise<string> {
+  const ip = (req.headers.get('CF-Connecting-IP') || '').trim();
+  if (!ip) return '';
+  const data = new TextEncoder().encode(`${ip}:${env.JWT_SECRET}`);
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function backfillTgUsernames(env: Env, rows: UserRow[]): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  const targets = rows.filter((u) => u.telegram_id && !u.tg_username).slice(0, 15);
+  if (!targets.length) return;
+  await Promise.all(
+    targets.map(async (u) => {
+      try {
+        const resp = await fetch(
+          `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getChat?chat_id=${encodeURIComponent(u.telegram_id!)}`
+        );
+        const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; result?: { username?: string } };
+        if (data?.ok && data.result) {
+          const val = data.result.username ? String(data.result.username).trim().slice(0, 64) : '-';
+          u.tg_username = val;
+          await env.DB.prepare('UPDATE users SET tg_username = ? WHERE id = ?').bind(val, u.id).run().catch(() => {});
+        }
+      } catch {}
+    })
+  );
+}
+
 async function purgeExpiredClosedTickets(env: Env, nowSec: number): Promise<void> {
   const cutoff = nowSec - CLOSED_TICKET_TTL_SEC;
   const expiredCond =
@@ -609,6 +661,13 @@ export default {
         };
         const msg = update.message;
         const text = (msg?.text || '').trim();
+        if (msg?.from?.id) {
+          const liveTgUname = (msg.from.username || '').trim().slice(0, 64);
+          if (liveTgUname) {
+            await env.DB.prepare('UPDATE users SET tg_username = ? WHERE telegram_id = ?')
+              .bind(liveTgUname, String(msg.from.id)).run().catch(() => {});
+          }
+        }
         if (msg && msg.from && text.startsWith('/start login_')) {
           const nonce = text.slice('/start login_'.length).trim();
           const row = await env.DB.prepare(
@@ -616,6 +675,7 @@ export default {
           ).bind(nonce, 'telegram', now).first<{ nonce: string; link_user_id: string | null }>();
           if (row) {
             const tgId = String(msg.from.id);
+            const tgUname = (msg.from.username || '').trim().slice(0, 64);
             const uname = (msg.from.username || msg.from.first_name || `tg_${tgId}`).slice(0, 32);
             let user: UserRow | null = null;
             let replyText = '';
@@ -625,8 +685,8 @@ export default {
               if (conflict) {
                 replyText = 'Этот Telegram уже привязан к другому аккаунту Volna ID.';
               } else {
-                await env.DB.prepare('UPDATE users SET telegram_id = ? WHERE id = ?')
-                  .bind(tgId, row.link_user_id).run();
+                await env.DB.prepare('UPDATE users SET telegram_id = ?, tg_username = ? WHERE id = ?')
+                  .bind(tgId, tgUname, row.link_user_id).run();
                 user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.link_user_id).first<UserRow>();
                 replyText = `Telegram (@${uname}) успешно привязан к твоему Volna ID!`;
               }
@@ -635,9 +695,11 @@ export default {
               if (!user) {
                 const id = crypto.randomUUID();
                 await env.DB.prepare(
-                  'INSERT INTO users (id, username, telegram_id, created_at) VALUES (?, ?, ?, ?)'
-                ).bind(id, uname, tgId, now).run();
+                  'INSERT INTO users (id, username, telegram_id, tg_username, created_at) VALUES (?, ?, ?, ?, ?)'
+                ).bind(id, uname, tgId, tgUname, now).run();
                 user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<UserRow>();
+              } else if (tgUname && user.tg_username !== tgUname) {
+                await env.DB.prepare('UPDATE users SET tg_username = ? WHERE id = ?').bind(tgUname, user.id).run();
               }
               replyText = `Вход в Volna подтверждён для @${uname}! Можно вернуться в приложение.`;
             }
@@ -946,6 +1008,7 @@ export default {
           gender?: string;
           liked_public?: boolean;
           equipped_badges?: unknown[];
+          hidden_badges?: unknown[];
           achievements?: Record<string, unknown>;
           today_seconds?: number;
           total_seconds?: number;
@@ -978,6 +1041,15 @@ export default {
             .slice(0, 3);
           nextBadges = JSON.stringify(cleanBadges);
         }
+        let nextHiddenBadges = user.hidden_badges_json || '[]';
+        if (Array.isArray(body.hidden_badges)) {
+          const cleanHidden = body.hidden_badges
+            .filter((b): b is string => typeof b === 'string')
+            .map((b) => b.trim().slice(0, 40))
+            .filter(Boolean)
+            .slice(0, 20);
+          nextHiddenBadges = JSON.stringify(cleanHidden);
+        }
         let nextAch = user.achievements_json;
         if (body.achievements && typeof body.achievements === 'object' && !Array.isArray(body.achievements)) {
           const serialized = JSON.stringify(body.achievements);
@@ -995,8 +1067,8 @@ export default {
             ? Math.max(user.total_seconds || 0, Math.min(100_000_000, Math.floor(body.total_seconds)))
             : (user.total_seconds || 0);
         await env.DB.prepare(
-          'UPDATE users SET username = ?, avatar_url = ?, gender = ?, liked_public = ?, equipped_badges = ?, achievements_json = ?, today_seconds = ?, total_seconds = ? WHERE id = ?'
-        ).bind(nextName, nextAvatar, nextGender, nextLikedPublic, nextBadges, nextAch, nextTodaySec, nextTotalSec, user.id).run();
+          'UPDATE users SET username = ?, avatar_url = ?, gender = ?, liked_public = ?, equipped_badges = ?, hidden_badges_json = ?, achievements_json = ?, today_seconds = ?, total_seconds = ? WHERE id = ?'
+        ).bind(nextName, nextAvatar, nextGender, nextLikedPublic, nextBadges, nextHiddenBadges, nextAch, nextTodaySec, nextTotalSec, user.id).run();
         if (nextName !== user.username) {
           await env.DB.prepare('UPDATE community_playlists SET author_name = ? WHERE author_id = ?')
             .bind(nextName, user.id).run().catch(() => {});
@@ -1123,7 +1195,7 @@ export default {
             avatar_url: target.avatar_url || '',
             gender: target.gender || '',
             equipped_badges: badges,
-            custom_badges: resolveCustomBadges(target.custom_badges_json, badgeMap),
+            custom_badges: resolveVisibleCustomBadges(target.custom_badges_json, target.hidden_badges_json, badgeMap),
             achievements_count: countAchievements(target.achievements_json),
             liked_public: likedPublic,
             today_seconds: target.today_seconds || 0,
@@ -1169,6 +1241,82 @@ export default {
           has_more: !!nextRow,
           total: target.liked_count || 0,
         });
+      }
+
+      const inviteMatch = path.match(/^\/invite\/([a-zA-Z0-9_-]+)$/);
+      if (inviteMatch && req.method === 'GET') {
+        const inviter = await env.DB.prepare('SELECT id, username, avatar_url FROM users WHERE id = ? AND banned = 0')
+          .bind(inviteMatch[1]).first<{ id: string; username: string; avatar_url?: string }>();
+        if (!inviter) {
+          return html('<!doctype html><html><body style="background:#0c0e16;color:#fff;font-family:system-ui;display:grid;place-items:center;min-height:100vh"><div>Приглашение не найдено</div></body></html>', 404);
+        }
+        const ipHash = await hashInviteIp(req, env);
+        if (ipHash) {
+          await env.DB.prepare('INSERT OR REPLACE INTO pending_invites (ip_hash, inviter_id, expires_at) VALUES (?, ?, ?)')
+            .bind(ipHash, inviter.id, now + 86400).run().catch(() => {});
+        }
+        const safeName = escHtml(inviter.username || 'Друг');
+        const safeAv = inviter.avatar_url && inviter.avatar_url.startsWith('https://') ? escHtml(inviter.avatar_url) : '';
+        const avHtml = safeAv
+          ? `<img src="${safeAv}" style="width:84px;height:84px;border-radius:50%;object-fit:cover;border:2px solid rgba(168,85,247,0.7)" />`
+          : `<div style="width:84px;height:84px;border-radius:50%;background:linear-gradient(135deg,#ec4899,#8b5cf6);display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800">${escHtml((inviter.username || 'V')[0].toUpperCase())}</div>`;
+        return html(`<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${safeName} приглашает тебя в Volna</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at top,#22143d,#0b0d14 60%);color:#f4f4f7;font-family:system-ui,-apple-system,sans-serif;padding:20px}
+  .card{max-width:430px;width:100%;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.14);border-radius:24px;padding:28px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.5);display:flex;flex-direction:column;align-items:center;gap:14px}
+  .btn{display:block;width:100%;box-sizing:border-box;padding:13px 18px;border-radius:14px;font-weight:700;font-size:15px;text-decoration:none;cursor:pointer}
+  .dl{background:linear-gradient(135deg,#a855f7,#ec4899);color:#fff}
+  .open{background:rgba(255,255,255,0.09);border:1px solid rgba(255,255,255,0.18);color:#fff;font-size:13.5px}
+  .muted{color:#a1a1b5;font-size:13px;line-height:1.45}
+</style></head><body>
+<div class="card">
+  ${avHtml}
+  <h1 style="margin:0;font-size:22px">${safeName} приглашает тебя в Volna</h1>
+  <div class="muted">Яндекс Музыка, Spotify и SoundCloud в одном быстром плеере + совместное прослушивание в Jam.</div>
+  <a class="btn dl" href="https://github.com/deloriantype/volna/releases/latest/download/Volna-Setup.exe">⬇️ Скачать Volna для Windows</a>
+  <div class="muted" style="font-size:12px">После установки и входа в Volna ID <b>${safeName}</b> сразу добавится к тебе в друзья 🤝</div>
+  <a class="btn open" href="volna://friend/${encodeURIComponent(inviter.id)}">🚀 Уже установлена? Открыть в Volna</a>
+</div></body></html>`);
+      }
+
+      if (path === '/friends/claim-invite' && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const body = (await req.json().catch(() => ({}))) as { inviter_id?: string };
+        let inviterId = typeof body.inviter_id === 'string' ? body.inviter_id.trim() : '';
+        const ipHash = await hashInviteIp(req, env);
+        if (!inviterId && ipHash) {
+          const pend = await env.DB.prepare('SELECT inviter_id FROM pending_invites WHERE ip_hash = ? AND expires_at > ?')
+            .bind(ipHash, now).first<{ inviter_id: string }>();
+          if (pend?.inviter_id) inviterId = pend.inviter_id;
+        }
+        if (ipHash) {
+          await env.DB.prepare('DELETE FROM pending_invites WHERE ip_hash = ?').bind(ipHash).run().catch(() => {});
+        }
+        if (!inviterId || inviterId === user.id) {
+          return json({ ok: true, added: false });
+        }
+        const inviter = await env.DB.prepare('SELECT id, username FROM users WHERE id = ? AND banned = 0')
+          .bind(inviterId).first<{ id: string; username: string }>();
+        if (!inviter) {
+          return json({ ok: true, added: false });
+        }
+        const existing = await env.DB.prepare(
+          "SELECT status FROM friendships WHERE user_id = ? AND friend_id = ? AND status = 'accepted'"
+        ).bind(user.id, inviter.id).first();
+        if (existing) {
+          return json({ ok: true, added: false });
+        }
+        await env.DB.batch([
+          env.DB.prepare("INSERT OR REPLACE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)")
+            .bind(user.id, inviter.id, now),
+          env.DB.prepare("INSERT OR REPLACE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)")
+            .bind(inviter.id, user.id, now),
+        ]);
+        await pushLiveHub(env, { targetUserId: inviter.id, event: { type: 'refresh_me' } });
+        return json({ ok: true, added: true, inviter: { id: inviter.id, username: inviter.username } });
       }
 
       if (path === '/friends' && req.method === 'GET') {
@@ -1321,15 +1469,20 @@ export default {
               'SELECT * FROM users WHERE LOWER(username) LIKE ? OR LOWER(id) LIKE ? ORDER BY created_at DESC LIMIT 50'
             ).bind(`%${q}%`, `%${q}%`).all<UserRow>()).results
           : (await env.DB.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 50').all<UserRow>()).results;
+        await backfillTgUsernames(env, rows);
         return json({
           users: rows.map((u) => ({
             id: u.id,
             username: u.username,
             avatar_url: u.avatar_url || '',
+            gender: u.gender || '',
             email: u.email,
             has_telegram: !!u.telegram_id,
+            telegram_id: u.telegram_id || '',
+            tg_username: u.tg_username && u.tg_username !== '-' ? u.tg_username : '',
             has_discord: !!u.discord_id,
             custom_badges: resolveCustomBadges(u.custom_badges_json, badgeMap),
+            hidden_badges: parseHiddenBadges(u.hidden_badges_json),
             achievements_count: countAchievements(u.achievements_json),
             today_seconds: u.today_seconds || 0,
             total_seconds: u.total_seconds || 0,
@@ -1366,13 +1519,35 @@ export default {
       const admUserBadges = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/badges$/);
       if (admUserBadges && req.method === 'PATCH') {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
-        const body = (await req.json()) as { custom_badges?: unknown[] };
-        const clean = Array.isArray(body.custom_badges)
-          ? body.custom_badges.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean).slice(0, 20)
-          : [];
-        await env.DB.prepare('UPDATE users SET custom_badges_json = ? WHERE id = ?')
-          .bind(JSON.stringify(clean), admUserBadges[1]).run();
-        await pushLiveHub(env, { targetUserId: admUserBadges[1], event: { type: 'refresh_me' } });
+        const uid = admUserBadges[1];
+        const body = (await req.json()) as { custom_badges?: unknown[]; hidden_badges?: unknown[] };
+        const existing = await env.DB.prepare('SELECT custom_badges_json, hidden_badges_json FROM users WHERE id = ?')
+          .bind(uid).first<{ custom_badges_json?: string; hidden_badges_json?: string }>();
+        if (Array.isArray(body.custom_badges)) {
+          const clean = body.custom_badges
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .slice(0, 20);
+          let hadCreator = false;
+          try {
+            const prev = JSON.parse(existing?.custom_badges_json || '[]');
+            if (Array.isArray(prev) && prev.includes('creator')) hadCreator = true;
+          } catch {}
+          if (hadCreator && !clean.includes('creator')) clean.unshift('creator');
+          await env.DB.prepare('UPDATE users SET custom_badges_json = ? WHERE id = ?')
+            .bind(JSON.stringify(clean), uid).run();
+        }
+        if (Array.isArray(body.hidden_badges)) {
+          const cleanHidden = body.hidden_badges
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => x.trim().slice(0, 40))
+            .filter(Boolean)
+            .slice(0, 20);
+          await env.DB.prepare('UPDATE users SET hidden_badges_json = ? WHERE id = ?')
+            .bind(JSON.stringify(cleanHidden), uid).run();
+        }
+        await pushLiveHub(env, { targetUserId: uid, event: { type: 'refresh_me' } });
         return json({ ok: true });
       }
 
@@ -1580,6 +1755,70 @@ export default {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const inv = await issueAndSendModInvite(env, admSendModInv[1], true);
         return json({ ok: true, tg_sent: inv.tg_sent, mod_token: inv.mod_token });
+      }
+
+      if (path === '/admin/tinder' && req.method === 'GET') {
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
+        const gParam = (url.searchParams.get('gender') || 'all').trim();
+        const badgeMap = await loadBadgeMap(env);
+        const rows = (gParam === 'male' || gParam === 'female'
+          ? await env.DB.prepare(
+              'SELECT * FROM users WHERE banned = 0 AND gender = ? ORDER BY total_seconds DESC, created_at DESC LIMIT 100'
+            ).bind(gParam).all<UserRow>()
+          : await env.DB.prepare(
+              'SELECT * FROM users WHERE banned = 0 ORDER BY total_seconds DESC, created_at DESC LIMIT 100'
+            ).all<UserRow>()
+        ).results;
+        await backfillTgUsernames(env, rows);
+        const srcLabel = (s: string) => {
+          const l = (s || '').toLowerCase();
+          if (l.includes('yandex') || l === 'ym') return 'Яндекс Музыка';
+          if (l.includes('spotify') || l === 'sp') return 'Spotify';
+          if (l.includes('soundcloud') || l === 'sc') return 'SoundCloud';
+          return '';
+        };
+        const profiles = rows.map((u) => {
+          let likedArr: Array<{ title?: string; artist?: string; source?: string }> = [];
+          try {
+            const parsed = JSON.parse(u.liked_tracks_json || '[]');
+            if (Array.isArray(parsed)) likedArr = parsed;
+          } catch {}
+          const counts = new Map<string, number>();
+          let totalSrc = 0;
+          for (const tr of likedArr) {
+            const lbl = srcLabel(String(tr?.source || ''));
+            if (lbl) {
+              counts.set(lbl, (counts.get(lbl) || 0) + 1);
+              totalSrc++;
+            }
+          }
+          let topPlatform = '—';
+          let topPct = 0;
+          for (const [k, v] of counts.entries()) {
+            if (v > topPct) { topPlatform = k; topPct = v; }
+          }
+          const topPlatformPct = totalSrc > 0 ? Math.round((topPct / totalSrc) * 100) : 0;
+          const favTracks = likedArr.slice(0, 5).map((t) => ({
+            title: String(t?.title || 'Без названия').slice(0, 80),
+            artist: String(t?.artist || '').slice(0, 60),
+            source: String(t?.source || '').toLowerCase(),
+          }));
+          return {
+            id: u.id,
+            username: u.username,
+            avatar_url: u.avatar_url || '',
+            gender: u.gender || '',
+            total_seconds: u.total_seconds || 0,
+            liked_count: u.liked_count && u.liked_count > 0 ? u.liked_count : likedArr.length,
+            top_platform: topPlatform,
+            top_platform_pct: topPlatformPct,
+            fav_tracks: favTracks,
+            telegram_id: u.telegram_id || '',
+            tg_username: u.tg_username && u.tg_username !== '-' ? u.tg_username : '',
+            custom_badges: resolveVisibleCustomBadges(u.custom_badges_json, u.hidden_badges_json, badgeMap),
+          };
+        });
+        return json({ profiles });
       }
 
       if (path === '/admin/playlists' && req.method === 'GET') {

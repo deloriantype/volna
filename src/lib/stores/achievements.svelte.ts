@@ -599,6 +599,13 @@ class AchievementsStore {
     this.scheduleCloudSync(true);
   }
 
+  setEquipped(ids: string[], syncCloud = true) {
+    this.equipped = ids.filter((id) => !!this.unlocked[id]).slice(0, 3);
+    this.setProgress('badge_flexer', this.equipped.length);
+    this.persist();
+    if (syncCloud) this.scheduleCloudSync(true);
+  }
+
   exportCloudPayload(): CloudAchievementsPayload {
     return {
       v: 2,

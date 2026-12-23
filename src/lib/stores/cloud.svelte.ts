@@ -24,6 +24,8 @@ export interface CloudUser {
   gender?: 'male' | 'female' | '';
   equipped_badges: string[];
   custom_badges?: CustomBadge[];
+  all_custom_badges?: CustomBadge[];
+  hidden_badges?: string[];
   achievements: Record<string, unknown>;
   has_discord: boolean;
   has_telegram: boolean;
@@ -326,6 +328,38 @@ class CloudStore {
     this.connectLiveHub();
   }
 
+  private inviteClaimedForUid = '';
+
+  async claimFriendInvite(explicitInviterId?: string) {
+    if (!this.token || !this.user) return;
+    const pending = explicitInviterId || localStorage.getItem('volna_pending_inviter') || '';
+    try {
+      const res = await this.req<{ ok: boolean; added?: boolean; inviter?: { id: string; username: string } }>(
+        '/friends/claim-invite',
+        {
+          method: 'POST',
+          body: JSON.stringify({ inviter_id: pending || undefined }),
+        }
+      );
+      localStorage.removeItem('volna_pending_inviter');
+      if (res.added && res.inviter) {
+        player.showToast(`🤝 ${res.inviter.username} добавлен в друзья!`);
+        this.loadFriends();
+      }
+    } catch {}
+  }
+
+  setPendingInviter(inviterId: string) {
+    const clean = inviterId.trim();
+    if (!clean) return;
+    localStorage.setItem('volna_pending_inviter', clean);
+    if (this.token && this.user) {
+      this.claimFriendInvite(clean);
+    } else {
+      player.showToast('Войди в Volna ID — друг добавится автоматически!');
+    }
+  }
+
   async fetchMe() {
     if (!this.token) return;
     try {
@@ -343,7 +377,12 @@ class CloudStore {
       }
       await this.syncStatsWithCloud(res.user);
       this.loadFriends();
-      this.syncLikedTracks();
+      this.syncLikedTracks(false);
+      setTimeout(() => this.syncLikedTracks(false), 7000);
+      if (this.inviteClaimedForUid !== res.user.id) {
+        this.inviteClaimedForUid = res.user.id;
+        this.claimFriendInvite().catch(() => {});
+      }
     } catch (e) {
       if ((e as { status?: number })?.status === 401) {
         this.logout();
@@ -590,7 +629,14 @@ class CloudStore {
     }, 2500);
   }
 
-  async updateProfile(patch: { username?: string; avatar_url?: string; liked_public?: boolean; gender?: 'male' | 'female' | '' }) {
+  async updateProfile(patch: {
+    username?: string;
+    avatar_url?: string;
+    liked_public?: boolean;
+    gender?: 'male' | 'female' | '';
+    hidden_badges?: string[];
+    equipped_badges?: string[];
+  }) {
     if (!this.token || !this.user) return;
     const res = await this.req<{ user: CloudUser }>('/me', {
       method: 'PATCH',
@@ -602,31 +648,21 @@ class CloudStore {
 
   async syncLikedTracks(manual = false) {
     if (!this.token || !this.user || this.syncingLikes) return;
-    if (
-      !manual &&
-      ((player.account && !player.likedLoaded.yandex) ||
-        (player.spAccount && !player.likedLoaded.spotify) ||
-        (player.scAccount && !player.likedLoaded.soundcloud))
-    ) {
-      return;
-    }
     this.syncingLikes = true;
     try {
-      if (manual) {
-        const loaders: Promise<void>[] = [];
-        if (player.account && (!player.likedLoaded.yandex || player.likedYm.length === 0)) {
-          loaders.push(player.loadLikedTracks('yandex', true));
-        }
-        if (player.spAccount && (!player.likedLoaded.spotify || player.likedSp.length === 0)) {
-          loaders.push(player.loadLikedTracks('spotify', true));
-        }
-        if (player.scAccount && (!player.likedLoaded.soundcloud || player.likedSc.length === 0)) {
-          loaders.push(player.loadLikedTracks('soundcloud', true));
-        }
-        if (loaders.length > 0) {
-          player.showToast('Загружаем лайки с площадок...');
-          await Promise.all(loaders);
-        }
+      const loaders: Promise<void>[] = [];
+      if (player.account && (!player.likedLoaded.yandex || (manual && player.likedYm.length === 0))) {
+        loaders.push(player.loadLikedTracks('yandex', true));
+      }
+      if (player.spAccount && (!player.likedLoaded.spotify || (manual && player.likedSp.length === 0))) {
+        loaders.push(player.loadLikedTracks('spotify', true));
+      }
+      if (player.scAccount && (!player.likedLoaded.soundcloud || (manual && player.likedSc.length === 0))) {
+        loaders.push(player.loadLikedTracks('soundcloud', true));
+      }
+      if (loaders.length > 0) {
+        if (manual) player.showToast('Загружаем лайки с площадок...');
+        await Promise.all(loaders);
       }
 
       const raw = [...player.likedYm, ...player.likedSp, ...player.likedSc];

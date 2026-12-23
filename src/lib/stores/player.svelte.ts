@@ -1736,6 +1736,13 @@ class PlayerStore {
       cloud.joinJam(jamMatch[1]);
       return;
     }
+    const friendMatch = trimmed.match(/^volna:\/\/friend\/([A-Za-z0-9_-]+)/i)
+      || trimmed.match(/^https?:\/\/[^/]+\/invite\/([A-Za-z0-9_-]+)(?:[?#]|$)/i);
+    if (friendMatch) {
+      const { cloud } = await import('./cloud.svelte');
+      cloud.setPendingInviter(friendMatch[1]);
+      return;
+    }
     this.showToast('Открытие ссылки в Volna...');
     try {
       const res = await invoke<

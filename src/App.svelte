@@ -110,7 +110,8 @@
         lower.startsWith('volna://') ||
         /^https?:\/\/(open\.spotify\.com|music\.yandex\.(ru|com)|([^/]+\.)?soundcloud\.com|deloriantype\.github\.io\/volna\/open\.html)\//i.test(text) ||
         /^https?:\/\/deloriantype\.github\.io\/volna\/open\.html(\?|$)/i.test(text) ||
-        /^https?:\/\/[^/]+\/(?:j|jam)\/[A-Za-z0-9]{4,12}(?:[?#]|$)/i.test(text)
+        /^https?:\/\/[^/]+\/(?:j|jam)\/[A-Za-z0-9]{4,12}(?:[?#]|$)/i.test(text) ||
+        /^https?:\/\/[^/]+\/invite\/[A-Za-z0-9_-]+(?:[?#]|$)/i.test(text)
       ) {
         e.preventDefault();
         player.openExternalUrl(text);

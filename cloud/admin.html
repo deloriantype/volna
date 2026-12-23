@@ -138,6 +138,40 @@
       position: fixed; right: 20px; bottom: 20px; background: #181b26; border: 1px solid var(--accent);
       color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13px; display: none; z-index: 999;
     }
+    .u-fold {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+      border-radius: 12px; padding: 8px 10px;
+    }
+    .u-fold summary {
+      cursor: pointer; font-size: 12.5px; font-weight: 700; color: #e2e8f0;
+      user-select: none; list-style: none; display: flex; align-items: center; justify-content: space-between;
+    }
+    .u-fold[open] summary { margin-bottom: 8px; }
+    .badge-vis-btn {
+      padding: 2px 6px; font-size: 11px; border-radius: 999px;
+      background: rgba(255,255,255,0.08); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+    }
+    .tinder-wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .tinder-card {
+      background: linear-gradient(160deg, rgba(168,85,247,0.12), rgba(255,255,255,0.04));
+      border: 1px solid var(--border); border-radius: 20px; padding: 20px;
+      display: flex; flex-direction: column; gap: 14px; box-shadow: 0 18px 40px rgba(0,0,0,0.35);
+    }
+    .tinder-head { display: flex; align-items: center; gap: 14px; }
+    .tinder-av {
+      width: 78px; height: 78px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
+      background: linear-gradient(135deg, #ec4899, #8b5cf6); display: flex; align-items: center; justify-content: center;
+      font-size: 28px; font-weight: 800; overflow: hidden;
+    }
+    .tinder-av img { width: 100%; height: 100%; object-fit: cover; }
+    .tinder-tracks { display: flex; flex-direction: column; gap: 6px; }
+    .tinder-track {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; border-radius: 10px; background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.06);
+      font-size: 12.5px;
+    }
+    .tinder-actions { display: flex; gap: 12px; justify-content: center; }
+    .tinder-actions button { flex: 1; padding: 12px 16px; font-size: 15px; border-radius: 14px; }
     .muted { color: var(--muted); font-size: 12.5px; }
     details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
   </style>
@@ -190,6 +224,7 @@
     <div class="row" style="justify-content:space-between">
       <div class="tabs">
         <button class="tab active" id="tabUsers" onclick="switchTab('users')">Пользователи</button>
+        <button class="tab" id="tabTinder" onclick="switchTab('tinder')">💘 Тиндер</button>
         <button class="tab" id="tabBadges" onclick="switchTab('badges')">Кастомные бейджи</button>
         <button class="tab" id="tabPlaylists" onclick="switchTab('playlists')">Плейлисты</button>
         <button class="tab" id="tabReports" onclick="switchTab('reports')">Репорты</button>
@@ -279,6 +314,23 @@
           </div>
         </div>
         <div id="voiceGrid" class="voice-grid"></div>
+      </div>
+    </div>
+
+    <div id="tinderPane" style="display:none">
+      <div class="tinder-wrap">
+        <div class="card row" style="justify-content:space-between">
+          <div class="row">
+            <button class="tab active" id="tgAll" onclick="setTinderGender('all')">Все</button>
+            <button class="tab" id="tgMale" onclick="setTinderGender('male')">♂ Мужской</button>
+            <button class="tab" id="tgFemale" onclick="setTinderGender('female')">♀ Женский</button>
+          </div>
+          <div class="row">
+            <span class="muted" id="tinderCounter">0 / 0</span>
+            <button class="sec" onclick="shuffleTinder()">🔀 Перемешать</button>
+          </div>
+        </div>
+        <div id="tinderCardHost"></div>
       </div>
     </div>
   </div>
@@ -383,11 +435,13 @@ function logout() {
 function switchTab(t) {
   currentTab = t;
   document.getElementById('tabUsers').classList.toggle('active', t === 'users');
+  document.getElementById('tabTinder').classList.toggle('active', t === 'tinder');
   document.getElementById('tabBadges').classList.toggle('active', t === 'badges');
   document.getElementById('tabPlaylists').classList.toggle('active', t === 'playlists');
   document.getElementById('tabReports').classList.toggle('active', t === 'reports');
   document.getElementById('tabVoice').classList.toggle('active', t === 'voice');
   document.getElementById('usersPane').style.display = t === 'users' ? 'grid' : 'none';
+  document.getElementById('tinderPane').style.display = t === 'tinder' ? 'block' : 'none';
   document.getElementById('broadcastPane').style.display = t === 'users' ? 'block' : 'none';
   document.getElementById('badgesPane').style.display = t === 'badges' ? 'block' : 'none';
   document.getElementById('playlistsPane').style.display = t === 'playlists' ? 'grid' : 'none';
@@ -395,6 +449,7 @@ function switchTab(t) {
   document.getElementById('voicePane').style.display = t === 'voice' ? 'block' : 'none';
   document.getElementById('searchWrap').style.display = t === 'users' ? 'flex' : 'none';
   document.getElementById('repFilterWrap').style.display = t === 'reports' ? 'flex' : 'none';
+  if (t === 'tinder') loadTinder();
   if (t === 'playlists') loadAdminPlaylists();
   if (t === 'reports') loadAdminReports();
   if (t === 'voice') loadVoiceRooms();
@@ -425,6 +480,15 @@ function renderBadges() {
       <div class="u-meta">ID: <code>${esc(b.id)}</code> ${b.description ? '• ' + esc(b.description) : ''}</div>
     </div>
   `).join('');
+}
+
+function renderNpPill(np) {
+  if (!np || !np.title) return '';
+  return `<div class="np-pill">${np.isPlaying ? '▶️' : '⏸️'} <span><b>${esc(np.artist)}</b> — ${esc(np.title)}</span> <span class="u-meta" style="margin-left:auto">${esc((np.source || '').toUpperCase())}</span></div>`;
+}
+
+function renderOnlineChip(isOnline, jamCode) {
+  return `${isOnline ? '<span class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.16)">● Онлайн</span>' : ''} ${jamCode ? `<span class="badge-chip" style="color:#d8b4fe;background:rgba(168,85,247,0.2)">🎧 ${esc(jamCode)}</span>` : ''}`;
 }
 
 async function loadUsers() {
@@ -460,59 +524,197 @@ async function loadUsers() {
   }
   box.innerHTML = users.map(u => {
     const owned = new Set((u.custom_badges || []).map(b => b.id));
+    const hiddenSet = new Set(u.hidden_badges || []);
     const isOnline = onlineSet.has(u.id);
     const jamCode = onlineMap[u.id] && onlineMap[u.id].jamCode ? onlineMap[u.id].jamCode : '';
     const np = nowPlaying[u.id] || null;
     const providers = [u.has_telegram ? 'TG' : '', u.has_discord ? 'DC' : '', u.email ? 'Email' : ''].filter(Boolean).join(', ');
+    const gBadge = u.gender === 'male' ? '<span class="badge-chip" style="color:#93c5fd;background:rgba(59,130,246,0.16)">♂</span>' : (u.gender === 'female' ? '<span class="badge-chip" style="color:#f9a8d4;background:rgba(236,72,153,0.16)">♀</span>' : '');
+    const tgHtml = u.telegram_id
+      ? (u.tg_username
+          ? `<button class="sec" style="padding:4px 8px;font-size:11.5px" onclick="copyTgUser('@${esc(u.tg_username)}')">📋 @${esc(u.tg_username)}</button><a href="https://t.me/${encodeURIComponent(u.tg_username)}" target="_blank" style="text-decoration:none"><button type="button" class="sec" style="padding:4px 8px;font-size:11.5px">✈️ Чат</button></a>`
+          : `<button class="sec" style="padding:4px 8px;font-size:11.5px" onclick="copyTgUser('${esc(u.telegram_id)}')">📋 ID</button><a href="tg://openmessage?user_id=${encodeURIComponent(u.telegram_id)}" style="text-decoration:none"><button type="button" class="sec" style="padding:4px 8px;font-size:11.5px">✈️ Чат TG</button></a>`)
+      : '';
     return `
       <div class="user-card">
         <div class="u-head">
           <div class="av">${u.avatar_url ? `<img src="${esc(u.avatar_url)}" />` : esc((u.username || '?')[0].toUpperCase())}</div>
           <div style="min-width:0;flex:1">
-            <div class="u-name">${esc(u.username)} ${u.is_support ? '<span class="badge-chip" style="color:#60a5fa;background:rgba(59,130,246,0.18)">🛟 Саппорт</span>' : ''} ${isOnline ? '<span class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.16)">● Онлайн</span>' : ''} ${jamCode ? `<span class="badge-chip" style="color:#d8b4fe;background:rgba(168,85,247,0.2)">🎧 ${esc(jamCode)}</span>` : ''} ${u.banned ? '<span class="badge-chip" style="color:#fca5a5;background:#ef444433">🚫 ЗАБАНЕН</span>' : ''}</div>
-            <div class="u-meta">ID: <code>${esc(u.id)}</code></div>
+            <div class="u-name">${esc(u.username)} ${gBadge} ${u.is_support ? '<span class="badge-chip" style="color:#60a5fa;background:rgba(59,130,246,0.18)">🛟 Саппорт</span>' : ''} <span id="onl_${esc(u.id)}">${renderOnlineChip(isOnline, jamCode)}</span> ${u.banned ? '<span class="badge-chip" style="color:#fca5a5;background:#ef444433">🚫 ЗАБАНЕН</span>' : ''}</div>
+            <div class="u-meta">ID: <code>${esc(u.id)}</code> ${tgHtml}</div>
             <div class="u-meta">${providers || '—'} • Ачивок: <b>${u.achievements_count}</b>/254 • ⏱️ ${Math.floor((u.total_seconds || 0) / 3600)}ч ${Math.floor(((u.total_seconds || 0) % 3600) / 60)}м</div>
             ${u.banned && u.ban_reason ? `<div class="u-meta" style="color:#fca5a5">Причина: ${esc(u.ban_reason)}</div>` : ''}
           </div>
         </div>
-        ${np ? `<div class="np-pill">${np.isPlaying ? '▶️' : '⏸️'} <span><b>${esc(np.artist)}</b> — ${esc(np.title)}</span> <span class="u-meta" style="margin-left:auto">${esc((np.source || '').toUpperCase())}</span></div>` : ''}
-        <div class="row">
-          ${allBadges.map(b => `
-            <label class="badge-check" style="border-color:${owned.has(b.id) ? b.color : 'rgba(255,255,255,0.12)'}">
-              <input type="checkbox" ${owned.has(b.id) ? 'checked' : ''} onchange="toggleUserBadge('${esc(u.id)}', '${esc(b.id)}', this.checked, ${JSON.stringify([...owned]).replace(/"/g, '&quot;')})" />
-              <span>${esc(b.icon)} ${esc(b.label)}</span>
-            </label>
-          `).join('')}
-        </div>
-        <div class="row">
-          <button class="accent" onclick="grantAll('${esc(u.id)}')">Выдать все 254 ачивки</button>
-          <button class="danger" onclick="resetAch('${esc(u.id)}')">Сбросить</button>
-          ${u.banned
-            ? `<button class="sec" onclick="setBan('${esc(u.id)}', false)">Разбанить</button>`
-            : `<button class="danger" onclick="setBan('${esc(u.id)}', true)">🚫 Забанить</button>`}
-        </div>
-        <div class="row">
-          <button class="sec" onclick="modRenameUser('${esc(u.id)}')">✏️ Ник</button>
-          <button class="sec" onclick="modClearAvatar('${esc(u.id)}')">🖼️ Сброс авы</button>
-          <button class="sec" onclick="modSetStats('${esc(u.id)}', ${u.total_seconds || 0}, ${u.today_seconds || 0})">⏱️ Статы</button>
-          <button class="${u.is_support ? 'accent' : 'sec'}" onclick="modToggleSupport('${esc(u.id)}', ${!u.is_support})">🛟 Саппорт</button>
-          ${u.is_support ? `<button class="sec" onclick="sendModInvite('${esc(u.id)}')" title="Перевыпустить токен и отправить в ТГ">🔑 Ссылка в ТГ</button>` : ''}
-        </div>
-        <div class="row">
-          <button class="sec" onclick="troll('${esc(u.id)}','logout_platforms')" title="Выкинуть из ЯМ/Spotify/SC">🚪 Выкинуть</button>
-          <button class="sec" onclick="troll('${esc(u.id)}','volume_max')">🔊 100%</button>
-          <button class="sec" onclick="troll('${esc(u.id)}','volume_zero')">🔇 Mute</button>
-          <button class="sec" onclick="troll('${esc(u.id)}','pause')">⏸️ Пауза</button>
-          <button class="sec" onclick="troll('${esc(u.id)}','resume')">▶️ Вкл</button>
-          <button class="sec" onclick="troll('${esc(u.id)}','skip_next')">⏭️ Скип</button>
-          <button class="sec" onclick="trollToast('${esc(u.id)}')">💬 Тост</button>
+        <div id="np_${esc(u.id)}">${renderNpPill(np)}</div>
+        ${(isOnline || jamCode) ? `<div class="row">
           ${isOnline ? `<button class="accent" onclick="callUser('${esc(u.id)}')">📞 Позвонить</button>` : ''}
           ${jamCode ? `<a href="volna://jam/${esc(jamCode)}" style="text-decoration:none"><button type="button" class="accent">🎧 Зайти в Jam</button></a>` : ''}
-        </div>
+        </div>` : ''}
+        <details class="u-fold">
+          <summary><span>🏷️ Роли и бейджи (${owned.size})</span><span class="muted">▾</span></summary>
+          <div class="row">
+            ${allBadges.map(b => {
+              const isOwned = owned.has(b.id);
+              const isLockedCreator = b.id === 'creator' && isOwned;
+              const isHidden = hiddenSet.has(b.id);
+              return `
+                <label class="badge-check" style="border-color:${isOwned ? b.color : 'rgba(255,255,255,0.12)'}">
+                  <input type="checkbox" ${isOwned ? 'checked' : ''} ${isLockedCreator ? 'disabled title="Роль создателя нельзя снять"' : ''} onchange="toggleUserBadge('${esc(u.id)}', '${esc(b.id)}', this.checked, ${JSON.stringify([...owned]).replace(/"/g, '&quot;')})" />
+                  <span>${esc(b.icon)} ${esc(b.label)}${isLockedCreator ? ' 🔒' : ''}</span>
+                  ${isOwned ? `<button type="button" class="badge-vis-btn" onclick="event.preventDefault();toggleHideBadge('${esc(u.id)}','${esc(b.id)}',${JSON.stringify([...hiddenSet]).replace(/"/g, '&quot;')})" title="${isHidden ? 'Показать роль в профиле' : 'Скрыть роль из профиля'}">${isHidden ? '🙈' : '👁️'}</button>` : ''}
+                </label>
+              `;
+            }).join('')}
+          </div>
+        </details>
+        <details class="u-fold">
+          <summary><span>🎮 Троллинг и управление</span><span class="muted">▾</span></summary>
+          <div class="row">
+            <button class="sec" onclick="troll('${esc(u.id)}','logout_platforms')" title="Выкинуть из ЯМ/Spotify/SC">🚪 Выкинуть</button>
+            <button class="sec" onclick="troll('${esc(u.id)}','volume_max')">🔊 100%</button>
+            <button class="sec" onclick="troll('${esc(u.id)}','volume_zero')">🔇 Mute</button>
+            <button class="sec" onclick="troll('${esc(u.id)}','pause')">⏸️ Пауза</button>
+            <button class="sec" onclick="troll('${esc(u.id)}','resume')">▶️ Вкл</button>
+            <button class="sec" onclick="troll('${esc(u.id)}','skip_next')">⏭️ Скип</button>
+            <button class="sec" onclick="trollToast('${esc(u.id)}')">💬 Тост</button>
+          </div>
+        </details>
+        <details class="u-fold">
+          <summary><span>🛠️ Модерация и ачивки</span><span class="muted">▾</span></summary>
+          <div class="row">
+            <button class="sec" onclick="modRenameUser('${esc(u.id)}')">✏️ Ник</button>
+            <button class="sec" onclick="modClearAvatar('${esc(u.id)}')">🖼️ Сброс авы</button>
+            <button class="sec" onclick="modSetStats('${esc(u.id)}', ${u.total_seconds || 0}, ${u.today_seconds || 0})">⏱️ Статы</button>
+            <button class="${u.is_support ? 'accent' : 'sec'}" onclick="modToggleSupport('${esc(u.id)}', ${!u.is_support})">🛟 Саппорт</button>
+            ${u.is_support ? `<button class="sec" onclick="sendModInvite('${esc(u.id)}')" title="Перевыпустить токен и отправить в ТГ">🔑 Ссылка в ТГ</button>` : ''}
+            <button class="accent" onclick="grantAll('${esc(u.id)}')">Выдать все 254</button>
+            <button class="danger" onclick="resetAch('${esc(u.id)}')">Сбросить ачивки</button>
+            ${u.banned
+              ? `<button class="sec" onclick="setBan('${esc(u.id)}', false)">Разбанить</button>`
+              : `<button class="danger" onclick="setBan('${esc(u.id)}', true)">🚫 Забанить</button>`}
+          </div>
+        </details>
       </div>
     `;
   }).join('');
 }
+
+function copyTgUser(handle) {
+  navigator.clipboard?.writeText(handle).then(() => toast('Скопировано: ' + handle)).catch(() => toast(handle));
+}
+
+async function toggleHideBadge(uid, bid, prevHidden) {
+  try {
+    const set = new Set(prevHidden || []);
+    if (set.has(bid)) set.delete(bid); else set.add(bid);
+    await api('/admin/users/' + encodeURIComponent(uid) + '/badges', {
+      method: 'PATCH',
+      body: JSON.stringify({ hidden_badges: [...set] }),
+    });
+    toast(set.has(bid) ? 'Роль скрыта из профиля 🙈' : 'Роль снова видна 👁️');
+    await loadUsers();
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+let tinderGender = 'all';
+let tinderList = [];
+let tinderIdx = 0;
+
+function setTinderGender(g) {
+  tinderGender = g;
+  document.getElementById('tgAll').classList.toggle('active', g === 'all');
+  document.getElementById('tgMale').classList.toggle('active', g === 'male');
+  document.getElementById('tgFemale').classList.toggle('active', g === 'female');
+  loadTinder();
+}
+
+async function loadTinder() {
+  const host = document.getElementById('tinderCardHost');
+  if (host) host.innerHTML = '<div class="card muted">Загрузка анкет...</div>';
+  try {
+    const data = await api('/admin/tinder?gender=' + encodeURIComponent(tinderGender));
+    tinderList = data.profiles || [];
+    tinderIdx = 0;
+    renderTinderCard();
+  } catch (e) {
+    if (host) host.innerHTML = '<div class="card muted">Ошибка: ' + esc(e.message) + '</div>';
+  }
+}
+
+function shuffleTinder() {
+  for (let i = tinderList.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [tinderList[i], tinderList[j]] = [tinderList[j], tinderList[i]];
+  }
+  tinderIdx = 0;
+  renderTinderCard();
+}
+
+function tinderSwipe(liked) {
+  if (!tinderList.length) return;
+  const cur = tinderList[tinderIdx];
+  if (liked && cur) toast('❤️ Лайк: ' + cur.username);
+  tinderIdx++;
+  renderTinderCard();
+}
+
+function renderTinderCard() {
+  const host = document.getElementById('tinderCardHost');
+  const cnt = document.getElementById('tinderCounter');
+  if (cnt) cnt.textContent = tinderList.length ? `${Math.min(tinderIdx + 1, tinderList.length)} / ${tinderList.length}` : '0 / 0';
+  if (!host) return;
+  if (!tinderList.length) {
+    host.innerHTML = '<div class="card muted">Анкет с выбранным полом пока нет</div>';
+    return;
+  }
+  if (tinderIdx >= tinderList.length) {
+    host.innerHTML = '<div class="card" style="text-align:center;gap:12px"><div>Анкеты закончились 💘</div><button class="accent" onclick="tinderIdx=0;shuffleTinder()">Смотреть заново</button></div>';
+    return;
+  }
+  const p = tinderList[tinderIdx];
+  const hrs = Math.floor((p.total_seconds || 0) / 3600);
+  const mins = Math.floor(((p.total_seconds || 0) % 3600) / 60);
+  const gText = p.gender === 'male' ? '♂ Мужской' : (p.gender === 'female' ? '♀ Женский' : 'Пол не указан');
+  const tgBtns = p.telegram_id
+    ? (p.tg_username
+        ? `<button class="sec" onclick="copyTgUser('@${esc(p.tg_username)}')">📋 @${esc(p.tg_username)}</button><a href="https://t.me/${encodeURIComponent(p.tg_username)}" target="_blank" style="text-decoration:none"><button type="button" class="accent">✈️ Написать</button></a>`
+        : `<button class="sec" onclick="copyTgUser('${esc(p.telegram_id)}')">📋 ID</button><a href="tg://openmessage?user_id=${encodeURIComponent(p.telegram_id)}" style="text-decoration:none"><button type="button" class="accent">✈️ Чат в TG</button></a>`)
+    : '<span class="muted" style="font-size:12px">Telegram не привязан</span>';
+  const tracksHtml = (p.fav_tracks || []).length
+    ? p.fav_tracks.map(t => `<div class="tinder-track"><span><b>${esc(t.artist || 'Неизвестен')}</b> — ${esc(t.title)}</span><span class="muted">${esc((t.source || '').toUpperCase())}</span></div>`).join('')
+    : '<div class="muted" style="font-size:12.5px">Любимые треки ещё не синхронизированы</div>';
+  host.innerHTML = `
+    <div class="tinder-card">
+      <div class="tinder-head">
+        <div class="tinder-av">${p.avatar_url ? `<img src="${esc(p.avatar_url)}" />` : esc((p.username || '?')[0].toUpperCase())}</div>
+        <div style="min-width:0;flex:1">
+          <div style="font-size:20px;font-weight:800">${esc(p.username)}</div>
+          <div class="u-meta">${gText} • ⏱️ ${hrs}ч ${mins}м • ❤️ ${p.liked_count || 0} треков</div>
+          <div class="row" style="margin-top:6px">
+            <span class="badge-chip" style="color:#c084fc;background:rgba(168,85,247,0.18)">🎧 Топ площадка: ${esc(p.top_platform)}${p.top_platform_pct ? ` (${p.top_platform_pct}%)` : ''}</span>
+          </div>
+        </div>
+      </div>
+      <div class="row">${tgBtns}</div>
+      <div>
+        <div class="muted" style="font-size:12px;margin-bottom:6px">Любимые треки:</div>
+        <div class="tinder-tracks">${tracksHtml}</div>
+      </div>
+      <div class="tinder-actions">
+        <button class="sec" onclick="tinderSwipe(false)">👎 Пропустить (←)</button>
+        <button class="accent" onclick="tinderSwipe(true)">❤️ Нравится (→)</button>
+      </div>
+    </div>
+  `;
+}
+
+document.addEventListener('keydown', (e) => {
+  if (currentTab !== 'tinder') return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === 'ArrowLeft') tinderSwipe(false);
+  if (e.key === 'ArrowRight') tinderSwipe(true);
+});
 
 async function toggleUserBadge(uid, bid, checked, prevList) {
   try {
@@ -1003,9 +1205,34 @@ function startLiveWatcher() {
   liveWatchTimer = setInterval(async () => {
     try {
       const onlineData = await api('/admin/online');
-      checkSirenAlerts(onlineData.now_playing || {}, onlineData.map || {});
+      const nowPlaying = onlineData.now_playing || {};
+      const onlineMap = onlineData.map || {};
+      const onlineSet = new Set(onlineData.users || []);
+      const activeJams = onlineData.active_jams || [];
+      checkSirenAlerts(nowPlaying, onlineMap);
+      const badgeEl = document.getElementById('onlineBadge');
+      if (badgeEl) badgeEl.textContent = 'Онлайн: ' + (onlineData.online_count || onlineSet.size || 0);
+      const jamsEl = document.getElementById('activeJamsRow');
+      if (jamsEl) {
+        jamsEl.innerHTML = activeJams.length
+          ? '<span class="muted">Активные Jam-комнаты:</span> ' + activeJams.map(j =>
+              `<a href="volna://jam/${esc(j.code)}" style="text-decoration:none"><button type="button" class="accent">🎧 Jam ${esc(j.code)} (${j.members.length}) — Зайти</button></a>`
+            ).join(' ')
+          : '';
+      }
+      if (window.__usersById) {
+        for (const uid of window.__usersById.keys()) {
+          const npEl = document.getElementById('np_' + uid);
+          if (npEl) npEl.innerHTML = renderNpPill(nowPlaying[uid] || null);
+          const onlEl = document.getElementById('onl_' + uid);
+          if (onlEl) {
+            const jamCode = onlineMap[uid] && onlineMap[uid].jamCode ? onlineMap[uid].jamCode : '';
+            onlEl.innerHTML = renderOnlineChip(onlineSet.has(uid), jamCode);
+          }
+        }
+      }
     } catch {}
-  }, 5000);
+  }, 3000);
 }
 
 async function callUser(uid) {

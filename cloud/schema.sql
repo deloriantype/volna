@@ -7,8 +7,10 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT,
   discord_id TEXT UNIQUE,
   telegram_id TEXT UNIQUE,
+  tg_username TEXT DEFAULT '',
   equipped_badges TEXT DEFAULT '[]',
   custom_badges_json TEXT DEFAULT '[]',
+  hidden_badges_json TEXT DEFAULT '[]',
   achievements_json TEXT DEFAULT '{}',
   liked_tracks_json TEXT DEFAULT '[]',
   liked_count INTEGER DEFAULT 0,
@@ -112,4 +114,10 @@ CREATE TABLE IF NOT EXISTS tg_ticket_links (
   message_id INTEGER NOT NULL,
   ticket_id TEXT NOT NULL,
   PRIMARY KEY (chat_id, message_id)
+);
+
+CREATE TABLE IF NOT EXISTS pending_invites (
+  ip_hash TEXT PRIMARY KEY,
+  inviter_id TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
 );
