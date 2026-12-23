@@ -171,18 +171,18 @@ fn sc_clients(state: &AppState) -> (reqwest::Client, reqwest::Client) {
 }
 
 fn is_truncated_preview(bytes: &[u8], codec: &str, expected_duration_ms: u64, flagged_preview: bool) -> bool {
-    if expected_duration_ms <= 48_000 {
-        return false;
-    }
     if flagged_preview {
         return true;
     }
+    if expected_duration_ms <= 45_000 {
+        return false;
+    }
     if let Some(actual_ms) = audio::estimate_audio_duration_ms(bytes, Some(codec)) {
-        if actual_ms > 0 && actual_ms < 36_000 {
+        if actual_ms > 0 && (actual_ms < 42_000 || actual_ms * 100 < expected_duration_ms * 60) {
             return true;
         }
     }
-    codec != "flac" && bytes.len() < 780_000 && expected_duration_ms > 60_000
+    codec != "flac" && bytes.len() < 820_000 && expected_duration_ms > 55_000
 }
 
 fn effective_proxy(
@@ -1657,6 +1657,11 @@ async fn play_track(
                     return Err(format!("HTTP {} при загрузке FckCensor", resp.status()));
                 }
                 resp.bytes().await.map_err(|e| e.to_string())?.to_vec()
+            } else if settings.yandex_token.trim().is_empty() {
+                let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
+                track.bitrate = Some(128);
+                track.codec = Some(sc_codec);
+                sc_b
             } else if let Ok((url, bitrate, codec, flagged_preview)) = yandex::get_stream_url_ex(
                 &state.ym_client,
                 &settings.yandex_token,
@@ -1665,15 +1670,23 @@ async fn play_track(
             )
             .await
             {
-                let ym_bytes = match state.ym_client.get(&url).send().await {
-                    Ok(resp) if resp.status().is_success() => {
-                        resp.bytes().await.ok().map(|b| b.to_vec())
-                    }
-                    _ => None,
-                };
-                if let Some(b) = ym_bytes {
-                    if is_truncated_preview(&b, &codec, track.duration_ms, flagged_preview) {
-                        if let Ok((sc_b, sc_codec)) = resolve_via_soundcloud_fallback(&state, &settings, &track).await {
+                if flagged_preview {
+                    let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await
+                        .map_err(|_| "Трек Яндекс Музыки доступен только с подпиской и не найден в бесплатных источниках".to_string())?;
+                    track.bitrate = Some(128);
+                    track.codec = Some(sc_codec);
+                    sc_b
+                } else {
+                    let ym_bytes = match state.ym_client.get(&url).send().await {
+                        Ok(resp) if resp.status().is_success() => {
+                            resp.bytes().await.ok().map(|b| b.to_vec())
+                        }
+                        _ => None,
+                    };
+                    if let Some(b) = ym_bytes {
+                        if is_truncated_preview(&b, &codec, track.duration_ms, flagged_preview) {
+                            let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await
+                                .map_err(|_| "Трек Яндекс Музыки доступен только с подпиской и не найден в бесплатных источниках".to_string())?;
                             track.bitrate = Some(128);
                             track.codec = Some(sc_codec);
                             sc_b
@@ -1683,15 +1696,11 @@ async fn play_track(
                             b
                         }
                     } else {
-                        track.bitrate = Some(bitrate);
-                        track.codec = Some(codec);
-                        b
+                        let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
+                        track.bitrate = Some(128);
+                        track.codec = Some(sc_codec);
+                        sc_b
                     }
-                } else {
-                    let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
-                    track.bitrate = Some(128);
-                    track.codec = Some(sc_codec);
-                    sc_b
                 }
             } else {
                 let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await?;
@@ -1852,6 +1861,8 @@ async fn download_track(
                 };
                 let b = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
                 (b, "mp3".to_string())
+            } else if settings.yandex_token.trim().is_empty() {
+                resolve_via_soundcloud_fallback(&state, &settings, &track).await?
             } else if let Ok((url, _, codec, flagged_preview)) = yandex::get_stream_url_ex(
                 &state.ym_client,
                 &settings.yandex_token,
@@ -1860,28 +1871,30 @@ async fn download_track(
             )
             .await
             {
-                let resp = state
-                    .ym_client
-                    .get(&url)
-                    .send()
-                    .await
-                    .map_err(|e| e.to_string())?;
-                if !resp.status().is_success() {
-                    return Err(format!("Ошибка скачивания трека: HTTP {}", resp.status()));
-                }
-                let b = resp
-                    .bytes()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .to_vec();
-                if is_truncated_preview(&b, &codec, track.duration_ms, flagged_preview) {
-                    if let Ok(sc_pair) = resolve_via_soundcloud_fallback(&state, &settings, &track).await {
-                        sc_pair
+                if flagged_preview {
+                    resolve_via_soundcloud_fallback(&state, &settings, &track).await
+                        .map_err(|_| "Трек Яндекс Музыки доступен только с подпиской и не найден в бесплатных источниках".to_string())?
+                } else {
+                    let resp = state
+                        .ym_client
+                        .get(&url)
+                        .send()
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    if !resp.status().is_success() {
+                        return Err(format!("Ошибка скачивания трека: HTTP {}", resp.status()));
+                    }
+                    let b = resp
+                        .bytes()
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .to_vec();
+                    if is_truncated_preview(&b, &codec, track.duration_ms, flagged_preview) {
+                        resolve_via_soundcloud_fallback(&state, &settings, &track).await
+                            .map_err(|_| "Трек Яндекс Музыки доступен только с подпиской и не найден в бесплатных источниках".to_string())?
                     } else {
                         (b, codec)
                     }
-                } else {
-                    (b, codec)
                 }
             } else {
                 resolve_via_soundcloud_fallback(&state, &settings, &track).await?

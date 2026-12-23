@@ -195,6 +195,10 @@ class CloudStore {
   private jamRemoteAudio: HTMLAudioElement | null = null;
   bugReportOpen = $state<boolean>(false);
   legalModalDoc = $state<'terms' | 'privacy' | 'license' | null>(null);
+  activeDmUser = $state<{ id: string; username: string; avatar_url?: string } | null>(null);
+  dmMessages = $state<Array<{ id: string; from_id: string; from_name?: string; from_avatar?: string; to_id: string; text: string; created_at: number }>>([]);
+  dmLoading = $state<boolean>(false);
+  dmUnreadByUser = $state<Record<string, number>>({});
   tickets = $state<SupportTicket[]>([]);
   activeTicket = $state<SupportTicket | null>(null);
   activeTicketMessages = $state<TicketMessage[]>([]);
@@ -1219,6 +1223,40 @@ class CloudStore {
             actionData: { code: msg.code },
             dedupeKey: `jam:${msg.code}:${msg.from_id || msg.from_name}`,
           });
+        } else if (msg.type === 'dm' && msg.message) {
+          const m = msg.message as unknown as {
+            id: string;
+            from_id?: string;
+            from_name?: string;
+            from_avatar?: string;
+            to_id: string;
+            text: string;
+            created_at: number;
+          };
+          if (!m.from_id) return;
+          if (this.activeDmUser?.id === m.from_id) {
+            if (!this.dmMessages.some((x) => x.id === m.id)) {
+              this.dmMessages = [...this.dmMessages, { ...m, from_id: m.from_id }];
+            }
+          } else {
+            this.dmUnreadByUser = {
+              ...this.dmUnreadByUser,
+              [m.from_id]: (this.dmUnreadByUser[m.from_id] || 0) + 1,
+            };
+            const sender = m.from_name || 'Друг';
+            player.showToast(`💬 ${sender}: ${m.text.slice(0, 60)}`);
+            notifications.push({
+              kind: 'dm',
+              title: `ЛС от ${sender}`,
+              body: m.text,
+              actionLabel: 'Ответить',
+              actionData: {
+                dmUserId: m.from_id,
+                dmUsername: sender,
+                dmAvatar: m.from_avatar || '',
+              },
+            });
+          }
         }
       } catch {}
     };
@@ -2209,6 +2247,52 @@ class CloudStore {
     this.sendLiveJamStatus(null);
     invoke('set_discord_rpc_jam', { jamUrl: null }).catch(() => {});
     if (!silent) player.showToast('Вы вышли из Volna Jam');
+  }
+
+  async openDm(u: { id: string; username: string; avatar_url?: string }) {
+    if (!this.token || !u?.id) return;
+    this.activeDmUser = { id: u.id, username: u.username, avatar_url: u.avatar_url || '' };
+    if (this.dmUnreadByUser[u.id]) {
+      const next = { ...this.dmUnreadByUser };
+      delete next[u.id];
+      this.dmUnreadByUser = next;
+    }
+    this.dmLoading = true;
+    this.dmMessages = [];
+    try {
+      const data = await this.req<{ messages?: Array<{ id: string; from_id: string; from_name?: string; from_avatar?: string; to_id: string; text: string; created_at: number }> }>(`/dm/${encodeURIComponent(u.id)}`);
+      if (Array.isArray(data.messages) && this.activeDmUser?.id === u.id) {
+        this.dmMessages = data.messages;
+      }
+    } catch {
+      player.showToast('Не удалось загрузить сообщения');
+    } finally {
+      this.dmLoading = false;
+    }
+  }
+
+  closeDm() {
+    this.activeDmUser = null;
+    this.dmMessages = [];
+  }
+
+  async sendDm(text: string): Promise<boolean> {
+    const clean = text.trim();
+    const target = this.activeDmUser;
+    if (!clean || !target || !this.token) return false;
+    try {
+      const data = await this.req<{ ok?: boolean; message?: { id: string; from_id: string; from_name?: string; from_avatar?: string; to_id: string; text: string; created_at: number } }>(`/dm/${encodeURIComponent(target.id)}`, {
+        method: 'POST',
+        body: JSON.stringify({ text: clean }),
+      });
+      if (data.message && !this.dmMessages.some((x) => x.id === data.message!.id)) {
+        this.dmMessages = [...this.dmMessages, data.message];
+      }
+      return true;
+    } catch (e) {
+      player.showToast(e instanceof Error ? e.message : 'Не удалось отправить сообщение');
+      return false;
+    }
   }
 }
 

@@ -101,6 +101,7 @@ export interface Track {
   stream_url?: string;
   background_video_url?: string;
   share_url?: string | null;
+  play_count?: number;
   fckcensor_applied: boolean;
   slopless?: SloplessResult;
 }

@@ -81,6 +81,7 @@ fn collect_video_renderers(val: &Value, out: &mut Vec<Track>) {
                             stream_url: None,
                             background_video_url: None,
                             share_url: None,
+                            play_count: None,
                             fckcensor_applied: false,
                             slopless: None,
                         });

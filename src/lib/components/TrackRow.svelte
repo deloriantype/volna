@@ -64,6 +64,12 @@
     player.infoTrack = track;
     player.betterInfoOpen = true;
   }
+
+  function formatPlays(n: number): string {
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+    if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+    return String(n);
+  }
 </script>
 
 <div
@@ -243,13 +249,18 @@
     </button>
   </div>
 
-  <div class="dur">{formatTime(track.duration_ms / 1000)}</div>
+  <div class="dur-wrap">
+    {#if track.play_count && track.play_count > 0}
+      <span class="plays" title="{track.play_count.toLocaleString('ru-RU')} прослушиваний">▶ {formatPlays(track.play_count)}</span>
+    {/if}
+    <div class="dur">{formatTime(track.duration_ms / 1000)}</div>
+  </div>
 </div>
 
 <style>
   .track-row {
     display: grid;
-    grid-template-columns: 32px 44px 1.6fr 1fr 122px 52px;
+    grid-template-columns: 32px 44px 1.6fr 1fr 122px auto;
     align-items: center;
     gap: 12px;
     padding: 7px 12px;
@@ -449,10 +460,26 @@
     height: 26px;
   }
 
+  .dur-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 52px;
+  }
+
+  .plays {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.45);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
   .dur {
     font-size: 12px;
     color: rgba(255, 255, 255, 0.5);
     text-align: right;
     font-variant-numeric: tabular-nums;
+    min-width: 38px;
   }
 </style>

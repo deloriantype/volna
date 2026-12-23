@@ -1879,7 +1879,7 @@ export default {
       if (admModUser && req.method === 'PATCH') {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const uid = admModUser[1];
-        const body = (await req.json()) as { username?: string; clear_avatar?: boolean; is_support?: boolean };
+        const body = (await req.json()) as { username?: string; clear_avatar?: boolean; is_support?: boolean; gender?: string };
         if (typeof body.username === 'string' && body.username.trim().length > 0) {
           const cleanName = body.username.trim().slice(0, 32);
           await env.DB.prepare('UPDATE users SET username = ? WHERE id = ?').bind(cleanName, uid).run();
@@ -1888,6 +1888,10 @@ export default {
         }
         if (body.clear_avatar) {
           await env.DB.prepare("UPDATE users SET avatar_url = '' WHERE id = ?").bind(uid).run();
+        }
+        if (typeof body.gender === 'string') {
+          const normGender = body.gender === 'male' || body.gender === 'female' ? body.gender : '';
+          await env.DB.prepare('UPDATE users SET gender = ? WHERE id = ?').bind(normGender, uid).run();
         }
         let tgSent = false;
         if (typeof body.is_support === 'boolean') {
@@ -2691,6 +2695,58 @@ export default {
           },
         });
         return json({ ok: true, delivered: pushRes.delivered });
+      }
+
+      // ── Direct Messages (ЛС без Jam) ──
+      const dmMatch = path.match(/^\/dm\/([a-zA-Z0-9_-]+)$/);
+      if (dmMatch && req.method === 'GET') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
+        const friendId = dmMatch[1];
+        const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(friendId).first<{ id: string }>();
+        if (!target) return json({ error: 'Пользователь не найден' }, 404);
+        const rows = (await env.DB.prepare(
+          `SELECT id, from_id, to_id, text, created_at FROM direct_messages
+           WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)
+           ORDER BY created_at DESC LIMIT 80`
+        ).bind(user.id, friendId, friendId, user.id).all<Record<string, unknown>>()).results;
+        return json({ messages: rows.reverse() });
+      }
+
+      if (dmMatch && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
+        const friendId = dmMatch[1];
+        if (friendId === user.id) return json({ error: 'Нельзя написать самому себе' }, 400);
+        const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(friendId).first<{ id: string }>();
+        if (!target) return json({ error: 'Пользователь не найден' }, 404);
+        if (!isUserAdmin(user) && !user.is_support) {
+          const fr = await env.DB.prepare(
+            `SELECT 1 AS ok FROM friendships
+             WHERE ((user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?))
+               AND status = 'accepted' LIMIT 1`
+          ).bind(user.id, friendId, friendId, user.id).first<{ ok: number }>();
+          if (!fr) return json({ error: 'Писать в ЛС можно только друзьям' }, 403);
+        }
+        const body = (await req.json()) as { text?: string };
+        const cleanText = String(body.text || '').trim().slice(0, 1000);
+        if (!cleanText) return json({ error: 'Пустое сообщение' }, 400);
+        const msgObj = {
+          id: crypto.randomUUID(),
+          from_id: user.id,
+          from_name: user.username,
+          from_avatar: user.avatar_url || '',
+          to_id: friendId,
+          text: cleanText,
+          created_at: Date.now(),
+        };
+        await env.DB.prepare(
+          'INSERT INTO direct_messages (id, from_id, to_id, text, created_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(msgObj.id, msgObj.from_id, msgObj.to_id, msgObj.text, msgObj.created_at).run();
+        await pushLiveHub(env, { targetUserId: friendId, event: { type: 'dm', message: msgObj } });
+        return json({ ok: true, message: msgObj });
       }
 
       const jamRedirectMatch = path.match(/^\/(?:j|jam)\/([A-Za-z0-9]{4,12})$/);

@@ -32,6 +32,14 @@
   import TrackRow from '../components/TrackRow.svelte';
 
   const achById = new Map<string, AchievementDef>(ACHIEVEMENTS.map((a) => [a.id, a]));
+  let dmText = $state('');
+  async function handleSendDm() {
+    if (!dmText.trim()) return;
+    const txt = dmText;
+    dmText = '';
+    const ok = await cloud.sendDm(txt);
+    if (!ok) dmText = txt;
+  }
   function resolveEquipped(ids?: string[]): AchievementDef[] {
     if (!Array.isArray(ids)) return [];
     const out: AchievementDef[] = [];
@@ -467,6 +475,9 @@
           </div>
           {#if cloud.user && cloud.user.id !== prof.user.id}
             {#if prof.friend_status === 'friends'}
+              <button type="button" class="cta sm" onclick={() => cloud.openDm(prof.user)}>
+                <MessageSquare size={14} /> Написать в ЛС
+              </button>
               <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(prof.user.id)}>
                 <UserCheck size={14} /> В друзьях
               </button>
@@ -769,18 +780,28 @@
                   {/if}
                 </div>
               </button>
-              {#if fj}
-                <button type="button" class="cta sm" onclick={() => cloud.joinJam(fj)} title="Подключиться к Jam друга в 1 клик">
-                  <Radio size={13} /> В Jam
+              <div class="uc-actions">
+                <button
+                  type="button"
+                  class="sec-btn"
+                  onclick={() => cloud.openDm({ id: u.id, username: u.username, avatar_url: u.avatar_url })}
+                  title="Личные сообщения"
+                >
+                  <MessageSquare size={13} /> ЛС{#if cloud.dmUnreadByUser[u.id]}<span class="dm-unread">{cloud.dmUnreadByUser[u.id]}</span>{/if}
                 </button>
-              {:else}
-                <button type="button" class="sec-btn" onclick={() => cloud.inviteFriendToJam(u.id, u.username)} title="Создать/позвать в Jam в 1 клик">
-                  <Radio size={13} /> Jam
+                {#if fj}
+                  <button type="button" class="cta sm" onclick={() => cloud.joinJam(fj)} title="Подключиться к Jam друга в 1 клик">
+                    <Radio size={13} /> В Jam
+                  </button>
+                {:else}
+                  <button type="button" class="sec-btn" onclick={() => cloud.inviteFriendToJam(u.id, u.username)} title="Создать/позвать в Jam в 1 клик">
+                    <Radio size={13} /> Jam
+                  </button>
+                {/if}
+                <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Удалить из друзей">
+                  <UserCheck size={14} />
                 </button>
-              {/if}
-              <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Удалить из друзей">
-                <UserCheck size={14} />
-              </button>
+              </div>
             </div>
           {/each}
         </div>
@@ -1172,6 +1193,49 @@
   </div>
 {/if}
 
+{#if cloud.activeDmUser}
+  <div class="modal-bg" role="dialog" tabindex="-1" onclick={() => cloud.closeDm()} onkeydown={(e) => e.key === 'Escape' && cloud.closeDm()}>
+    <div class="modal liquid-glass dm-modal" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <div class="dm-head">
+        <div class="u-av sm">
+          {#if cloud.activeDmUser.avatar_url}
+            <img src={cloud.activeDmUser.avatar_url} alt={cloud.activeDmUser.username} />
+          {:else}
+            <span>{cloud.activeDmUser.username.slice(0, 1).toUpperCase()}</span>
+          {/if}
+        </div>
+        <div class="dm-title">{cloud.activeDmUser.username}</div>
+        <button type="button" class="sec-btn" onclick={() => cloud.closeDm()} title="Закрыть"><X size={15} /></button>
+      </div>
+      <div class="dm-list">
+        {#if cloud.dmLoading}
+          <div class="muted-note">Загрузка сообщений...</div>
+        {:else if cloud.dmMessages.length === 0}
+          <div class="muted-note">Сообщений пока нет — напиши первым!</div>
+        {:else}
+          {#each cloud.dmMessages as m (m.id)}
+            <div class="dm-msg" class:mine={m.from_id === cloud.user?.id}>
+              <div class="dm-bubble">{m.text}</div>
+              <div class="dm-time">{new Date(m.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
+            </div>
+          {/each}
+        {/if}
+      </div>
+      <div class="dm-input-row">
+        <input
+          bind:value={dmText}
+          placeholder="Написать сообщение..."
+          maxlength="1000"
+          onkeydown={(e) => e.key === 'Enter' && handleSendDm()}
+        />
+        <button type="button" class="cta sm" onclick={handleSendDm} disabled={!dmText.trim()}>
+          <Send size={14} />
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if avatarPreview}
   <div
     class="av-lb-bg"
@@ -1259,19 +1323,47 @@
 
   .people-sec { display: flex; flex-direction: column; gap: 10px; }
   .people-sec h3 { margin: 0; font-size: 15px; color: rgba(255,255,255,0.85); }
-  .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
-  .user-card { border-radius: 14px; padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+  .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .user-card { border-radius: 14px; padding: 11px 13px; display: flex; flex-direction: column; align-items: stretch; gap: 9px; }
   .user-card.req-in { border: 1px solid rgba(var(--dw-b), 0.45); }
   .uc-main {
-    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: none;
+    width: 100%; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: none;
     color: inherit; text-align: left; cursor: pointer; padding: 0;
   }
-  .uc-info { min-width: 0; }
+  .uc-info { flex: 1; min-width: 0; }
   .uc-name {
     font-size: 13.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    display: flex; align-items: center; gap: 4px;
+    display: flex; align-items: center; gap: 5px;
   }
-  .uc-sub { font-size: 11.5px; color: rgba(255,255,255,0.6); }
+  .uc-sub {
+    font-size: 11.5px; color: rgba(255,255,255,0.6);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .uc-actions {
+    display: flex; align-items: center; justify-content: flex-end; gap: 6px;
+    padding-top: 7px; border-top: 1px solid rgba(255,255,255,0.07);
+  }
+  .dm-unread {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px;
+    padding: 0 4px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 10px; font-weight: 800;
+  }
+  .dm-modal { width: 420px; max-width: 92vw; display: flex; flex-direction: column; gap: 10px; }
+  .dm-head { display: flex; align-items: center; gap: 10px; }
+  .dm-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dm-list {
+    height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+    padding: 10px; border-radius: 12px; background: rgba(0,0,0,0.26); border: 1px solid rgba(255,255,255,0.08);
+  }
+  .dm-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 82%; }
+  .dm-msg.mine { align-self: flex-end; align-items: flex-end; }
+  .dm-bubble {
+    padding: 7px 11px; border-radius: 12px; font-size: 13px; line-height: 1.38;
+    background: rgba(255,255,255,0.1); color: #fff; word-break: break-word;
+  }
+  .dm-msg.mine .dm-bubble { background: rgba(var(--dw-b), 0.35); border: 1px solid rgba(var(--dw-b), 0.45); }
+  .dm-time { font-size: 10px; color: rgba(255,255,255,0.42); }
+  .dm-input-row { display: flex; gap: 8px; align-items: center; }
+  .dm-input-row input { flex: 1; min-width: 0; }
   .on-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.2); flex-shrink: 0; }
   .on-dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
 

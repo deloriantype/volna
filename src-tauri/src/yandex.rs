@@ -141,6 +141,10 @@ pub fn parse_ym_track(v: &Value) -> Option<Track> {
         stream_url: None,
         background_video_url,
         share_url: None,
+        play_count: v
+            .get("playCount")
+            .or_else(|| v.get("playsCount"))
+            .and_then(|x| x.as_u64()),
         fckcensor_applied: false,
         slopless: None,
     })
@@ -1321,7 +1325,8 @@ pub async fn get_stream_url_ex(
 ) -> Result<(String, u32, String, bool)> {
     if quality == "lossless" {
         if let Ok((url, br, codec)) = get_lossless_file_info(client, token, track_id).await {
-            let is_prev = url.contains("preview");
+            let low_u = url.to_ascii_lowercase();
+            let is_prev = low_u.contains("preview") || low_u.contains("promo") || low_u.contains("advert");
             return Ok((url, br, codec, is_prev));
         }
     }
@@ -1378,11 +1383,14 @@ pub async fn get_stream_url_ex(
         .and_then(|c| c.as_str())
         .unwrap_or("mp3")
         .to_string();
+    let info_low = info_url.to_ascii_lowercase();
     let flagged_preview = best
         .get("preview")
         .and_then(|p| p.as_bool())
         .unwrap_or(false)
-        || info_url.contains("preview");
+        || info_low.contains("preview")
+        || info_low.contains("promo")
+        || info_low.contains("advert");
 
     let sep = if info_url.contains('?') { "&" } else { "?" };
     let xml_resp = client
@@ -1413,7 +1421,11 @@ pub async fn get_stream_url_ex(
     }
 
     let trimmed_path = path.trim_start_matches('/');
-    let is_preview = flagged_preview || trimmed_path.contains("preview");
+    let path_low = trimmed_path.to_ascii_lowercase();
+    let is_preview = flagged_preview
+        || path_low.contains("preview")
+        || path_low.contains("promo")
+        || path_low.contains("advert");
     let sign_input = format!("{STREAM_SALT}{trimmed_path}{s}");
     let mut hasher = Md5::new();
     hasher.update(sign_input.as_bytes());

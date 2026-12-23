@@ -324,6 +324,7 @@ fn pf_track_data(uri: Option<&str>, data: &Value) -> Option<Track> {
         stream_url: None,
         background_video_url: None,
         share_url: None,
+        play_count: None,
         fckcensor_applied: false,
         slopless: None,
     })
@@ -881,6 +882,7 @@ pub async fn search_tracks_fallback(
                 stream_url: preview,
                 background_video_url: None,
                 share_url: None,
+                play_count: None,
                 fckcensor_applied: false,
                 slopless: None,
             });
@@ -1674,6 +1676,7 @@ fn parse_deezer_track(item: &Value) -> Option<Track> {
         stream_url: preview,
         background_video_url: None,
         share_url: None,
+        play_count: None,
         fckcensor_applied: false,
         slopless: None,
     })
@@ -1741,6 +1744,7 @@ fn parse_sp_track(item: &Value) -> Option<Track> {
             .map(|u| u.to_string()),
         background_video_url: None,
         share_url: None,
+        play_count: None,
         fckcensor_applied: false,
         slopless: None,
     })
@@ -1872,6 +1876,7 @@ fn parse_embed_track_html(html: &str, clean_id: &str) -> Option<Track> {
         stream_url: None,
         background_video_url: None,
         share_url: Some(format!("https://open.spotify.com/track/{clean_id}")),
+        play_count: None,
         fckcensor_applied: false,
         slopless: None,
     })
@@ -1956,6 +1961,7 @@ pub async fn get_track_by_id(
                             stream_url: None,
                             background_video_url: None,
                             share_url: Some(format!("https://open.spotify.com/track/{clean_id}")),
+                            play_count: None,
                             fckcensor_applied: false,
                             slopless: None,
                         });
@@ -2007,6 +2013,7 @@ pub async fn get_track_by_id(
                         stream_url: None,
                         background_video_url: None,
                         share_url: Some(format!("https://open.spotify.com/track/{clean_id}")),
+                        play_count: None,
                         fckcensor_applied: false,
                         slopless: None,
                     });

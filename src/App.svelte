@@ -155,6 +155,13 @@
     notifications.closePanel();
     if (n.kind === 'jam' && n.actionData?.code) {
       cloud.joinJam(n.actionData.code);
+    } else if (n.kind === 'dm' && n.actionData?.dmUserId) {
+      player.navigate('community');
+      cloud.openDm({
+        id: n.actionData.dmUserId,
+        username: n.actionData.dmUsername || 'Друг',
+        avatar_url: n.actionData.dmAvatar || '',
+      });
     } else if (n.kind === 'dm' && n.actionData?.jamChat) {
       cloud.jamDrawerOpen = true;
       cloud.jamActiveTab = 'chat';

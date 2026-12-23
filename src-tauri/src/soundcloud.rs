@@ -507,6 +507,7 @@ pub fn parse_sc_track(v: &Value) -> Option<Track> {
             .get("permalink_url")
             .and_then(|u| u.as_str())
             .map(|s| s.to_string()),
+        play_count: v.get("playback_count").and_then(|x| x.as_u64()),
         fckcensor_applied: false,
         slopless: None,
     })

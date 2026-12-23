@@ -596,6 +596,9 @@ async function loadUsers() {
           <div class="row">
             <button class="sec" onclick="modRenameUser('${esc(u.id)}')">✏️ Ник</button>
             <button class="sec" onclick="modClearAvatar('${esc(u.id)}')">🖼️ Сброс авы</button>
+            <button class="${u.gender === 'male' ? 'accent' : 'sec'}" onclick="setUserGender('${esc(u.id)}','male')" title="Выдать пол: Мужской">♂ М</button>
+            <button class="${u.gender === 'female' ? 'accent' : 'sec'}" onclick="setUserGender('${esc(u.id)}','female')" title="Выдать пол: Женский">♀ Ж</button>
+            ${u.gender ? `<button class="sec" onclick="setUserGender('${esc(u.id)}','')" title="Сбросить пол">× Пол</button>` : ''}
             <button class="sec" onclick="modSetStats('${esc(u.id)}', ${u.total_seconds || 0}, ${u.today_seconds || 0})">⏱️ Статы</button>
             <button class="${u.is_support ? 'accent' : 'sec'}" onclick="modToggleSupport('${esc(u.id)}', ${!u.is_support})">🛟 Саппорт</button>
             ${u.is_support ? `<button class="sec" onclick="sendModInvite('${esc(u.id)}')" title="Перевыпустить токен и отправить в ТГ">🔑 Ссылка в ТГ</button>` : ''}
@@ -818,6 +821,9 @@ function renderTinderCard() {
           <div class="u-meta">${gText} • ⏱️ ${hrs}ч ${mins}м • ❤️ ${p.liked_count || 0} треков</div>
           <div class="row" style="margin-top:6px">
             <span class="badge-chip" style="color:#c084fc;background:rgba(168,85,247,0.18)">🎧 Топ площадка: ${esc(p.top_platform)}${p.top_platform_pct ? ` (${p.top_platform_pct}%)` : ''}</span>
+            <button class="${p.gender === 'male' ? 'accent' : 'sec'}" style="padding:3px 9px;font-size:11.5px" onclick="setUserGender('${esc(p.id)}','male')">♂ М</button>
+            <button class="${p.gender === 'female' ? 'accent' : 'sec'}" style="padding:3px 9px;font-size:11.5px" onclick="setUserGender('${esc(p.id)}','female')">♀ Ж</button>
+            ${p.gender ? `<button class="sec" style="padding:3px 9px;font-size:11.5px" onclick="setUserGender('${esc(p.id)}','')">×</button>` : ''}
           </div>
         </div>
       </div>
@@ -912,6 +918,23 @@ async function broadcastTroll(action, message) {
 function broadcastToast() {
   const msg = prompt('Текст тоста для всех онлайн-пользователей:', 'Привет всем от создателя Volna 👀');
   if (msg) broadcastTroll('toast', msg);
+}
+
+async function setUserGender(uid, gender) {
+  try {
+    await api('/admin/users/' + encodeURIComponent(uid) + '/moderate', {
+      method: 'PATCH',
+      body: JSON.stringify({ gender }),
+    });
+    const label = gender === 'male' ? '♂ Мужской' : (gender === 'female' ? '♀ Женский' : 'Сброшен');
+    toast('Пол обновлён: ' + label);
+    const u = window.__usersById?.get(uid);
+    if (u) u.gender = gender;
+    const tp = tinderList.find(x => x.id === uid);
+    if (tp) tp.gender = gender;
+    renderUsers(window.__lastFilteredUsers || [...(window.__usersById?.values() || [])]);
+    if (document.getElementById('tabTinder')?.style.display !== 'none') renderTinderCard();
+  } catch (e) { toast('Ошибка: ' + e.message); }
 }
 
 async function modRenameUser(uid) {

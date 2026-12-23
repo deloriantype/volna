@@ -76,6 +76,7 @@ pub fn parse_search_response(json: &Value) -> Vec<Track> {
             stream_url: Some(format!("{AUDIUS_API}/tracks/{id}/stream?app_name=volna")),
             background_video_url: None,
             share_url,
+            play_count: None,
             fckcensor_applied: false,
             slopless: None,
         });

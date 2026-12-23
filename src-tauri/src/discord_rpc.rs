@@ -519,6 +519,7 @@ mod tests {
             stream_url: None,
             background_video_url: None,
             share_url: Some("https://soundcloud.com/artist/test".into()),
+            play_count: None,
             fckcensor_applied: false,
             slopless: None,
         }
