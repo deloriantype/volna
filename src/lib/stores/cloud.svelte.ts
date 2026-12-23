@@ -2064,7 +2064,7 @@ class CloudStore {
         message: payload.message,
         contact: payload.contact,
         screenshots: payload.screenshots || [],
-        version: '0.2.26',
+        version: __APP_VERSION__,
         meta: {
           platforms: plats,
           dpi: player.settings?.dpi_bypass_enabled ?? true,
