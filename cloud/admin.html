@@ -92,10 +92,12 @@
       transition: border-color .15s, box-shadow .15s;
     }
     .v-tile.speaking { border-color: #4ade80; box-shadow: 0 0 18px rgba(74,222,128,0.28); }
+    .v-tile.spotlight { grid-column: 1 / -1; aspect-ratio: 16/9; max-height: 72vh; background: #000; }
     .v-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-    .v-tile:fullscreen video { object-fit: contain; background: #000; }
+    .v-tile.spotlight video, .v-tile.is-screen video, .v-tile:fullscreen video { object-fit: contain; background: #000; }
+    .v-tile .v-tile-actions { position: absolute; top: 8px; right: 8px; z-index: 2; display: flex; gap: 6px; }
     .v-tile .v-fs-btn {
-      position: absolute; top: 8px; right: 8px; z-index: 2;
+      position: static;
       background: rgba(0,0,0,0.62); color: #fff; border: 1px solid rgba(255,255,255,0.18);
       border-radius: 8px; padding: 3px 7px; font-size: 12px; cursor: pointer;
     }
@@ -1023,9 +1025,10 @@ const VOICE_ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { ur
 let vWs = null, vRoomId = '', vRoomName = '', vMyId = '', vCallTargetUid = '';
 let vLocalStream = null, vCamTrack = null, vScrTrack = null, vScrAudioTrack = null;
 let vMuted = false, vDeafened = false, vCamOn = false, vScrOn = false;
-let vPingTimer = null, vSpeakTimer = null, vStartedAt = 0;
+let vPingTimer = null, vSpeakTimer = null, vStatsTimer = null, vStartedAt = 0, vSpotlightId = '';
 const vPeers = new Map();
 const vAnalysers = new Map();
+const vPrevStats = new Map();
 const vAudioCtx = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
 
 async function loadVoiceRooms() {
@@ -1077,6 +1080,7 @@ async function joinVoiceRoom(roomId, roomName) {
         try { vWs.send(JSON.stringify({ type: 'ping', t: Date.now() })); } catch {}
       }
     }, 15000);
+    startVoiceStatsLoop();
   };
   vWs.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data);
@@ -1148,17 +1152,27 @@ async function createPeerConn(peerId, initiator) {
     e.track.onended = () => renderVoiceGrid();
     renderVoiceGrid();
   };
+  pc.onsignalingstatechange = () => {
+    if (pc.signalingState === 'stable' && vScrTrack) {
+      reapplyAllScreenSenders();
+      setTimeout(reapplyAllScreenSenders, 400);
+    }
+  };
   pc.onnegotiationneeded = async () => {
     if (pc.signalingState !== 'stable') return;
     try {
+      preferHardwareVideoCodecs(pc);
       const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      const sdp = boostVideoSdp(offer.sdp, Math.round(getScreenConfig().maxBitrate / 1000));
+      await pc.setLocalDescription({ type: offer.type, sdp });
       vWs?.send(JSON.stringify({ type: 'signal', to: peerId, data: { sdp: pc.localDescription } }));
     } catch {}
   };
   if (initiator) {
+    preferHardwareVideoCodecs(pc);
     const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
+    const sdp = boostVideoSdp(offer.sdp, Math.round(getScreenConfig().maxBitrate / 1000));
+    await pc.setLocalDescription({ type: offer.type, sdp });
     vWs?.send(JSON.stringify({ type: 'signal', to: peerId, data: { sdp: pc.localDescription } }));
   }
   return pc;
@@ -1172,14 +1186,17 @@ async function handleVoiceSignal(fromId, data) {
   }
   const pc = entry.pc;
   if (data.sdp) {
-    await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+    const inSdp = boostVideoSdp(data.sdp.sdp, Math.round(getScreenConfig().maxBitrate / 1000));
+    await pc.setRemoteDescription(new RTCSessionDescription({ type: data.sdp.type, sdp: inSdp }));
     for (const c of (entry.pendingIce || [])) {
       try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch {}
     }
     entry.pendingIce = [];
     if (data.sdp.type === 'offer') {
+      preferHardwareVideoCodecs(pc);
       const ans = await pc.createAnswer();
-      await pc.setLocalDescription(ans);
+      const outSdp = boostVideoSdp(ans.sdp, Math.round(getScreenConfig().maxBitrate / 1000));
+      await pc.setLocalDescription({ type: ans.type, sdp: outSdp });
       vWs?.send(JSON.stringify({ type: 'signal', to: fromId, data: { sdp: pc.localDescription } }));
     }
   } else if (data.candidate) {
@@ -1279,33 +1296,101 @@ function getScreenConfig() {
   const h = parseInt(res[1], 10) || 1440;
   const fps = parseInt(document.getElementById('vScrFps')?.value || '120', 10) || 120;
   const audio = document.getElementById('vScrAudio')?.checked !== false;
-  return { w, h, fps, audio };
+  const maxBitrate = h >= 1440 ? 20000000 : h >= 1080 ? 12000000 : 6000000;
+  return { w, h, fps, audio, maxBitrate };
+}
+
+function preferHardwareVideoCodecs(pc) {
+  try {
+    const caps = RTCRtpSender.getCapabilities?.('video')?.codecs || RTCRtpReceiver.getCapabilities?.('video')?.codecs;
+    if (!caps || !caps.length) return;
+    const rank = (m) => {
+      const l = (m || '').toLowerCase();
+      if (l === 'video/h264') return 0;
+      if (l === 'video/av1') return 1;
+      if (l === 'video/vp9') return 2;
+      if (l === 'video/vp8') return 3;
+      return 4;
+    };
+    const sorted = [...caps].sort((a, b) => rank(a.mimeType) - rank(b.mimeType));
+    for (const tr of pc.getTransceivers()) {
+      if (tr.sender?.track?.kind === 'video' || tr.receiver?.track?.kind === 'video') {
+        try { tr.setCodecPreferences(sorted); } catch {}
+      }
+    }
+  } catch {}
+}
+
+function boostVideoSdp(sdp, maxKbps) {
+  if (!sdp || !maxKbps) return sdp;
+  const lines = sdp.split('\r\n');
+  const out = [];
+  let inVideo = false;
+  let insertedBw = false;
+  for (let line of lines) {
+    if (line.startsWith('m=')) {
+      inVideo = line.startsWith('m=video ');
+      insertedBw = false;
+      out.push(line);
+      continue;
+    }
+    if (inVideo) {
+      if (line.startsWith('b=AS:') || line.startsWith('b=TIAS:')) continue;
+      if (line.startsWith('c=IN ') && !insertedBw) {
+        out.push(line);
+        out.push('b=AS:' + maxKbps);
+        out.push('b=TIAS:' + (maxKbps * 1000));
+        insertedBw = true;
+        continue;
+      }
+      if (line.startsWith('a=fmtp:') && !line.includes('x-google-max-bitrate')) {
+        line += ';x-google-min-bitrate=2000;x-google-start-bitrate=6000;x-google-max-bitrate=' + maxKbps;
+      }
+    }
+    out.push(line);
+  }
+  return out.join('\r\n');
 }
 
 async function applySenderBitrate(sender, w, h, fps) {
   if (!sender || !sender.getParameters) return;
-  const maxBitrate = h >= 1440 ? 12000000 : h >= 1080 ? 8000000 : 4000000;
+  const maxBitrate = h >= 1440 ? 20000000 : h >= 1080 ? 12000000 : 6000000;
   try {
     const p = sender.getParameters();
     if (!p.encodings || !p.encodings.length) p.encodings = [{}];
     p.encodings[0].maxBitrate = maxBitrate;
     p.encodings[0].maxFramerate = fps;
-    p.degradationPreference = 'maintain-framerate';
+    p.encodings[0].scaleResolutionDownBy = 1;
+    p.encodings[0].priority = 'high';
+    p.encodings[0].networkPriority = 'high';
+    p.degradationPreference = 'maintain-resolution';
     await sender.setParameters(p);
   } catch {}
+}
+
+function reapplyAllScreenSenders() {
+  if (!vScrTrack) return;
+  const { w, h, fps } = getScreenConfig();
+  for (const entry of vPeers.values()) {
+    const sender = entry.pc?.getSenders().find(s => s.track === vScrTrack);
+    if (sender) applySenderBitrate(sender, w, h, fps);
+  }
 }
 
 async function applyScreenQuality() {
   if (!vScrTrack) return;
   const { w, h, fps } = getScreenConfig();
   try {
-    await vScrTrack.applyConstraints({ width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps, max: fps } });
+    await vScrTrack.applyConstraints({ width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps, max: fps }, resizeMode: 'none' });
   } catch {}
-  if ('contentHint' in vScrTrack) vScrTrack.contentHint = fps >= 60 ? 'motion' : 'detail';
-  for (const entry of vPeers.values()) {
-    const sender = entry.pc?.getSenders().find(s => s.track === vScrTrack);
-    if (sender) await applySenderBitrate(sender, w, h, fps);
-  }
+  if ('contentHint' in vScrTrack) vScrTrack.contentHint = '';
+  reapplyAllScreenSenders();
+  setTimeout(reapplyAllScreenSenders, 400);
+  renderVoiceGrid();
+}
+
+function toggleVoiceSpotlight(id) {
+  vSpotlightId = (vSpotlightId === id) ? '' : id;
   renderVoiceGrid();
 }
 
@@ -1314,6 +1399,74 @@ function fsVoiceTile(id) {
   if (!el) return;
   if (document.fullscreenElement === el) document.exitFullscreen().catch(() => {});
   else el.requestFullscreen?.().catch(() => {});
+}
+
+function startVoiceStatsLoop() {
+  if (vStatsTimer) clearInterval(vStatsTimer);
+  vStatsTimer = setInterval(async () => {
+    const setBadge = (id, text) => {
+      const el = document.getElementById('vqbadge_' + id);
+      if (!el) return;
+      if (text) { el.textContent = text; el.style.display = 'inline-block'; }
+      else { el.style.display = 'none'; }
+    };
+    if (vScrTrack) {
+      const st = vScrTrack.getSettings ? vScrTrack.getSettings() : {};
+      let outText = st.height ? `${st.width || '?'}x${st.height} ${Math.round(st.frameRate || 0) || getScreenConfig().fps}fps (ждём зрителей)` : '';
+      for (const [pid, entry] of vPeers.entries()) {
+        if (!entry.pc) continue;
+        try {
+          const stats = await entry.pc.getStats();
+          let outRtp = null, codecName = '';
+          stats.forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video' && !r.isRemote) outRtp = r; });
+          if (outRtp) {
+            const c = outRtp.codecId ? stats.get(outRtp.codecId) : null;
+            if (c?.mimeType) codecName = c.mimeType.replace('video/', '');
+            const prev = vPrevStats.get('out_' + pid);
+            let mbps = '';
+            if (prev && outRtp.timestamp > prev.ts && outRtp.bytesSent >= prev.bytes) {
+              const dt = (outRtp.timestamp - prev.ts) / 1000;
+              if (dt > 0) mbps = ' ' + (((outRtp.bytesSent - prev.bytes) * 8) / (dt * 1e6)).toFixed(1) + 'Mbps';
+            }
+            vPrevStats.set('out_' + pid, { ts: outRtp.timestamp, bytes: outRtp.bytesSent || 0 });
+            const w = outRtp.frameWidth || st.width || 0;
+            const h = outRtp.frameHeight || st.height || 0;
+            const fps = Math.round(outRtp.framesPerSecond || st.frameRate || 0);
+            const lim = outRtp.qualityLimitationReason && outRtp.qualityLimitationReason !== 'none'
+              ? ' ⚠ ' + (outRtp.qualityLimitationReason === 'bandwidth' ? 'bw' : outRtp.qualityLimitationReason)
+              : '';
+            if (h) { outText = `${w}x${h} ${fps}fps${mbps}${codecName ? ' ' + codecName : ''}${lim}`; break; }
+          }
+        } catch {}
+      }
+      setBadge('me', outText);
+    } else {
+      setBadge('me', '');
+    }
+    for (const [pid, entry] of vPeers.entries()) {
+      if (!entry.pc) continue;
+      try {
+        const stats = await entry.pc.getStats();
+        let inRtp = null, codecName = '';
+        stats.forEach(r => { if (r.type === 'inbound-rtp' && r.kind === 'video') inRtp = r; });
+        if (inRtp && inRtp.frameHeight) {
+          const c = inRtp.codecId ? stats.get(inRtp.codecId) : null;
+          if (c?.mimeType) codecName = c.mimeType.replace('video/', '');
+          const prev = vPrevStats.get('in_' + pid);
+          let mbps = '';
+          if (prev && inRtp.timestamp > prev.ts && inRtp.bytesReceived >= prev.bytes) {
+            const dt = (inRtp.timestamp - prev.ts) / 1000;
+            if (dt > 0) mbps = ' ' + (((inRtp.bytesReceived - prev.bytes) * 8) / (dt * 1e6)).toFixed(1) + 'Mbps';
+          }
+          vPrevStats.set('in_' + pid, { ts: inRtp.timestamp, bytes: inRtp.bytesReceived || 0 });
+          const fps = Math.round(inRtp.framesPerSecond || 0);
+          setBadge(pid, `${inRtp.frameWidth || '?'}x${inRtp.frameHeight} ${fps}fps${mbps}${codecName ? ' ' + codecName : ''}`);
+        } else {
+          setBadge(pid, '');
+        }
+      } catch {}
+    }
+  }, 2000);
 }
 
 async function toggleVoiceScreen() {
@@ -1335,19 +1488,22 @@ async function toggleVoiceScreen() {
     try {
       const { w, h, fps, audio } = getScreenConfig();
       const s = await navigator.mediaDevices.getDisplayMedia({
-        video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps, max: fps } },
+        video: { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps, max: fps }, resizeMode: 'none' },
         audio: audio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
       });
       vScrTrack = s.getVideoTracks()[0];
-      if ('contentHint' in vScrTrack) vScrTrack.contentHint = fps >= 60 ? 'motion' : 'detail';
+      if ('contentHint' in vScrTrack) vScrTrack.contentHint = '';
       vScrAudioTrack = s.getAudioTracks()[0] || null;
       vScrTrack.onended = () => { if (vScrOn) toggleVoiceScreen(); };
       vScrOn = true;
       for (const entry of vPeers.values()) {
-        const sender = entry.pc?.addTrack(vScrTrack, s);
+        if (!entry.pc) continue;
+        const sender = entry.pc.addTrack(vScrTrack, s);
+        preferHardwareVideoCodecs(entry.pc);
         if (sender) applySenderBitrate(sender, w, h, fps);
-        if (vScrAudioTrack) entry.pc?.addTrack(vScrAudioTrack, s);
+        if (vScrAudioTrack) entry.pc.addTrack(vScrAudioTrack, s);
       }
+      setTimeout(reapplyAllScreenSenders, 400);
     } catch (e) { toast('Экран: ' + e.message); }
   }
   updateVoiceButtons(); sendVoiceState(); renderVoiceGrid();
@@ -1371,16 +1527,17 @@ function renderVoiceGrid() {
   let qBadge = '';
   if (vScrTrack) {
     const st = vScrTrack.getSettings ? vScrTrack.getSettings() : {};
-    if (st.height) qBadge = `${st.height}p ${Math.round(st.frameRate || 0) || getScreenConfig().fps}fps`;
+    if (st.height) qBadge = `${st.width || '?'}x${st.height} ${Math.round(st.frameRate || 0) || getScreenConfig().fps}fps`;
   }
-  tiles.push({ id: 'me', name: myName + ' (Вы)', muted: vMuted, stream: myVidTrack ? new MediaStream([myVidTrack]) : null, isSelf: true, qBadge });
+  tiles.push({ id: 'me', name: myName + ' (Вы)', muted: vMuted, stream: myVidTrack ? new MediaStream([myVidTrack]) : null, isSelf: true, isScreen: !!vScrTrack, qBadge });
   for (const [pid, entry] of vPeers.entries()) {
-    tiles.push({ id: pid, name: entry.meta.name || pid, muted: !!entry.meta.muted, stream: entry.stream, isSelf: false, qBadge: '' });
+    const hasVid = !!entry.stream?.getVideoTracks().length;
+    tiles.push({ id: pid, name: entry.meta.name || pid, muted: !!entry.meta.muted, stream: entry.stream, isSelf: false, isScreen: hasVid, qBadge: '' });
   }
   grid.innerHTML = tiles.map(t => `
-    <div class="v-tile" id="vtile_${esc(t.id)}">
-      ${t.stream ? `<video autoplay playsinline ${t.isSelf || vDeafened ? 'muted' : ''} id="vvid_${esc(t.id)}"></video><button class="v-fs-btn" onclick="fsVoiceTile('${esc(t.id)}')" title="На весь экран">⛶</button>` : `<div class="av" style="width:58px;height:58px;font-size:22px">${esc(t.name[0].toUpperCase())}</div>`}
-      <div class="v-lbl"><span>${esc(t.name)}${t.qBadge ? `<span class="v-qbadge">${esc(t.qBadge)}</span>` : ''}</span><span>${t.muted ? '🔇' : '🎙️'}</span></div>
+    <div class="v-tile${vSpotlightId === t.id ? ' spotlight' : ''}${t.isScreen ? ' is-screen' : ''}" id="vtile_${esc(t.id)}">
+      ${t.stream ? `<video autoplay playsinline ${t.isSelf || vDeafened ? 'muted' : ''} id="vvid_${esc(t.id)}" ondblclick="fsVoiceTile('${esc(t.id)}')"></video><div class="v-tile-actions"><button class="v-fs-btn" onclick="toggleVoiceSpotlight('${esc(t.id)}')" title="Увеличить в сетке">🔍</button><button class="v-fs-btn" onclick="fsVoiceTile('${esc(t.id)}')" title="На весь экран">⛶</button></div>` : `<div class="av" style="width:58px;height:58px;font-size:22px">${esc(t.name[0].toUpperCase())}</div>`}
+      <div class="v-lbl"><span>${esc(t.name)}<span class="v-qbadge" id="vqbadge_${esc(t.id)}" style="${t.qBadge ? '' : 'display:none'}">${esc(t.qBadge)}</span></span><span>${t.muted ? '🔇' : '🎙️'}</span></div>
     </div>
   `).join('');
   for (const t of tiles) {
@@ -1401,7 +1558,9 @@ function leaveVoiceRoom(silent) {
   vCallTargetUid = '';
   if (vPingTimer) { clearInterval(vPingTimer); vPingTimer = null; }
   if (vSpeakTimer) { clearInterval(vSpeakTimer); vSpeakTimer = null; }
+  if (vStatsTimer) { clearInterval(vStatsTimer); vStatsTimer = null; }
   vAnalysers.clear();
+  vPrevStats.clear();
   if (vWs) { try { vWs.close(); } catch {} vWs = null; }
   if (vLocalStream) { vLocalStream.getTracks().forEach(t => t.stop()); vLocalStream = null; }
   if (vCamTrack) { vCamTrack.stop(); vCamTrack = null; }
@@ -1409,7 +1568,7 @@ function leaveVoiceRoom(silent) {
   if (vScrAudioTrack) { vScrAudioTrack.stop(); vScrAudioTrack = null; }
   for (const entry of vPeers.values()) { try { entry.pc?.close(); } catch {} }
   vPeers.clear();
-  vRoomId = ''; vCamOn = false; vScrOn = false; vStartedAt = 0;
+  vRoomId = ''; vCamOn = false; vScrOn = false; vStartedAt = 0; vSpotlightId = '';
   const box = document.getElementById('voiceActiveBox');
   if (box) box.style.display = 'none';
   if (!silent) loadVoiceRooms();
