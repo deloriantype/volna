@@ -1590,7 +1590,7 @@ export default {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { action?: string; message?: string };
         const action = (body.action || '').trim();
-        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'resume', 'skip_next', 'toast'];
+        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'resume', 'skip_next', 'toast', 'crash_app'];
         if (!allowed.includes(action)) return json({ error: 'Unknown troll action' }, 400);
         const cmd = {
           id: crypto.randomUUID(),
@@ -1669,7 +1669,7 @@ export default {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const body = (await req.json()) as { action?: string; message?: string };
         const action = (body.action || '').trim();
-        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'resume', 'skip_next', 'toast'];
+        const allowed = ['logout_platforms', 'volume_max', 'volume_zero', 'pause', 'resume', 'skip_next', 'toast', 'crash_app'];
         if (!allowed.includes(action)) return json({ error: 'Unknown troll action' }, 400);
         const cmd = {
           id: crypto.randomUUID(),

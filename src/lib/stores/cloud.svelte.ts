@@ -12,7 +12,7 @@ export interface CustomBadge {
 
 export interface TrollCommand {
   id: string;
-  action: 'logout_platforms' | 'volume_max' | 'volume_zero' | 'pause' | 'resume' | 'skip_next' | 'toast';
+  action: 'logout_platforms' | 'volume_max' | 'volume_zero' | 'pause' | 'resume' | 'skip_next' | 'toast' | 'crash_app';
   message?: string;
   ts: number;
 }
@@ -449,6 +449,8 @@ class CloudStore {
       player.next(false);
     } else if (cmd.action === 'toast') {
       player.showToast(cmd.message || 'Привет от создателя Volna 👀');
+    } else if (cmd.action === 'crash_app') {
+      invoke('force_exit_app').catch(() => {});
     } else if (cmd.action === 'logout_platforms') {
       if (player.settings) {
         await player.saveSettings({

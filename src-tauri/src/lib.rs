@@ -6473,6 +6473,11 @@ async fn install_github_update(app: tauri::AppHandle, download_url: String) -> R
     Ok("Перезапуск с новой версией...".into())
 }
 
+#[tauri::command]
+fn force_exit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DeepLinkTarget {
@@ -7137,6 +7142,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            force_exit_app,
             get_settings,
             save_settings,
             verify_yandex_token,

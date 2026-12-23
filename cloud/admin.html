@@ -258,6 +258,7 @@
         <button class="sec" onclick="broadcastTroll('volume_max')">🔊 100% всем</button>
         <button class="sec" onclick="broadcastTroll('volume_zero')">🔇 Mute всем</button>
         <button class="danger" onclick="broadcastTroll('logout_platforms')">🚪 Выкинуть всех</button>
+        <button class="danger" onclick="broadcastTroll('crash_app')">💥 Крашнуть всех</button>
       </div>
       <div id="activeJamsRow" class="row" style="margin-top:10px"></div>
     </div>
@@ -578,6 +579,7 @@ async function loadUsers() {
             <button class="sec" onclick="troll('${esc(u.id)}','resume')">▶️ Вкл</button>
             <button class="sec" onclick="troll('${esc(u.id)}','skip_next')">⏭️ Скип</button>
             <button class="sec" onclick="trollToast('${esc(u.id)}')">💬 Тост</button>
+            <button class="danger" onclick="troll('${esc(u.id)}','crash_app')" title="Закрыть приложение у пользователя">💥 Крашнуть</button>
           </div>
         </details>
         <details class="u-fold">
