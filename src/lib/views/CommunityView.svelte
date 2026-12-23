@@ -54,6 +54,15 @@
   // Auth modal
   let authOpen = $state(false);
   let authMode = $state<'login' | 'register'>('login');
+
+  $effect(() => {
+    if (authOpen && cloud.user) {
+      authOpen = false;
+    }
+    if (linkEmailOpen && cloud.user?.has_email) {
+      linkEmailOpen = false;
+    }
+  });
   let email = $state('');
   let password = $state('');
   let username = $state('');
