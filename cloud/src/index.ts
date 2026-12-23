@@ -2,6 +2,7 @@ import { ADMIN_HTML } from './adminHtml';
 import { MOD_HTML } from './modHtml';
 import { REMOTE_HTML } from './remoteHtml';
 import { APP_HTML } from './appHtml';
+import { APP_ICON_PNG_B64 } from './appIconPng';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -32,7 +33,7 @@ const PWA_MANIFEST = JSON.stringify({
   background_color: '#090b12',
   theme_color: '#090b12',
   icons: [
-    { src: '/app-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
+    { src: '/app-icon.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
   ],
 });
 
@@ -1275,6 +1276,11 @@ export default {
       if (path === '/me' && req.method === 'GET') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
+        getLiveHub(env).fetch('https://hub/internal/heartbeat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user.id, username: user.username }),
+        }).catch(() => {});
         const badgeMap = await loadBadgeMap(env);
         return json({ user: publicUser(user, badgeMap) });
       }
@@ -2069,6 +2075,17 @@ export default {
         return new Response(APP_ICON_SVG, {
           headers: {
             'Content-Type': 'image/svg+xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=86400',
+            ...CORS,
+          },
+        });
+      }
+
+      if (path === '/app-icon.png' && req.method === 'GET') {
+        const bin = Uint8Array.from(atob(APP_ICON_PNG_B64), (c) => c.charCodeAt(0));
+        return new Response(bin, {
+          headers: {
+            'Content-Type': 'image/png',
             'Cache-Control': 'public, max-age=86400',
             ...CORS,
           },
@@ -3288,6 +3305,7 @@ async function checkAndNotifyNewRelease(env: Env): Promise<void> {
 export class JamRoom {
   private sessions = new Map<WebSocket, { id: string; userId: string; name: string; isHost: boolean; isCreator: boolean }>();
   private liveSessions = new Map<WebSocket, { userId: string; username: string; jamCode: string | null; clientType: string }>();
+  private httpHeartbeats = new Map<string, { username: string; seenAt: number }>();
   private voiceSessions = new Map<
     WebSocket,
     { peerId: string; userId: string; name: string; avatar: string; role: string; muted: boolean; cam: boolean; deafened: boolean }
@@ -3418,7 +3436,17 @@ export class JamRoom {
       return new Response(null, { status: 101, webSocket: client });
     }
 
+    if (url.pathname === '/internal/heartbeat' && req.method === 'POST') {
+      const body = (await req.json().catch(() => ({}))) as { userId?: string; username?: string };
+      const uid = (body.userId || '').trim();
+      if (uid) {
+        this.httpHeartbeats.set(uid, { username: (body.username || 'Слушатель').trim(), seenAt: Date.now() });
+      }
+      return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } });
+    }
+
     if (url.pathname === '/internal/online') {
+      const now = Date.now();
       const map: Record<string, { jamCode: string | null; username: string }> = {};
       const jamGroups = new Map<string, Set<string>>();
       for (const meta of this.liveSessions.values()) {
@@ -3428,6 +3456,15 @@ export class JamRoom {
         if (jc) {
           if (!jamGroups.has(jc)) jamGroups.set(jc, new Set());
           jamGroups.get(jc)!.add(meta.username);
+        }
+      }
+      for (const [uid, hb] of this.httpHeartbeats.entries()) {
+        if (now - hb.seenAt > 75_000) {
+          this.httpHeartbeats.delete(uid);
+          continue;
+        }
+        if (!map[uid]) {
+          map[uid] = { jamCode: null, username: hb.username };
         }
       }
       const users = Object.keys(map);

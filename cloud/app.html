@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <title>Volna</title>
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Volna" />
   <meta name="theme-color" content="#090b12" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="apple-touch-icon" href="/app-icon.svg" />
-  <link rel="icon" href="/app-icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/app-icon.png" />
+  <link rel="icon" type="image/png" href="/app-icon.png" />
   <style>
     :root{
       --bg:#090b12;
@@ -236,7 +237,8 @@
           <b>📲 Установи как приложение на iPhone</b>
           <button class="t-act" onclick="dismissInstallTip()">×</button>
         </div>
-        <div class="muted">Нажми «Поделиться» внизу Safari → <b>«На экран Домой»</b> — откроется без рамок и будет играть в фоне.</div>
+        <div class="muted">Открой эту ссылку именно в <b>Safari</b> (не во встроенном браузере Telegram), нажми <b>«Поделиться» (⬆️)</b> внизу → <b>«На экран «Домой»»</b>.</div>
+        <button class="pill-btn" onclick="navigator.clipboard?.writeText(location.href).then(()=>toast('Ссылка скопирована — открой её в Safari'))">📋 Скопировать ссылку для Safari</button>
       </div>
 
       <!-- TAB: HOME -->
@@ -523,14 +525,15 @@ async function startTgAuth(){
     const d=await api('/auth/telegram/start',{method:'POST',body:'{}'});
     const box=document.getElementById('tgPollBox');
     box.style.display='block';
-    box.innerHTML=`Открой бота <a href="${esc(d.bot_url)}" target="_blank" style="color:#d8b4fe;font-weight:800">@volna_connectbot</a> и нажми Start...`;
-    window.open(d.bot_url,'_blank');
+    box.innerHTML=`<a class="pill-btn cta" style="justify-content:center;text-decoration:none;margin-top:4px" href="${esc(d.bot_url)}" target="_blank" rel="noopener">Открыть @volna_connectbot →</a><div class="muted" style="margin-top:6px">Нажми Start в боте и вернись сюда...</div>`;
+    try{window.open(d.bot_url,'_blank')}catch{}
     clearInterval(tgPollTimer);
     tgPollTimer=setInterval(async()=>{
       try{
-        const p=await api('/auth/telegram/poll?nonce='+encodeURIComponent(d.nonce));
+        const p=await api('/auth/poll?nonce='+encodeURIComponent(d.nonce));
         if(p.status==='done'&&p.token){
           clearInterval(tgPollTimer);
+          box.style.display='none';
           onLoggedIn(p.token,p.user);
         }
       }catch{}
@@ -538,11 +541,26 @@ async function startTgAuth(){
   }catch(e){toast(e.message)}
 }
 
-async function startDiscordAuth(){
-  try{
-    const d=await api('/auth/discord/start',{method:'POST',body:'{}'});
-    if(d.auth_url) location.href=d.auth_url;
-  }catch(e){toast(e.message)}
+function startDiscordAuth(){
+  const arr=new Uint8Array(16);
+  crypto.getRandomValues(arr);
+  const nonce=[...arr].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const url=`${API}/auth/discord/start?nonce=${encodeURIComponent(nonce)}`;
+  window.open(url,'_blank');
+  const box=document.getElementById('tgPollBox');
+  box.style.display='block';
+  box.innerHTML=`<a class="pill-btn" style="justify-content:center;text-decoration:none;margin-top:4px" href="${esc(url)}" target="_blank" rel="noopener">Открыть вход Discord →</a><div class="muted" style="margin-top:6px">Заверши вход в Discord и вернись сюда...</div>`;
+  clearInterval(tgPollTimer);
+  tgPollTimer=setInterval(async()=>{
+    try{
+      const p=await api('/auth/poll?nonce='+encodeURIComponent(nonce));
+      if(p.status==='done'&&p.token){
+        clearInterval(tgPollTimer);
+        box.style.display='none';
+        onLoggedIn(p.token,p.user);
+      }
+    }catch{}
+  },2000);
 }
 
 async function submitEmailAuth(){
@@ -552,7 +570,7 @@ async function submitEmailAuth(){
   const username=document.getElementById('authNick').value.trim();
   const gender=document.getElementById('authGender').value;
   try{
-    const path=authMode==='register'?'/auth/register':'/auth/login';
+    const path=authMode==='register'?'/auth/email/register':'/auth/email/login';
     const body=authMode==='register'?{email,password,username,gender}:{email,password};
     const d=await api(path,{method:'POST',body:JSON.stringify(body)});
     onLoggedIn(d.token,d.user);
