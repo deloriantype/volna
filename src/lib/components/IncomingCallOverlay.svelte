@@ -1,6 +1,16 @@
 <script lang="ts">
   import { Phone, PhoneOff, Mic, MicOff } from 'lucide-svelte';
   import { cloud } from '../stores/cloud.svelte';
+
+  let videoEl: HTMLVideoElement | undefined = $state();
+
+  $effect(() => {
+    if (videoEl && cloud.callHasVideo && cloud.callRemoteStream) {
+      videoEl.srcObject = cloud.callRemoteStream;
+    } else if (videoEl) {
+      videoEl.srcObject = null;
+    }
+  });
 </script>
 
 {#if cloud.incomingCall}
@@ -26,24 +36,56 @@
     </div>
   </div>
 {:else if cloud.activeCall}
-  <div class="call-toast liquid-glass active">
-    <div class="c-av on"><Phone size={17} /></div>
-    <div class="c-info">
-      <div class="c-title">{cloud.activeCall.connected ? 'На связи' : 'Подключение...'}</div>
-      <div class="c-sub">{cloud.activeCall.callerName}</div>
-    </div>
-    <div class="c-acts">
-      <button type="button" class="c-btn sec" onclick={() => cloud.toggleCallMute()} title={cloud.activeCall.muted ? 'Включить микрофон' : 'Выключить микрофон'}>
-        {#if cloud.activeCall.muted}<MicOff size={14} />{:else}<Mic size={14} />{/if}
-      </button>
-      <button type="button" class="c-btn no" onclick={() => cloud.endActiveCall()} title="Завершить звонок">
-        <PhoneOff size={14} />
-      </button>
+  <div class="call-wrap">
+    {#if cloud.callHasVideo && cloud.callRemoteStream}
+      <div class="call-vid-box liquid-glass">
+        <video bind:this={videoEl} autoplay playsinline muted></video>
+      </div>
+    {/if}
+    <div class="call-toast liquid-glass active">
+      <div class="c-av on"><Phone size={17} /></div>
+      <div class="c-info">
+        <div class="c-title">{cloud.activeCall.connected ? 'На связи' : 'Подключение...'}</div>
+        <div class="c-sub">{cloud.activeCall.callerName}</div>
+      </div>
+      <div class="c-acts">
+        <button type="button" class="c-btn sec" onclick={() => cloud.toggleCallMute()} title={cloud.activeCall.muted ? 'Включить микрофон' : 'Выключить микрофон'}>
+          {#if cloud.activeCall.muted}<MicOff size={14} />{:else}<Mic size={14} />{/if}
+        </button>
+        <button type="button" class="c-btn no" onclick={() => cloud.endActiveCall()} title="Завершить звонок">
+          <PhoneOff size={14} />
+        </button>
+      </div>
     </div>
   </div>
 {/if}
 
 <style>
+  .call-wrap {
+    position: fixed;
+    right: 20px;
+    bottom: 92px;
+    z-index: 9750;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .call-vid-box {
+    width: 260px;
+    aspect-ratio: 16 / 10;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid rgba(168, 85, 247, 0.55);
+    background: #0b0d14;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  }
+  .call-vid-box video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
   .call-toast {
     position: fixed;
     right: 20px;
@@ -58,6 +100,9 @@
     border: 1px solid rgba(74, 222, 128, 0.55);
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
     max-width: 360px;
+  }
+  .call-wrap .call-toast {
+    position: static;
   }
   .call-toast.active { border-color: rgba(168, 85, 247, 0.6); }
   .c-av {

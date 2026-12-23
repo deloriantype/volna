@@ -359,10 +359,46 @@ function sanitizeAvatarUrl(raw: unknown): string | null {
   const s = raw.trim();
   if (s === '') return '';
   if (s.startsWith('https://') && s.length <= 500) return s;
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 140_000) {
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 900_000) {
     return s;
   }
   return null;
+}
+
+async function sendTgPhoto(
+  env: Env,
+  chatId: string | number,
+  dataUrl: string,
+  caption: string,
+  ticketId?: string,
+): Promise<boolean> {
+  if (!env.TELEGRAM_BOT_TOKEN || !chatId) return false;
+  try {
+    const m = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+    if (!m) return false;
+    const ext = m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase();
+    const bin = atob(m[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    form.append('photo', new Blob([bytes], { type: `image/${m[1].toLowerCase()}` }), `screenshot.${ext}`);
+    form.append('caption', caption);
+    form.append('parse_mode', 'HTML');
+    const resp = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, {
+      method: 'POST',
+      body: form,
+    });
+    const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; result?: { message_id?: number } };
+    if (data?.ok && data.result?.message_id && ticketId) {
+      await env.DB.prepare(
+        'INSERT OR REPLACE INTO tg_ticket_links (chat_id, message_id, ticket_id) VALUES (?, ?, ?)'
+      ).bind(String(chatId), data.result.message_id, ticketId).run().catch(() => {});
+    }
+    return !!data?.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function requireUser(req: Request, env: Env): Promise<UserRow | null> {
@@ -1799,17 +1835,32 @@ export default {
           message?: string;
           contact?: string;
           version?: string;
+          screenshots?: unknown[];
           meta?: Record<string, unknown>;
         };
         const category = (body.category || 'Баг / Ошибка').trim().slice(0, 48);
         const message = (body.message || '').trim().slice(0, 1500);
         const contact = (body.contact || '').trim().slice(0, 100);
         const version = (body.version || '').trim().slice(0, 32);
+        const screenshots = Array.isArray(body.screenshots)
+          ? body.screenshots
+              .filter(
+                (x): x is string =>
+                  typeof x === 'string' &&
+                  x.length <= 320_000 &&
+                  /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(x)
+              )
+              .slice(0, 3)
+          : [];
         if (message.length < 5) {
           return json({ error: 'Опиши проблему чуть подробнее (минимум 5 символов)' }, 400);
         }
         const repId = crypto.randomUUID().slice(0, 12);
-        const metaObj: Record<string, unknown> = { version, ...(body.meta && typeof body.meta === 'object' ? body.meta : {}) };
+        const metaObj: Record<string, unknown> = {
+          version,
+          ...(body.meta && typeof body.meta === 'object' ? body.meta : {}),
+          ...(screenshots.length > 0 ? { screenshots } : {}),
+        };
         await env.DB.prepare(
           "INSERT INTO bug_reports (id, user_id, username, category, message, contact, meta_json, status, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)"
         ).bind(
@@ -1819,7 +1870,7 @@ export default {
           category,
           message,
           contact,
-          JSON.stringify(metaObj).slice(0, 2000),
+          JSON.stringify(metaObj).slice(0, 1_000_000),
           now,
           now
         ).run();
@@ -1849,6 +1900,19 @@ export default {
 
           const results = await Promise.all(supIds.map((sid) => sendTgAndLink(env, sid, tgText, repId)));
           notified = results.filter(Boolean).length;
+          if (screenshots.length > 0) {
+            for (const sid of supIds) {
+              for (let idx = 0; idx < screenshots.length; idx++) {
+                await sendTgPhoto(
+                  env,
+                  sid,
+                  screenshots[idx],
+                  `📎 Скриншот ${idx + 1}/${screenshots.length} к тикету <code>#${repId}</code>`,
+                  repId
+                );
+              }
+            }
+          }
         }
         return json({ ok: true, id: repId, notified });
       }

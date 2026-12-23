@@ -177,6 +177,8 @@ class CloudStore {
   ticketUnread = $state<number>(0);
   incomingCall = $state<{ roomId: string; callerName: string; callerAvatar: string } | null>(null);
   activeCall = $state<{ roomId: string; callerName: string; muted: boolean; connected: boolean } | null>(null);
+  callRemoteStream = $state<MediaStream | null>(null);
+  callHasVideo = $state<boolean>(false);
   private callWs: WebSocket | null = null;
   private callPc: RTCPeerConnection | null = null;
   private callStream: MediaStream | null = null;
@@ -1625,12 +1627,25 @@ class CloudStore {
         }
       };
       pc.ontrack = (ev) => {
+        if (!this.callRemoteStream) {
+          this.callRemoteStream = new MediaStream();
+        }
+        if (!this.callRemoteStream.getTracks().some((t) => t.id === ev.track.id)) {
+          this.callRemoteStream.addTrack(ev.track);
+        }
+        if (ev.track.kind === 'video') {
+          this.callHasVideo = true;
+          ev.track.onended = () => {
+            this.callHasVideo = this.callRemoteStream
+              ? this.callRemoteStream.getVideoTracks().some((t) => t.readyState === 'live')
+              : false;
+          };
+        }
         if (!this.callAudioEl) {
           this.callAudioEl = document.createElement('audio');
           this.callAudioEl.autoplay = true;
         }
-        const stream = ev.streams[0] || new MediaStream([ev.track]);
-        this.callAudioEl.srcObject = stream;
+        this.callAudioEl.srcObject = this.callRemoteStream;
         this.callAudioEl.play().catch(() => {});
         if (this.activeCall) this.activeCall = { ...this.activeCall, connected: true };
       };
@@ -1644,9 +1659,11 @@ class CloudStore {
 
     ws.onmessage = async (ev) => {
       try {
-        const msg = JSON.parse(String(ev.data)) as { type?: string; peers?: { peerId: string }[]; from?: string; data?: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } };
+        const msg = JSON.parse(String(ev.data)) as { type?: string; cam?: boolean; peers?: { peerId: string }[]; from?: string; data?: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } };
         if (msg.type === 'voice_welcome' && Array.isArray(msg.peers) && msg.peers.length > 0) {
           await setupPc(msg.peers[0].peerId, true);
+        } else if (msg.type === 'voice_state' && typeof msg.cam === 'boolean') {
+          this.callHasVideo = msg.cam;
         } else if (msg.type === 'voice_peer_left') {
           this.endActiveCall();
           player.showToast('Звонок завершён');
@@ -1686,6 +1703,8 @@ class CloudStore {
     if (this.callPc) { try { this.callPc.close(); } catch {} this.callPc = null; }
     if (this.callStream) { this.callStream.getTracks().forEach((t) => t.stop()); this.callStream = null; }
     if (this.callAudioEl) { this.callAudioEl.srcObject = null; }
+    this.callRemoteStream = null;
+    this.callHasVideo = false;
     this.activeCall = null;
   }
 
@@ -1749,7 +1768,7 @@ class CloudStore {
     player.showToast('Тикет закрыт');
   }
 
-  async submitBugReport(payload: { category: string; message: string; contact: string }) {
+  async submitBugReport(payload: { category: string; message: string; contact: string; screenshots?: string[] }) {
     achievements.recordEvent('bug_report');
     const plats = [
       player.account ? 'ЯМ' : '',
@@ -1765,6 +1784,7 @@ class CloudStore {
         category: payload.category,
         message: payload.message,
         contact: payload.contact,
+        screenshots: payload.screenshots || [],
         version: '0.2.26',
         meta: {
           platforms: plats,

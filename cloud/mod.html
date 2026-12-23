@@ -100,6 +100,16 @@
       position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; align-items: center; justify-content: space-between;
       background: rgba(0,0,0,0.62); backdrop-filter: blur(6px); padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 700;
     }
+    .rep-shots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .rep-shot {
+      width: 84px; height: 58px; border-radius: 8px; object-fit: cover; cursor: zoom-in;
+      border: 1px solid var(--border);
+    }
+    .img-lb {
+      position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.86);
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .img-lb img { max-width: 92vw; max-height: 90vh; border-radius: 12px; }
     .toast {
       position: fixed; right: 20px; bottom: 20px; background: #181b26; border: 1px solid var(--accent);
       color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13px; display: none; z-index: 999;
@@ -189,6 +199,7 @@
   </div>
 </div>
 <div id="toast" class="toast"></div>
+<div id="imgLb" class="img-lb" onclick="this.style.display='none'"><img id="imgLbImg" src="" alt="" /></div>
 
 <script>
 const API = (location.protocol === 'http:' || location.protocol === 'https:') && location.hostname.includes('workers.dev')
@@ -390,7 +401,20 @@ function toggleVoiceDeafen() { vDeafened = !vDeafened; if (vDeafened && !vMuted)
 
 async function toggleVoiceCam() {
   if (vCamOn) {
-    if (vCamTrack) { for (const entry of vPeers.values()) { const s = entry.pc?.getSenders().find(x => x.track === vCamTrack); if (s) entry.pc.removeTrack(s); } vCamTrack.stop(); vCamTrack = null; }
+    if (vCamTrack) {
+      for (const [pid, entry] of vPeers.entries()) {
+        const s = entry.pc?.getSenders().find(x => x.track === vCamTrack);
+        if (s && entry.pc) {
+          entry.pc.removeTrack(s);
+          try {
+            const o = await entry.pc.createOffer();
+            await entry.pc.setLocalDescription(o);
+            vWs?.send(JSON.stringify({ type: 'signal', to: pid, data: { sdp: entry.pc.localDescription } }));
+          } catch {}
+        }
+      }
+      vCamTrack.stop(); vCamTrack = null;
+    }
     vCamOn = false;
   } else {
     try {
@@ -421,7 +445,7 @@ function updateVoiceButtons() {
   const c = document.getElementById('vCamBtn'), s = document.getElementById('vScrBtn');
   if (m) m.textContent = vMuted ? '🔇 Микрофон выкл' : '🎙️ Микрофон вкл';
   if (d) d.textContent = vDeafened ? '🔇 Звук выкл' : '🎧 Звук вкл';
-  if (c) c.className = vCamOn ? 'accent' : 'sec';
+  if (c) { c.className = vCamOn ? 'accent' : 'sec'; c.textContent = vCamOn ? '📹 Камера вкл (выкл)' : '📹 Камера выкл'; }
   if (s) s.className = vScrOn ? 'accent' : 'sec';
 }
 
@@ -585,7 +609,20 @@ function toggleVoiceDeafen() { vDeafened = !vDeafened; if (vDeafened && !vMuted)
 
 async function toggleVoiceCam() {
   if (vCamOn) {
-    if (vCamTrack) { for (const entry of vPeers.values()) { const s = entry.pc?.getSenders().find(x => x.track === vCamTrack); if (s) entry.pc.removeTrack(s); } vCamTrack.stop(); vCamTrack = null; }
+    if (vCamTrack) {
+      for (const [pid, entry] of vPeers.entries()) {
+        const s = entry.pc?.getSenders().find(x => x.track === vCamTrack);
+        if (s && entry.pc) {
+          entry.pc.removeTrack(s);
+          try {
+            const o = await entry.pc.createOffer();
+            await entry.pc.setLocalDescription(o);
+            vWs?.send(JSON.stringify({ type: 'signal', to: pid, data: { sdp: entry.pc.localDescription } }));
+          } catch {}
+        }
+      }
+      vCamTrack.stop(); vCamTrack = null;
+    }
     vCamOn = false;
   } else {
     try {
@@ -616,7 +653,7 @@ function updateVoiceButtons() {
   const c = document.getElementById('vCamBtn'), s = document.getElementById('vScrBtn');
   if (m) m.textContent = vMuted ? '🔇 Микрофон выкл' : '🎙️ Микрофон вкл';
   if (d) d.textContent = vDeafened ? '🔇 Звук выкл' : '🎧 Звук вкл';
-  if (c) c.className = vCamOn ? 'accent' : 'sec';
+  if (c) { c.className = vCamOn ? 'accent' : 'sec'; c.textContent = vCamOn ? '📹 Камера вкл (выкл)' : '📹 Камера выкл'; }
   if (s) s.className = vScrOn ? 'accent' : 'sec';
 }
 
@@ -725,7 +762,17 @@ function renderDiagnosticPills(metaRaw) {
   if (m.platforms) pills.push(`<span class="meta-pill">🔌 Площадки: ${esc(m.platforms)}</span>`);
   if (typeof m.dpi === 'boolean') pills.push(`<span class="meta-pill">🛡️ Обход DPI: ${m.dpi ? 'Вкл' : 'Выкл'}</span>`);
   if (m.track) pills.push(`<span class="meta-pill">🎵 Трек: ${esc(m.track)}</span>`);
-  return pills.length ? `<div class="meta-pills">${pills.join('')}</div>` : '';
+  let shotsHtml = '';
+  if (Array.isArray(m.screenshots) && m.screenshots.length > 0) {
+    shotsHtml = `<div class="rep-shots">${m.screenshots.map(s => `<img class="rep-shot" src="${esc(s)}" onclick="openImgLb(this.src)" alt="Скриншот" />`).join('')}</div>`;
+  }
+  return (pills.length ? `<div class="meta-pills">${pills.join('')}</div>` : '') + shotsHtml;
+}
+
+function openImgLb(src) {
+  const lb = document.getElementById('imgLb');
+  const im = document.getElementById('imgLbImg');
+  if (lb && im) { im.src = src; lb.style.display = 'flex'; }
 }
 
 async function loadReports() {
@@ -1079,7 +1126,20 @@ function toggleVoiceDeafen() { vDeafened = !vDeafened; if (vDeafened && !vMuted)
 
 async function toggleVoiceCam() {
   if (vCamOn) {
-    if (vCamTrack) { for (const entry of vPeers.values()) { const s = entry.pc?.getSenders().find(x => x.track === vCamTrack); if (s) entry.pc.removeTrack(s); } vCamTrack.stop(); vCamTrack = null; }
+    if (vCamTrack) {
+      for (const [pid, entry] of vPeers.entries()) {
+        const s = entry.pc?.getSenders().find(x => x.track === vCamTrack);
+        if (s && entry.pc) {
+          entry.pc.removeTrack(s);
+          try {
+            const o = await entry.pc.createOffer();
+            await entry.pc.setLocalDescription(o);
+            vWs?.send(JSON.stringify({ type: 'signal', to: pid, data: { sdp: entry.pc.localDescription } }));
+          } catch {}
+        }
+      }
+      vCamTrack.stop(); vCamTrack = null;
+    }
     vCamOn = false;
   } else {
     try {
@@ -1110,7 +1170,7 @@ function updateVoiceButtons() {
   const c = document.getElementById('vCamBtn'), s = document.getElementById('vScrBtn');
   if (m) m.textContent = vMuted ? '🔇 Микрофон выкл' : '🎙️ Микрофон вкл';
   if (d) d.textContent = vDeafened ? '🔇 Звук выкл' : '🎧 Звук вкл';
-  if (c) c.className = vCamOn ? 'accent' : 'sec';
+  if (c) { c.className = vCamOn ? 'accent' : 'sec'; c.textContent = vCamOn ? '📹 Камера вкл (выкл)' : '📹 Камера выкл'; }
   if (s) s.className = vScrOn ? 'accent' : 'sec';
 }
 

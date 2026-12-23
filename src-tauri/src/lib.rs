@@ -5327,10 +5327,12 @@ async fn resolve_soundcloud_fallback_audio(
         return Err("Пустое название трека SoundCloud".into());
     }
 
+    let match_dur = if track.duration_ms <= 35_000 { 0 } else { track.duration_ms };
+
     // 1) Yandex Music (full track when logged in)
     if !settings.yandex_token.is_empty() {
         if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, &q).await {
-            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+            for idx in matching::rank_matches(&found, &track.title, &artist_all, match_dur)
                 .into_iter()
                 .take(3)
             {
@@ -5347,7 +5349,7 @@ async fn resolve_soundcloud_fallback_audio(
                         if resp.status().is_success() {
                             if let Ok(b) = resp.bytes().await {
                                 let bytes_vec = b.to_vec();
-                                if !is_truncated_preview(&bytes_vec, &codec, track.duration_ms, flagged_preview) {
+                                if !is_truncated_preview(&bytes_vec, &codec, match_dur, flagged_preview) {
                                     return Ok((bytes_vec, codec, Some(bitrate)));
                                 }
                             }
@@ -5362,32 +5364,37 @@ async fn resolve_soundcloud_fallback_audio(
     let (sc_c, sc_alt) = sc_clients(state);
     for aud_client in [&sc_c, &sc_alt] {
         if let Ok(found) = audius::search_tracks(aud_client, &q).await {
-            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
-                .into_iter()
-                .take(2)
-            {
-                let Some(best) = found.get(idx) else { continue; };
-                if let Ok((aud_b, aud_codec)) = audius::fetch_audio_bytes(aud_client, &best.id).await {
-                    return Ok((aud_b, aud_codec, Some(320)));
-                }
-            }
-            break;
-        }
-    }
-
-    // 3) YouTube InnerTube Audio (DPI + Direct fallback)
-    for yt_client in [&sc_c, &sc_alt] {
-        if let Ok(found) = youtube::search_tracks(yt_client, &q).await {
-            for idx in matching::rank_matches(&found, &track.title, &artist_all, track.duration_ms)
+            for idx in matching::rank_matches(&found, &track.title, &artist_all, match_dur)
                 .into_iter()
                 .take(3)
             {
                 let Some(best) = found.get(idx) else { continue; };
-                if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
-                    return Ok((yt_b, yt_codec, Some(160)));
+                if let Ok((aud_b, aud_codec)) = audius::fetch_audio_bytes(aud_client, &best.id).await {
+                    if audio::probe_playable(&aud_b, Some(&aud_codec)) {
+                        return Ok((aud_b, aud_codec, Some(320)));
+                    }
                 }
             }
-            break;
+        }
+    }
+
+    // 3) YouTube InnerTube Audio (DPI + Direct fallback)
+    let yt_queries = [q.clone(), format!("{q} audio")];
+    for yt_q in &yt_queries {
+        for yt_client in [&sc_c, &sc_alt] {
+            if let Ok(found) = youtube::search_tracks(yt_client, yt_q).await {
+                for idx in matching::rank_matches(&found, &track.title, &artist_all, match_dur)
+                    .into_iter()
+                    .take(4)
+                {
+                    let Some(best) = found.get(idx) else { continue; };
+                    if let Ok((yt_b, yt_codec)) = youtube::fetch_audio_bytes(yt_client, &best.id).await {
+                        if audio::probe_playable(&yt_b, Some(&yt_codec)) {
+                            return Ok((yt_b, yt_codec, Some(160)));
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -5721,7 +5728,9 @@ async fn resolve_via_soundcloud_fallback(
                 )
                 .await
                 {
-                    if audio::probe_playable(&res.0, Some(&res.1)) {
+                    if audio::probe_playable(&res.0, Some(&res.1))
+                        && !is_truncated_preview(&res.0, &res.1, track.duration_ms, false)
+                    {
                         return Ok(res);
                     }
                 }
@@ -5729,6 +5738,10 @@ async fn resolve_via_soundcloud_fallback(
         }
     }
 
+    let audio_q = format!("{artist_q} {clean_title} audio").trim().to_string();
+    if !audio_q.is_empty() && !queries.contains(&audio_q) {
+        queries.push(audio_q);
+    }
     for q in &queries {
         if q.is_empty() {
             continue;

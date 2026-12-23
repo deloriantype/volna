@@ -448,7 +448,9 @@ pub fn parse_sc_track(v: &Value) -> Option<Track> {
         .or_else(|| user.and_then(|u| u.get("avatar_url")).and_then(|a| a.as_str()))
         .map(|u| u.replace("-large.", "-t500x500."));
 
-    let duration_ms = v.get("duration").and_then(|d| d.as_u64()).unwrap_or(0);
+    let full_dur = v.get("full_duration").and_then(|d| d.as_u64()).unwrap_or(0);
+    let raw_dur = v.get("duration").and_then(|d| d.as_u64()).unwrap_or(0);
+    let duration_ms = if full_dur > raw_dur { full_dur } else { raw_dur };
 
     // Pick transcoding in priority: non-encrypted progressive mpeg -> hls mpeg -> progressive -> hls -> fallback
     let transcoding_url = v

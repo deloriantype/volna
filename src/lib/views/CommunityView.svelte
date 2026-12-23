@@ -111,7 +111,22 @@
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    editErr = '';
     try {
+      if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) {
+        if (file.size > 650 * 1024) {
+          editErr = 'GIF должен быть до 650 КБ (или вставь прямую https:// ссылку на GIF)';
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            editAvatar = reader.result;
+          }
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {

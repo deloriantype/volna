@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X, Bug, Send, MessageSquare, ArrowLeft, CheckCircle2 } from 'lucide-svelte';
+  import { X, Bug, Send, MessageSquare, ArrowLeft, CheckCircle2, ImagePlus } from 'lucide-svelte';
   import { cloud } from '../stores/cloud.svelte';
   import { player } from '../stores/player.svelte';
 
@@ -15,6 +15,7 @@
   let category = $state(categories[0]);
   let message = $state('');
   let contact = $state('');
+  let screenshots = $state<string[]>([]);
   let busy = $state(false);
   let err = $state('');
   let replyText = $state('');
@@ -36,6 +37,52 @@
     }
   });
 
+  async function compressScreenshot(file: File): Promise<string | null> {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 1280;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const cv = document.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = cv.toDataURL('image/jpeg', 0.78);
+          URL.revokeObjectURL(url);
+          resolve(dataUrl.length <= 310_000 ? dataUrl : null);
+        } else {
+          URL.revokeObjectURL(url);
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  }
+
+  async function addScreenshotFiles(files: FileList | File[]) {
+    for (const f of Array.from(files)) {
+      if (screenshots.length >= 3) break;
+      if (!f.type.startsWith('image/')) continue;
+      const d = await compressScreenshot(f);
+      if (d) screenshots = [...screenshots, d];
+      else err = 'Скриншот слишком тяжёлый даже после сжатия';
+    }
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    if (tab !== 'new' || !e.clipboardData?.files?.length) return;
+    addScreenshotFiles(e.clipboardData.files);
+  }
+
   async function submit() {
     if (busy) return;
     const msg = message.trim();
@@ -46,8 +93,14 @@
     err = '';
     busy = true;
     try {
-      const res = await cloud.submitBugReport({ category, message: msg, contact: contact.trim() });
+      const res = await cloud.submitBugReport({
+        category,
+        message: msg,
+        contact: contact.trim(),
+        screenshots,
+      });
       message = '';
+      screenshots = [];
       player.showToast('Репорт отправлен! Поддержка ответит в тикете ❤️');
       if (cloud.token && res?.id) {
         tab = 'tickets';
@@ -97,7 +150,7 @@
     onclick={() => (cloud.bugReportOpen = false)}
     onkeydown={(e) => e.key === 'Escape' && (cloud.bugReportOpen = false)}
   >
-    <div class="br-modal liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()}>
+    <div class="br-modal liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()} onpaste={onPaste}>
       <div class="br-head">
         <div class="br-title"><Bug size={17} /> Поддержка Volna</div>
         <button type="button" class="br-close" onclick={() => (cloud.bugReportOpen = false)}>
@@ -159,6 +212,32 @@
           <span>Контакт для ответа (необязательно)</span>
           <input bind:value={contact} maxlength="100" placeholder="@telegram или Discord" />
         </label>
+
+        <div class="br-shots-sec">
+          <label class="br-shot-add">
+            <ImagePlus size={14} /> Прикрепить скриншоты (до 3 шт., или Ctrl+V)
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              style="display:none"
+              onchange={(e) => {
+                if (e.currentTarget.files) addScreenshotFiles(e.currentTarget.files);
+                e.currentTarget.value = '';
+              }}
+            />
+          </label>
+          {#if screenshots.length > 0}
+            <div class="br-shots-grid">
+              {#each screenshots as src, idx}
+                <div class="br-shot-thumb">
+                  <img {src} alt="Скриншот" />
+                  <button type="button" onclick={() => (screenshots = screenshots.filter((_, i) => i !== idx))}>✕</button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
 
         {#if err}
           <div class="br-err">{err}</div>
@@ -296,6 +375,24 @@
   }
   .br-lbl select option { background: #141622; color: #fff; }
   .br-err { font-size: 12.5px; color: #fca5a5; }
+  .br-shots-sec { display: flex; flex-direction: column; gap: 8px; }
+  .br-shot-add {
+    display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+    padding: 6px 11px; border-radius: 9px; border: 1px dashed rgba(255,255,255,0.24);
+    background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.82);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .br-shots-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+  .br-shot-thumb {
+    position: relative; width: 78px; height: 56px; border-radius: 8px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.18);
+  }
+  .br-shot-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .br-shot-thumb button {
+    position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%;
+    border: none; background: rgba(0,0,0,0.75); color: #fff; font-size: 10px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; padding: 0;
+  }
   .br-submit {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     padding: 10px 16px; border-radius: 11px; border: none;
