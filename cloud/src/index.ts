@@ -23,38 +23,30 @@ const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 5
 </svg>`;
 
 const PWA_MANIFEST = JSON.stringify({
+  id: '/app',
   name: 'Volna',
   short_name: 'Volna',
   description: 'Volna — музыка, Jam, ЛС и Remote для ПК',
   start_url: '/app',
   scope: '/',
   display: 'standalone',
+  display_override: ['standalone', 'fullscreen'],
   orientation: 'portrait',
   background_color: '#090b12',
   theme_color: '#090b12',
   icons: [
-    { src: '/app-icon.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+    { src: '/app-icon.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: '/app-icon.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
   ],
 });
 
-const SW_JS = `const CACHE = 'volna-pwa-v1';
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/app', '/manifest.webmanifest', '/app-icon.svg'])).catch(() => {}));
+const SW_JS = `self.addEventListener('install', (e) => {
   self.skipWaiting();
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(self.clients.claim());
-});
-self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.pathname.startsWith('/music/') || url.pathname.startsWith('/live/') || url.pathname.startsWith('/jam/')) return;
-  if (url.pathname === '/app' || url.pathname === '/manifest.webmanifest' || url.pathname === '/app-icon.svg') {
-    e.respondWith(fetch(e.request).then((r) => {
-      const cp = r.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, cp)).catch(() => {});
-      return r;
-    }).catch(() => caches.match(e.request)));
-  }
+  e.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).then(() => self.clients.claim())
+  );
 });`;
 
 let cachedScClientId = '';
@@ -1163,14 +1155,18 @@ export default {
           'INSERT OR IGNORE INTO auth_nonces (nonce, provider, link_user_id, expires_at) VALUES (?, ?, ?, ?)'
         ).bind(nonce, 'discord', linkUid, now + 600).run();
         const cid = env.DISCORD_CLIENT_ID || '';
+        const isMobile = url.searchParams.get('mobile') === '1';
+        const stateVal = isMobile ? `${nonce}:mobile` : nonce;
         const redirectUri = `${url.origin}/auth/discord/callback`;
-        const authUrl = `https://discord.com/api/oauth2/authorize?client_id=${encodeURIComponent(cid)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=identify&state=${encodeURIComponent(nonce)}`;
+        const authUrl = `https://discord.com/api/oauth2/authorize?client_id=${encodeURIComponent(cid)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=identify&state=${encodeURIComponent(stateVal)}`;
         return Response.redirect(authUrl, 302);
       }
 
       if (path === '/auth/discord/callback' && req.method === 'GET') {
         const code = url.searchParams.get('code') || '';
-        const nonce = url.searchParams.get('state') || '';
+        const rawState = url.searchParams.get('state') || '';
+        const isMobile = rawState.endsWith(':mobile');
+        const nonce = isMobile ? rawState.slice(0, -7) : rawState;
         if (!code || !nonce || !env.DISCORD_CLIENT_SECRET || !env.DISCORD_CLIENT_ID) {
           return html('<h2>Ошибка авторизации Discord</h2>', 400);
         }
@@ -1235,6 +1231,9 @@ export default {
           const token = await signJwt(user.id, env.JWT_SECRET);
           await env.DB.prepare('UPDATE auth_nonces SET token = ?, user_id = ? WHERE nonce = ?')
             .bind(token, user.id, nonce).run();
+          if (isMobile) {
+            return Response.redirect(`${url.origin}/app?token=${encodeURIComponent(token)}`, 302);
+          }
         }
         return html(
           '<!doctype html><html><body style="background:#0d1018;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh"><div><h2>Готово!</h2><p>Эту вкладку можно закрыть и вернуться в Volna.</p></div></body></html>'

@@ -520,24 +520,41 @@ function setAuthMode(m){
 }
 setAuthMode('login');
 
+async function pollAuthOnce(nonce){
+  if(!nonce)return false;
+  try{
+    const p=await api('/auth/poll?nonce='+encodeURIComponent(nonce));
+    if(p.status==='done'&&p.token){
+      clearInterval(tgPollTimer);
+      sessionStorage.removeItem('volna_auth_nonce');
+      const box=document.getElementById('tgPollBox');
+      if(box)box.style.display='none';
+      onLoggedIn(p.token,p.user);
+      return true;
+    }
+    if(p.status==='expired'){
+      clearInterval(tgPollTimer);
+      sessionStorage.removeItem('volna_auth_nonce');
+    }
+  }catch{}
+  return false;
+}
+
+function startNoncePolling(nonce){
+  sessionStorage.setItem('volna_auth_nonce',nonce);
+  clearInterval(tgPollTimer);
+  tgPollTimer=setInterval(()=>pollAuthOnce(nonce),1800);
+}
+
 async function startTgAuth(){
   try{
     const d=await api('/auth/telegram/start',{method:'POST',body:'{}'});
     const box=document.getElementById('tgPollBox');
     box.style.display='block';
-    box.innerHTML=`<a class="pill-btn cta" style="justify-content:center;text-decoration:none;margin-top:4px" href="${esc(d.bot_url)}" target="_blank" rel="noopener">Открыть @volna_connectbot →</a><div class="muted" style="margin-top:6px">Нажми Start в боте и вернись сюда...</div>`;
-    try{window.open(d.bot_url,'_blank')}catch{}
-    clearInterval(tgPollTimer);
-    tgPollTimer=setInterval(async()=>{
-      try{
-        const p=await api('/auth/poll?nonce='+encodeURIComponent(d.nonce));
-        if(p.status==='done'&&p.token){
-          clearInterval(tgPollTimer);
-          box.style.display='none';
-          onLoggedIn(p.token,p.user);
-        }
-      }catch{}
-    },2000);
+    const tgLink=d.tg_url||d.bot_url;
+    box.innerHTML=`<a class="pill-btn cta" style="justify-content:center;text-decoration:none;margin-top:4px" href="${esc(tgLink)}">Открыть @volna_connectbot →</a><div style="margin-top:6px"><a href="${esc(d.bot_url)}" style="color:#d8b4fe;font-size:12px">Или через t.me</a></div><div class="muted" style="margin-top:6px">Нажми Start в боте и вернись сюда...</div>`;
+    startNoncePolling(d.nonce);
+    location.href=tgLink;
   }catch(e){toast(e.message)}
 }
 
@@ -545,23 +562,16 @@ function startDiscordAuth(){
   const arr=new Uint8Array(16);
   crypto.getRandomValues(arr);
   const nonce=[...arr].map(b=>b.toString(16).padStart(2,'0')).join('');
-  const url=`${API}/auth/discord/start?nonce=${encodeURIComponent(nonce)}`;
-  window.open(url,'_blank');
-  const box=document.getElementById('tgPollBox');
-  box.style.display='block';
-  box.innerHTML=`<a class="pill-btn" style="justify-content:center;text-decoration:none;margin-top:4px" href="${esc(url)}" target="_blank" rel="noopener">Открыть вход Discord →</a><div class="muted" style="margin-top:6px">Заверши вход в Discord и вернись сюда...</div>`;
-  clearInterval(tgPollTimer);
-  tgPollTimer=setInterval(async()=>{
-    try{
-      const p=await api('/auth/poll?nonce='+encodeURIComponent(nonce));
-      if(p.status==='done'&&p.token){
-        clearInterval(tgPollTimer);
-        box.style.display='none';
-        onLoggedIn(p.token,p.user);
-      }
-    }catch{}
-  },2000);
+  startNoncePolling(nonce);
+  location.href=`${API}/auth/discord/start?nonce=${encodeURIComponent(nonce)}&mobile=1`;
 }
+
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&!token){
+    const pending=sessionStorage.getItem('volna_auth_nonce');
+    if(pending)pollAuthOnce(pending);
+  }
+});
 
 async function submitEmailAuth(){
   const err=document.getElementById('authErr');err.style.display='none';
@@ -596,6 +606,7 @@ async function bootApp(){
   document.getElementById('authScreen').style.display='none';
   document.getElementById('mainApp').style.display='flex';
   showInstallTipIfNeeded();
+  if(me)renderMe();
   try{
     const d=await api('/me');
     me=d.user;
@@ -604,8 +615,14 @@ async function bootApp(){
     refreshAll();
     const hashJam=new URLSearchParams(location.search).get('jam');
     if(hashJam) joinJam(hashJam);
-  }catch{
-    logout();
+  }catch(e){
+    const msg=String(e?.message||'');
+    if(msg.includes('401')||msg.toLowerCase().includes('unauthorized')){
+      logout();
+    }else{
+      toast('Ошибка сети, пробую снова...');
+      setTimeout(()=>{if(token)bootApp()},2500);
+    }
   }
 }
 
@@ -1073,13 +1090,25 @@ function switchTab(name){
   if(name==='friends')loadFriends();
 }
 
-// Handle Discord OAuth callback fragment/query if redirected back
-(function init(){
+window.addEventListener('error',(e)=>{try{toast('Ошибка: '+(e.message||'UI'))}catch{}});
+window.addEventListener('unhandledrejection',(e)=>{try{console.error(e.reason)}catch{}});
+
+// Handle Discord OAuth callback / Telegram return
+(async function init(){
   const p=new URLSearchParams(location.search);
   const t=p.get('token');
   if(t){token=t;localStorage.setItem(TOKEN_KEY,t);history.replaceState({},'', '/app')}
-  if(token) bootApp();
-  else document.getElementById('authScreen').style.display='flex';
+  if(token){
+    await bootApp();
+    return;
+  }
+  const pending=sessionStorage.getItem('volna_auth_nonce');
+  if(pending){
+    const ok=await pollAuthOnce(pending);
+    if(ok)return;
+    startNoncePolling(pending);
+  }
+  document.getElementById('authScreen').style.display='flex';
 })();
 </script>
 </body>
