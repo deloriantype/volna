@@ -6250,6 +6250,66 @@ async fn enrich_tracks(state: &State<'_, AppState>, settings: &AppSettings, trac
     }
 }
 
+fn shortcut_candidates(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let parts: Vec<String> = trimmed
+        .split('+')
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .map(|p| match p.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => "CommandOrControl".to_string(),
+            "cmd" | "super" | "meta" | "win" => "Super".to_string(),
+            "alt" | "option" => "Alt".to_string(),
+            "shift" => "Shift".to_string(),
+            "volumeup" | "audiovolumeup" => "AudioVolumeUp".to_string(),
+            "volumedown" | "audiovolumedown" => "AudioVolumeDown".to_string(),
+            "volumemute" | "audiovolumemute" => "AudioVolumeMute".to_string(),
+            "mediaplaypause" | "playpause" | "mediaplay" | "mediapause" => "MediaPlayPause".to_string(),
+            "mediatracknext" | "medianext" | "nexttrack" => "MediaTrackNext".to_string(),
+            "mediatrackprevious" | "mediaprev" | "previoustrack" | "prevtrack" => "MediaTrackPrevious".to_string(),
+            "mediastop" | "stop" => "MediaStop".to_string(),
+            _ => p.to_string(),
+        })
+        .collect();
+    let primary = parts.join("+");
+    let mut out = vec![primary.clone()];
+    if parts.len() == 1 {
+        match parts[0].as_str() {
+            "AudioVolumeUp" => out.push("VolumeUp".to_string()),
+            "AudioVolumeDown" => out.push("VolumeDown".to_string()),
+            "AudioVolumeMute" => out.push("VolumeMute".to_string()),
+            "MediaTrackNext" => out.push("MediaNextTrack".to_string()),
+            "MediaTrackPrevious" => out.push("MediaPrevTrack".to_string()),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn register_shortcut_with_fallback(
+    app: &AppHandle,
+    raw: &str,
+    payload: String,
+) {
+    let gs = app.global_shortcut();
+    for cand in shortcut_candidates(raw) {
+        let p = payload.clone();
+        match gs.on_shortcut(cand.as_str(), move |app_h, _, event| {
+            if event.state == ShortcutState::Pressed {
+                let _ = app_h.emit("hotkey-action", p.clone());
+            }
+        }) {
+            Ok(_) => return,
+            Err(e) => {
+                eprintln!("[hotkeys] failed to register '{cand}' (from '{raw}'): {e}");
+            }
+        }
+    }
+}
+
 fn apply_global_hotkeys(app: &AppHandle, cfg: &HotkeysConfig) {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
@@ -6268,16 +6328,10 @@ fn apply_global_hotkeys(app: &AppHandle, cfg: &HotkeysConfig) {
         ("vol_down", &cfg.vol_down),
     ];
     for (action, shortcut) in pairs {
-        let trimmed = shortcut.trim();
-        if trimmed.is_empty() {
+        if shortcut.trim().is_empty() {
             continue;
         }
-        let action_name = action.to_string();
-        let _ = gs.on_shortcut(trimmed, move |app_h, _, event| {
-            if event.state == ShortcutState::Pressed {
-                let _ = app_h.emit("hotkey-action", action_name.clone());
-            }
-        });
+        register_shortcut_with_fallback(app, shortcut, action.to_string());
     }
     for binding in &cfg.custom_bindings {
         let trimmed = binding.shortcut.trim();
@@ -6290,11 +6344,7 @@ fn apply_global_hotkeys(app: &AppHandle, cfg: &HotkeysConfig) {
         } else {
             act.to_string()
         };
-        let _ = gs.on_shortcut(trimmed, move |app_h, _, event| {
-            if event.state == ShortcutState::Pressed {
-                let _ = app_h.emit("hotkey-action", payload.clone());
-            }
-        });
+        register_shortcut_with_fallback(app, trimmed, payload);
     }
 }
 

@@ -119,7 +119,9 @@
       player.seek(r * dur);
     }}
   >
-    <div class="mini-prog-fill" style="transform: scaleX({dispRatio});"></div>
+    <div class="mini-prog-trk">
+      <div class="mini-prog-fill" style="transform: scaleX({dispRatio});"></div>
+    </div>
   </div>
 </div>
 
@@ -294,16 +296,22 @@
     position: absolute;
     left: 10px;
     right: 10px;
-    bottom: 4px;
+    bottom: 0;
+    height: 12px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    z-index: 4;
+  }
+  .mini-prog-trk {
+    width: 100%;
     height: 4px;
     border-radius: 99px;
     background: rgba(255, 255, 255, 0.12);
     overflow: hidden;
-    cursor: pointer;
-    z-index: 4;
     transition: height 0.15s ease;
   }
-  .mini-prog-hit:hover {
+  .mini-prog-hit:hover .mini-prog-trk {
     height: 6px;
   }
 

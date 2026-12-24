@@ -787,7 +787,7 @@
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-24-v11';
+const APP_VER = '2026-12-24-v12';
 const TOKEN_KEY = 'volna_mobile_jwt';
 
 let __checkingAppVer = false;
@@ -1224,7 +1224,7 @@ function resumeFromDesktop(){
 }
 function pushMobilePlayback(force){
   if(!token||!curTrack)return;
-  const now=Date.now();if(!force&&now-lastMobilePushAt<4500)return;
+  const now=Date.now();if(!force&&now-lastMobilePushAt<30000)return;
   lastMobilePushAt=now;
   api('/me/playback',{method:'POST',body:JSON.stringify({
     device:'mobile',isPlaying:!audio.paused,positionSec:audio.currentTime||0,
@@ -1560,8 +1560,9 @@ function connectLiveHub(){
   const ws=new WebSocket(`${wsProto}//${location.host}/live/ws?token=${encodeURIComponent(token)}&client=mobile`);
   liveWs=ws;
   ws.onopen=()=>{
+    window.__liveBackoff=5000;
     clearInterval(livePing);
-    livePing=setInterval(()=>{if(ws.readyState===1)ws.send(JSON.stringify({type:'ping'}))},20000);
+    livePing=setInterval(()=>{if(ws.readyState===1)ws.send(JSON.stringify({type:'ping'}))},25000);
   };
   ws.onmessage=(ev)=>{
     try{
@@ -1588,7 +1589,7 @@ function connectLiveHub(){
       }
     }catch{}
   };
-  ws.onclose=()=>{clearInterval(livePing);if(token)setTimeout(connectLiveHub,3500)};
+  ws.onclose=()=>{clearInterval(livePing);if(token){const d=window.__liveBackoff||5000;window.__liveBackoff=Math.min(30000,Math.floor(d*1.6));setTimeout(connectLiveHub,d)}};
 }
 function updateDmBadge(){
   const total=Object.values(dmUnread).reduce((a,b)=>a+b,0);
@@ -1840,7 +1841,7 @@ function switchTab(name){
   const titles={home:'Моя волна',search:'Поиск',jam:'Volna Jam',friends:'Друзья и ЛС',remote:'Remote ПК'};
   document.getElementById('topModePill').textContent=titles[name]||'Volna';
   clearInterval(remoteTimer);
-  if(name==='remote'){pollRemoteState();remoteTimer=setInterval(pollRemoteState,2500)}
+  if(name==='remote'){pollRemoteState();remoteTimer=setInterval(()=>{if(!document.hidden)pollRemoteState()},5000)}
   if(name==='friends')loadFriends();
 }
 

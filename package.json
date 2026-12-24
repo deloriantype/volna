@@ -1,7 +1,7 @@
 {
   "name": "volna",
   "private": true,
-  "version": "0.3.2-b",
+  "version": "0.3.3-b",
   "type": "module",
   "scripts": {
     "dev": "vite",

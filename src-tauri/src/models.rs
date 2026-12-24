@@ -192,12 +192,12 @@ impl Default for DominantColors {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct CustomHotkeyBinding {
     pub id: String,
     pub action: String,
     pub shortcut: String,
-    #[serde(default)]
     pub value: Option<f32>,
 }
 
@@ -221,7 +221,7 @@ pub struct HotkeysConfig {
 impl Default for HotkeysConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             play_pause: "Alt+P".to_string(),
             next_track: "Alt+Right".to_string(),
             prev_track: "Alt+Left".to_string(),

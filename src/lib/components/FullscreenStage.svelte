@@ -1395,7 +1395,6 @@
   .fs-root.controls-hidden .fs-am-controls,
   .fs-root.controls-hidden .fs-am-vol {
     opacity: 0;
-    transform: translateY(14px);
     pointer-events: none;
   }
 
@@ -1428,9 +1427,8 @@
     display: inline-flex;
   }
   .am-ctl:hover {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.14);
     color: #fff;
-    transform: scale(1.06);
   }
   .am-ctl.active {
     color: rgb(var(--dw-b));

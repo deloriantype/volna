@@ -45,7 +45,24 @@
   let titleOverflow = $state(false);
   let moreOpen = $state(false);
   let volHover = $state(false);
+  let volLeaveTimer: ReturnType<typeof setTimeout> | null = null;
   let volDragging = $state(false);
+
+  function onVolEnter() {
+    if (volLeaveTimer) {
+      clearTimeout(volLeaveTimer);
+      volLeaveTimer = null;
+    }
+    volHover = true;
+  }
+
+  function onVolLeave() {
+    if (volLeaveTimer) clearTimeout(volLeaveTimer);
+    volLeaveTimer = setTimeout(() => {
+      volHover = false;
+      volLeaveTimer = null;
+    }, 180);
+  }
   let volWheelActive = $state(false);
   let volWheelTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -440,8 +457,8 @@
         class:open={volOpen}
         role="group"
         aria-label="Громкость"
-        onmouseenter={() => (volHover = true)}
-        onmouseleave={() => (volHover = false)}
+        onmouseenter={onVolEnter}
+        onmouseleave={onVolLeave}
         onwheel={onVolumeWheel}
       >
         <div class="vol-pct-pill" class:visible={volOpen} aria-hidden="true">{volPct}%</div>

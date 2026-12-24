@@ -6,6 +6,23 @@
 
   const appWindow = getCurrentWindow();
   let hovered = $state(false);
+  let leaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function onEnter() {
+    if (leaveTimer) {
+      clearTimeout(leaveTimer);
+      leaveTimer = null;
+    }
+    hovered = true;
+  }
+
+  function onLeave() {
+    if (leaveTimer) clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => {
+      hovered = false;
+      leaveTimer = null;
+    }, 160);
+  }
 
   const hideButtons = $derived(player.addons.hide_titlebar.enabled);
 </script>
@@ -13,11 +30,11 @@
 <header
   class="titlebar"
   role="presentation"
-  onmouseenter={() => (hovered = true)}
-  onmouseleave={() => (hovered = false)}
+  onmouseenter={onEnter}
+  onmouseleave={onLeave}
 >
   <div class="drag-area" data-tauri-drag-region role="presentation"></div>
-  <div class="win-controls" class:auto-hide={hideButtons && !hovered}>
+  <div class="win-controls" class:auto-hide={hideButtons && !hovered} role="presentation" onmouseenter={onEnter} onmouseleave={onLeave}>
     <button class="win-btn" title="Свернуть" onclick={() => appWindow.minimize()}>
       <Minus size={14} />
     </button>
@@ -55,13 +72,13 @@
     display: flex;
     align-items: center;
     gap: 4px;
+    height: 100%;
     pointer-events: auto;
-    transition: opacity 0.22s ease, transform 0.22s ease;
+    transition: opacity 0.2s ease;
   }
 
   .win-controls.auto-hide {
     opacity: 0;
-    transform: translateY(-4px);
   }
 
   .win-btn {

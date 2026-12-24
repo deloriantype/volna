@@ -537,7 +537,7 @@ function renderOnlineChip(isOnline, jamCode) {
 function startModLiveWatcher() {
   if (modLiveTimer) clearInterval(modLiveTimer);
   modLiveTimer = setInterval(async () => {
-    if (currentTab !== 'users') return;
+    if (document.hidden || currentTab !== 'users') return;
     try {
       const onlineData = await api('/mod/online');
       const nowPlaying = onlineData.now_playing || {};
@@ -555,7 +555,7 @@ function startModLiveWatcher() {
         }
       }
     } catch {}
-  }, 3000);
+  }, 15000);
 }
 
 async function loadUsers() {

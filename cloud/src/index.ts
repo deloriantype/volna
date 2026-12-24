@@ -4,7 +4,7 @@ import { REMOTE_HTML } from './remoteHtml';
 import { APP_HTML } from './appHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-24-v11';
+const APP_BUILD_ID = '2026-12-24-v12';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -2158,7 +2158,7 @@ export default {
       if (path === '/admin/online' && req.method === 'GET') {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const live = await getLiveOnline(env);
-        const cutoff = now - 75;
+        const cutoff = now - 180;
         const rows = (await env.DB.prepare(
           'SELECT user_id, username, now_playing_json FROM user_presence WHERE last_seen_at > ?'
         ).bind(cutoff).all<{ user_id: string; username: string; now_playing_json?: string }>()).results;
@@ -2477,7 +2477,7 @@ export default {
         const d1Row = await env.DB.prepare(
           'SELECT username, client_type, last_seen_at, now_playing_json FROM user_presence WHERE user_id = ?'
         ).bind(user.id).first<{ username?: string; client_type?: string; last_seen_at?: number; now_playing_json?: string }>().catch(() => null);
-        const d1Online = !!(d1Row && (now - Number(d1Row.last_seen_at || 0) <= 75) && d1Row.client_type !== 'mobile');
+        const d1Online = !!(d1Row && (now - Number(d1Row.last_seen_at || 0) <= 180) && d1Row.client_type !== 'mobile');
         let d1State: unknown = null;
         if (d1Row?.now_playing_json) {
           try {
@@ -2514,7 +2514,7 @@ export default {
         if (!delivered) {
           const d1Row = await env.DB.prepare('SELECT client_type, last_seen_at FROM user_presence WHERE user_id = ?')
             .bind(user.id).first<{ client_type?: string; last_seen_at?: number }>().catch(() => null);
-          if (d1Row && (now - Number(d1Row.last_seen_at || 0) <= 75) && d1Row.client_type !== 'mobile') {
+          if (d1Row && (now - Number(d1Row.last_seen_at || 0) <= 180) && d1Row.client_type !== 'mobile') {
             await env.DB.prepare('UPDATE user_presence SET pending_cmd_json = ? WHERE user_id = ?')
               .bind(JSON.stringify({ action, value: body.value, ts: Date.now() }), user.id).run().catch(() => {});
             delivered = 1;
@@ -3021,7 +3021,7 @@ export default {
         const staff = await getModAuth(req, env);
         if (!staff) return json({ error: 'Forbidden' }, 403);
         const live = await getLiveOnline(env);
-        const cutoff = now - 75;
+        const cutoff = now - 180;
         const rows = (await env.DB.prepare(
           'SELECT user_id, username, now_playing_json FROM user_presence WHERE last_seen_at > ?'
         ).bind(cutoff).all<{ user_id: string; username: string; now_playing_json?: string }>()).results;
@@ -4054,7 +4054,7 @@ export class JamRoom {
       }
       if (!online) {
         const hb = this.httpHeartbeats.get(uid);
-        if (hb && Date.now() - hb.seenAt <= 75_000 && hb.clientType !== 'mobile') {
+        if (hb && Date.now() - hb.seenAt <= 180_000 && hb.clientType !== 'mobile') {
           online = true;
           username = hb.username;
         }

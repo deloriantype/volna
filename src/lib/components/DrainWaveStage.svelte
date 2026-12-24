@@ -1724,7 +1724,7 @@
   }
   .dws-close:hover {
     opacity: 1 !important;
-    transform: scale(1.08);
+    background: rgba(255, 255, 255, 0.2);
   }
 
   .dws-backdrop,

@@ -73,6 +73,13 @@
     { code: 'MediaPlayPause', label: '⏯ Play/Pause' },
     { code: 'MediaTrackNext', label: '⏭ Next' },
     { code: 'MediaTrackPrevious', label: '⏮ Prev' },
+    { code: 'MediaStop', label: '⏹ Stop' },
+    { code: 'F7', label: 'F7' },
+    { code: 'F8', label: 'F8' },
+    { code: 'F9', label: 'F9' },
+    { code: 'F10', label: 'F10' },
+    { code: 'F11', label: 'F11' },
+    { code: 'F12', label: 'F12' },
   ];
 
   let tab = $state<'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates'>('addons');
@@ -349,7 +356,7 @@
       draft = structuredClone($state.snapshot(player.settings));
       if (!draft.hotkeys) {
         draft.hotkeys = {
-          enabled: true,
+          enabled: false,
           play_pause: 'Alt+P',
           next_track: 'Alt+Right',
           prev_track: 'Alt+Left',
@@ -371,6 +378,16 @@
     }
   });
 
+  function persistHotkeysNow() {
+    if (!draft) return;
+    const base = player.settings ?? draft;
+    const next = structuredClone($state.snapshot({
+      ...base,
+      hotkeys: draft.hotkeys,
+    }));
+    player.saveSettingsDebounced(next, 120);
+  }
+
   function applyShortcutString(val: string) {
     if (!draft || !recordingTarget) return;
     if (recordingTarget.kind === 'builtin') {
@@ -382,6 +399,7 @@
       if (item) item.shortcut = val;
     }
     recordingTarget = null;
+    persistHotkeysNow();
   }
 
   function formatShortcutFromEvent(e: KeyboardEvent): string | null {
@@ -392,18 +410,29 @@
     if (e.shiftKey) parts.push('Shift');
 
     let k = e.key;
-    if (k === 'VolumeUp' || k === 'AudioVolumeUp' || e.code === 'AudioVolumeUp' || e.code === 'VolumeUp') {
+    const code = e.code || '';
+    if (k === 'VolumeUp' || k === 'AudioVolumeUp' || code === 'AudioVolumeUp' || code === 'VolumeUp') {
       k = 'AudioVolumeUp';
-    } else if (k === 'VolumeDown' || k === 'AudioVolumeDown' || e.code === 'AudioVolumeDown' || e.code === 'VolumeDown') {
+    } else if (k === 'VolumeDown' || k === 'AudioVolumeDown' || code === 'AudioVolumeDown' || code === 'VolumeDown') {
       k = 'AudioVolumeDown';
-    } else if (k === 'VolumeMute' || k === 'AudioVolumeMute' || e.code === 'AudioVolumeMute' || e.code === 'VolumeMute') {
+    } else if (k === 'VolumeMute' || k === 'AudioVolumeMute' || code === 'AudioVolumeMute' || code === 'VolumeMute') {
       k = 'AudioVolumeMute';
+    } else if (k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause' || code === 'MediaPlayPause') {
+      k = 'MediaPlayPause';
+    } else if (k === 'MediaTrackNext' || k === 'MediaNextTrack' || code === 'MediaTrackNext') {
+      k = 'MediaTrackNext';
+    } else if (k === 'MediaTrackPrevious' || k === 'MediaPrevTrack' || k === 'MediaPreviousTrack' || code === 'MediaTrackPrevious') {
+      k = 'MediaTrackPrevious';
+    } else if (k === 'MediaStop' || code === 'MediaStop') {
+      k = 'MediaStop';
+    } else if (/^F([1-9]|1[0-2])$/.test(code)) {
+      k = code;
     } else if (k === ' ') {
       k = 'Space';
     } else if (k.startsWith('Arrow')) {
       k = k.slice(5);
-    } else if (e.code?.startsWith('Numpad')) {
-      k = e.code;
+    } else if (code.startsWith('Numpad')) {
+      k = code;
     } else if (k.length === 1) {
       k = k.toUpperCase();
     }
@@ -431,6 +460,7 @@
       shortcut: '',
     };
     draft.hotkeys.custom_bindings = [...(draft.hotkeys.custom_bindings ?? []), next];
+    persistHotkeysNow();
   }
 
   function removeCustomHotkey(id: string) {
@@ -439,6 +469,7 @@
     if (recordingTarget?.kind === 'custom' && recordingTarget.id === id) {
       recordingTarget = null;
     }
+    persistHotkeysNow();
   }
 
   async function save() {
@@ -1096,8 +1127,8 @@
           </div>
         {:else if tab === 'hotkeys'}
           <label class="chk">
-            <input type="checkbox" bind:checked={draft.hotkeys.enabled} />
-            <b>Глобальные хоткеи</b> (работают даже когда окно свёрнуто)
+            <input type="checkbox" bind:checked={draft.hotkeys.enabled} onchange={persistHotkeysNow} />
+            <b>Глобальные хоткеи</b> (по умолчанию выключены; работают даже когда окно свёрнуто)
           </label>
 
           {#if recordingTarget}
@@ -1165,6 +1196,7 @@
                       b.action = nextAct;
                       const m = HOTKEY_ACTIONS.find((a) => a.id === nextAct);
                       b.value = m?.hasValue ? (b.value ?? m.defaultVal ?? 5) : undefined;
+                      persistHotkeysNow();
                     }}
                     title={meta?.desc}
                   >
@@ -1179,7 +1211,7 @@
                       min="1"
                       max="100"
                       value={b.value ?? meta.defaultVal ?? 5}
-                      oninput={(e) => (b.value = Number((e.target as HTMLInputElement).value))}
+                      oninput={(e) => { b.value = Number((e.target as HTMLInputElement).value); persistHotkeysNow(); }}
                       title="Значение (%)"
                     />
                   {/if}

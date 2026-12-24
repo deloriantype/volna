@@ -234,6 +234,9 @@ class CloudStore {
   private playbackSyncTimer: ReturnType<typeof setInterval> | null = null;
   private lastRemoteSig = '';
   private lastHttpTrackSig = '';
+  private rateLimitedUntil = 0;
+  private lastMeFetchAt = 0;
+  private lastFriendsLoadAt = 0;
   private liveBackoffMs = 3000;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private mePollTimer: ReturnType<typeof setInterval> | null = null;
@@ -267,21 +270,25 @@ class CloudStore {
     achievements.setCloudSyncHandler(() => this.pushAchievementsOnly());
     player.setJamSyncHandler(() => this.pushJamState());
     if (this.token) {
-      this.fetchMe();
+      this.fetchMe(true);
       this.connectLiveHub();
       this.startPlaybackSync();
     }
     this.mePollTimer = setInterval(() => {
-      if (this.token) this.fetchMe();
-    }, 10_000);
+      if (!this.token) return;
+      const now = Date.now();
+      if (now < this.rateLimitedUntil) return;
+      if (this.liveConnected && now - this.lastMeFetchAt < 120_000) return;
+      this.fetchMe(false);
+    }, 45_000);
   }
 
   private startPlaybackSync() {
     if (this.playbackSyncTimer) clearInterval(this.playbackSyncTimer);
     this.pushRemoteState(true);
     this.playbackSyncTimer = setInterval(() => {
-      if (this.token) this.pushRemoteState(false);
-    }, 4000);
+      if (this.token && Date.now() >= this.rateLimitedUntil) this.pushRemoteState(false);
+    }, 15_000);
   }
 
   setApiUrl(url: string) {
@@ -300,6 +307,12 @@ class CloudStore {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
 
+    if (Date.now() < this.rateLimitedUntil) {
+      const err = new Error('Облако временно перегружено (HTTP 429), повтор через минуту') as Error & { status?: number };
+      err.status = 429;
+      throw err;
+    }
+
     const nativeReq = async (): Promise<T> => {
       const res = await invoke<{ status: number; body: string }>('cloud_http_request', {
         url: `${this.apiUrl}${path}`,
@@ -311,6 +324,12 @@ class CloudStore {
       try {
         data = JSON.parse(res.body || '{}');
       } catch {}
+      if (res.status === 429) {
+        this.rateLimitedUntil = Date.now() + 90_000;
+        const err = new Error('Облако временно перегружено (HTTP 429), повтор через минуту') as Error & { status?: number };
+        err.status = 429;
+        throw err;
+      }
       if (res.status < 200 || res.status >= 300) {
         const err = new Error(String(data.error || `HTTP ${res.status}`)) as Error & { status?: number };
         err.status = res.status;
@@ -333,6 +352,12 @@ class CloudStore {
     try {
       const resp = await fetch(`${this.apiUrl}${path}`, { ...init, headers, signal: ac.signal });
       const data = await resp.json().catch(() => ({}));
+      if (resp.status === 429) {
+        this.rateLimitedUntil = Date.now() + 90_000;
+        const err = new Error('Облако временно перегружено (HTTP 429), повтор через минуту') as Error & { status?: number };
+        err.status = 429;
+        throw err;
+      }
       if (!resp.ok) {
         const err = new Error(data.error || `HTTP ${resp.status}`) as Error & { status?: number };
         err.status = resp.status;
@@ -404,8 +429,9 @@ class CloudStore {
     }
   }
 
-  async fetchMe() {
-    if (!this.token) return;
+  async fetchMe(fullSync = false) {
+    if (!this.token || Date.now() < this.rateLimitedUntil) return;
+    this.lastMeFetchAt = Date.now();
     try {
       const res = await this.req<{
         user: CloudUser;
@@ -449,9 +475,14 @@ class CloudStore {
         await this.pushAchievementsOnly();
       }
       await this.syncStatsWithCloud(res.user);
-      this.loadFriends();
-      this.syncLikedTracks(false);
-      setTimeout(() => this.syncLikedTracks(false), 7000);
+      const nowMs = Date.now();
+      if (fullSync || nowMs - this.lastFriendsLoadAt >= 180_000) {
+        this.lastFriendsLoadAt = nowMs;
+        this.loadFriends();
+      }
+      if (fullSync) {
+        this.syncLikedTracks(false);
+      }
       if (this.inviteClaimedForUid !== res.user.id) {
         this.inviteClaimedForUid = res.user.id;
         this.claimFriendInvite().catch(() => {});
@@ -478,8 +509,8 @@ class CloudStore {
       if (forceExact) {
         localStorage.setItem('volna_stats_override_at', String(overrideAt));
       } else if (
-        synced.total_seconds > (user.total_seconds || 0) + 5 ||
-        synced.today_seconds > (user.today_seconds || 0) + 5
+        synced.total_seconds > (user.total_seconds || 0) + 120 ||
+        synced.today_seconds > (user.today_seconds || 0) + 120
       ) {
         await this.req('/me', {
           method: 'PATCH',
@@ -1160,6 +1191,11 @@ class CloudStore {
   // ── Live Hub (instant admin push, presence, jam invites) ──
   private connectLiveHub() {
     if (!this.token) return;
+    if (Date.now() < this.rateLimitedUntil) {
+      if (this.liveReconnectTimer) clearTimeout(this.liveReconnectTimer);
+      this.liveReconnectTimer = setTimeout(() => this.connectLiveHub(), this.rateLimitedUntil - Date.now() + 2000);
+      return;
+    }
     if (this.liveWs && (this.liveWs.readyState === WebSocket.OPEN || this.liveWs.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -1363,8 +1399,10 @@ class CloudStore {
         this.remoteStateTimer = null;
       }
       if (this.token) {
-        const delay = this.liveBackoffMs;
-        this.liveBackoffMs = Math.min(15_000, Math.floor(this.liveBackoffMs * 1.5));
+        const now = Date.now();
+        const rlDelay = now < this.rateLimitedUntil ? this.rateLimitedUntil - now + 2000 : 0;
+        const delay = Math.max(this.liveBackoffMs, rlDelay);
+        this.liveBackoffMs = Math.min(60_000, Math.floor(this.liveBackoffMs * 1.6));
         this.liveReconnectTimer = setTimeout(() => this.connectLiveHub(), delay);
       }
     };
@@ -1398,7 +1436,11 @@ class CloudStore {
     }
     const trackSig = `${payload.track?.source}:${payload.track?.id}:${payload.isPlaying}`;
     const nowMs = Date.now();
-    if (force || trackSig !== this.lastHttpTrackSig || nowMs - this.lastHttpPlaybackPushAt >= 4500) {
+    if (nowMs < this.rateLimitedUntil) return;
+    const minInterval = this.liveConnected ? 90_000 : 60_000;
+    const changed = trackSig !== this.lastHttpTrackSig && nowMs - this.lastHttpPlaybackPushAt >= 5000;
+    const periodic = player.isPlaying && nowMs - this.lastHttpPlaybackPushAt >= minInterval;
+    if (force || changed || periodic) {
       this.lastHttpTrackSig = trackSig;
       this.lastHttpPlaybackPushAt = nowMs;
       this.req('/me/playback', {

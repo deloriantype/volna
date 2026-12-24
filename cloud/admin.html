@@ -1431,6 +1431,7 @@ function checkSirenAlerts(nowPlaying, onlineMap) {
 function startLiveWatcher() {
   if (liveWatchTimer) clearInterval(liveWatchTimer);
   liveWatchTimer = setInterval(async () => {
+    if (document.hidden || currentTab !== 'users') return;
     try {
       const onlineData = await api('/admin/online');
       const nowPlaying = onlineData.now_playing || {};
@@ -1461,7 +1462,7 @@ function startLiveWatcher() {
         }
       }
     } catch {}
-  }, 3000);
+  }, 15000);
 }
 
 async function callUser(uid) {

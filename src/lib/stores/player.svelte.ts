@@ -646,7 +646,74 @@ class PlayerStore {
     });
 
     await listen<string>('hotkey-action', (ev) => {
-      const [act, rawVal] = ev.payload.split(':');
+      this.dispatchHotkeyAction(ev.payload);
+    });
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', (e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement | null)?.isContentEditable) {
+          return;
+        }
+        const hk = this.settings?.hotkeys;
+        if (!hk) return;
+        const parts: string[] = [];
+        if (e.ctrlKey) parts.push('Ctrl');
+        if (e.altKey) parts.push('Alt');
+        if (e.shiftKey) parts.push('Shift');
+        let k = e.key;
+        const code = e.code || '';
+        if (k === 'VolumeUp' || k === 'AudioVolumeUp' || code === 'AudioVolumeUp' || code === 'VolumeUp') k = 'AudioVolumeUp';
+        else if (k === 'VolumeDown' || k === 'AudioVolumeDown' || code === 'AudioVolumeDown' || code === 'VolumeDown') k = 'AudioVolumeDown';
+        else if (k === 'VolumeMute' || k === 'AudioVolumeMute' || code === 'AudioVolumeMute' || code === 'VolumeMute') k = 'AudioVolumeMute';
+        else if (k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause' || code === 'MediaPlayPause') k = 'MediaPlayPause';
+        else if (k === 'MediaTrackNext' || k === 'MediaNextTrack' || code === 'MediaTrackNext') k = 'MediaTrackNext';
+        else if (k === 'MediaTrackPrevious' || k === 'MediaPrevTrack' || k === 'MediaPreviousTrack' || code === 'MediaTrackPrevious') k = 'MediaTrackPrevious';
+        else if (k === 'MediaStop' || code === 'MediaStop') k = 'MediaStop';
+        else if (/^F([1-9]|1[0-2])$/.test(code)) k = code;
+        else if (k === ' ') k = 'Space';
+        else if (k.startsWith('Arrow')) k = k.slice(5);
+        else if (code.startsWith('Numpad')) k = code;
+        else if (k.length === 1) k = k.toUpperCase();
+        parts.push(k);
+        const combo = parts.join('+').toLowerCase();
+        const builtin: Array<[string, string]> = [
+          ['play_pause', hk.play_pause],
+          ['next_track', hk.next_track],
+          ['prev_track', hk.prev_track],
+          ['like_track', hk.like_track],
+          ['copy_track', hk.copy_track],
+          ['toggle_stage', hk.toggle_stage],
+          ['toggle_zen', hk.toggle_zen],
+          ['vol_up', hk.vol_up],
+          ['vol_down', hk.vol_down],
+        ];
+        for (const [act, sc] of builtin) {
+          if (sc && sc.trim().toLowerCase() === combo) {
+            e.preventDefault();
+            this.dispatchHotkeyAction(act);
+            return;
+          }
+        }
+        for (const b of hk.custom_bindings ?? []) {
+          if (b.shortcut && b.shortcut.trim().toLowerCase() === combo) {
+            e.preventDefault();
+            this.dispatchHotkeyAction(b.value !== undefined ? `${b.action}:${b.value}` : b.action);
+            return;
+          }
+        }
+      });
+    }
+
+    await listen<string>('tray-action', (ev) => {
+      if (ev.payload === 'toggle_mini') {
+        this.toggleMiniMode();
+      }
+    });
+  }
+
+  private dispatchHotkeyAction(payload: string) {
+      const [act, rawVal] = payload.split(':');
       const numVal = rawVal !== undefined && rawVal !== '' ? Number(rawVal) : undefined;
       switch (act) {
         case 'play_pause':
@@ -760,13 +827,6 @@ class PlayerStore {
           }
           break;
       }
-    });
-
-    await listen<string>('tray-action', (ev) => {
-      if (ev.payload === 'toggle_mini') {
-        this.toggleMiniMode();
-      }
-    });
   }
 
   async toggleMiniMode(force?: boolean) {
