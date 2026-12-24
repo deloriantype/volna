@@ -787,7 +787,7 @@ async function purgeExpiredClosedTickets(env: Env, nowSec: number): Promise<void
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
     const url = new URL(req.url);
@@ -1275,11 +1275,14 @@ export default {
       if (path === '/me' && req.method === 'GET') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
-        getLiveHub(env).fetch('https://hub/internal/heartbeat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: user.id, username: user.username }),
-        }).catch(() => {});
+        const clientType = (url.searchParams.get('client') || 'desktop').trim();
+        ctx.waitUntil(
+          getLiveHub(env).fetch('https://hub/internal/heartbeat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: user.id, username: user.username, clientType }),
+          }).catch(() => {})
+        );
         const badgeMap = await loadBadgeMap(env);
         return json({ user: publicUser(user, badgeMap) });
       }
@@ -3304,7 +3307,7 @@ async function checkAndNotifyNewRelease(env: Env): Promise<void> {
 export class JamRoom {
   private sessions = new Map<WebSocket, { id: string; userId: string; name: string; isHost: boolean; isCreator: boolean }>();
   private liveSessions = new Map<WebSocket, { userId: string; username: string; jamCode: string | null; clientType: string }>();
-  private httpHeartbeats = new Map<string, { username: string; seenAt: number }>();
+  private httpHeartbeats = new Map<string, { username: string; seenAt: number; clientType: string }>();
   private voiceSessions = new Map<
     WebSocket,
     { peerId: string; userId: string; name: string; avatar: string; role: string; muted: boolean; cam: boolean; deafened: boolean }
@@ -3436,10 +3439,17 @@ export class JamRoom {
     }
 
     if (url.pathname === '/internal/heartbeat' && req.method === 'POST') {
-      const body = (await req.json().catch(() => ({}))) as { userId?: string; username?: string };
+      const body = (await req.json().catch(() => ({}))) as { userId?: string; username?: string; clientType?: string };
       const uid = (body.userId || '').trim();
       if (uid) {
-        this.httpHeartbeats.set(uid, { username: (body.username || 'Слушатель').trim(), seenAt: Date.now() });
+        const prev = this.httpHeartbeats.get(uid);
+        const ct = (body.clientType || 'desktop').trim();
+        const mergedCt = (ct === 'desktop' || prev?.clientType === 'desktop') ? 'desktop' : ct;
+        this.httpHeartbeats.set(uid, {
+          username: (body.username || prev?.username || 'Слушатель').trim(),
+          seenAt: Date.now(),
+          clientType: mergedCt,
+        });
       }
       return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } });
     }
@@ -3500,6 +3510,13 @@ export class JamRoom {
           online = true;
           username = meta.username;
           break;
+        }
+      }
+      if (!online) {
+        const hb = this.httpHeartbeats.get(uid);
+        if (hb && Date.now() - hb.seenAt <= 75_000 && hb.clientType !== 'mobile') {
+          online = true;
+          username = hb.username;
         }
       }
       const saved = this.remoteStates.get(uid);
