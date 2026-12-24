@@ -4,7 +4,7 @@ import { REMOTE_HTML } from './remoteHtml';
 import { APP_HTML } from './appHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-24-v8';
+const APP_BUILD_ID = '2026-12-24-v9';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -106,7 +106,7 @@ async function searchAudiusTracks(q: string, limit = 15): Promise<Array<Record<s
         const artistName = String(u.name || u.handle || 'Unknown');
         return {
           id: `aud:${t.id}`,
-          source: 'soundcloud',
+          source: 'audius',
           title: String(t.title || 'Untitled'),
           artist: artistName,
           artists: [{ id: String(u.id || ''), name: artistName }],
@@ -173,25 +173,40 @@ async function resolveScStreamUrl(rawId: string): Promise<{ url: string; isHls: 
     if (!r.ok) return null;
     const t = (await r.json()) as {
       track_authorization?: string;
-      media?: { transcodings?: Array<{ url?: string; format?: { protocol?: string; mime_type?: string } }> };
+      media?: { transcodings?: Array<{ url?: string; snipped?: boolean; format?: { protocol?: string; mime_type?: string } }> };
     };
-    const list = t.media?.transcodings || [];
-    const prog =
-      list.find((x) => x.format?.protocol === 'progressive' && (x.format?.mime_type || '').includes('mpeg')) ||
-      list.find((x) => x.format?.protocol === 'progressive');
-    const hls =
-      list.find((x) => x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mpeg')) ||
-      list.find((x) => x.format?.protocol === 'hls');
-    const chosen = prog || hls;
-    if (!chosen?.url) return null;
-    const sep = chosen.url.includes('?') ? '&' : '?';
-    let trUrl = `${chosen.url}${sep}client_id=${encodeURIComponent(cid)}`;
-    if (t.track_authorization) trUrl += `&track_authorization=${encodeURIComponent(t.track_authorization)}`;
-    const trResp = await fetch(trUrl);
-    if (!trResp.ok) return null;
-    const trJson = (await trResp.json()) as { url?: string };
-    if (!trJson.url) return null;
-    return { url: trJson.url, isHls: chosen.format?.protocol === 'hls' };
+    const all = (t.media?.transcodings || []).filter((x) => {
+      if (!x?.url) return false;
+      const mt = (x.format?.mime_type || '').toLowerCase();
+      return !mt.includes('mpegurl');
+    });
+    const full = all.filter((x) => !x.snipped);
+    const pool = full.length ? full : all;
+    const ordered: typeof pool = [];
+    const pushUnique = (item?: (typeof pool)[number]) => {
+      if (item && !ordered.includes(item)) ordered.push(item);
+    };
+    pushUnique(pool.find((x) => x.format?.protocol === 'progressive' && (x.format?.mime_type || '').includes('mpeg')));
+    for (const x of pool) if (x.format?.protocol === 'progressive') pushUnique(x);
+    for (const x of pool) if (x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mp4')) pushUnique(x);
+    for (const x of pool) if (x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mpeg')) pushUnique(x);
+    for (const x of pool) pushUnique(x);
+
+    for (const chosen of ordered) {
+      if (!chosen?.url) continue;
+      try {
+        const sep = chosen.url.includes('?') ? '&' : '?';
+        let trUrl = `${chosen.url}${sep}client_id=${encodeURIComponent(cid)}`;
+        if (t.track_authorization) trUrl += `&track_authorization=${encodeURIComponent(t.track_authorization)}`;
+        const trResp = await fetch(trUrl);
+        if (!trResp.ok) continue;
+        const trJson = (await trResp.json()) as { url?: string };
+        if (trJson.url) {
+          return { url: trJson.url, isHls: chosen.format?.protocol === 'hls' };
+        }
+      } catch {}
+    }
+    return null;
   } catch {
     return null;
   }
@@ -2416,16 +2431,120 @@ export default {
         return json({ ok: true, delivered, user_id: user.id });
       }
 
-      // ── Mobile Music Search, Stream Proxy (Range-capable for iOS) & Lyrics ──
+      // ── Mobile Music Search, Resolve, Chart, Stream Proxy & Lyrics ──
       if (path === '/music/search' && req.method === 'GET') {
         const q = (url.searchParams.get('q') || '').trim();
         if (!q) return json({ tracks: [] });
+        const srcParam = (url.searchParams.get('sources') || 'soundcloud,audius').toLowerCase();
+        const enabled = new Set(srcParam.split(',').map((s) => s.trim()).filter(Boolean));
+        const useSc = enabled.size === 0 || enabled.has('soundcloud');
+        const useAud = enabled.size === 0 || enabled.has('audius');
         const [sc, aud] = await Promise.all([
-          searchSoundCloudTracks(q, 14),
-          searchAudiusTracks(q, 10),
+          useSc ? searchSoundCloudTracks(q, 14) : Promise.resolve([]),
+          useAud ? searchAudiusTracks(q, 10) : Promise.resolve([]),
         ]);
-        const merged = [...sc, ...aud];
-        return json({ tracks: merged });
+        return json({ tracks: [...sc, ...aud] });
+      }
+
+      if (path === '/music/chart' && req.method === 'GET') {
+        const genre = (url.searchParams.get('genre') || 'all').trim().toLowerCase();
+        const srcParam = (url.searchParams.get('sources') || 'soundcloud,audius').toLowerCase();
+        const enabled = new Set(srcParam.split(',').map((s) => s.trim()).filter(Boolean));
+        const useSc = enabled.size === 0 || enabled.has('soundcloud');
+        const useAud = enabled.size === 0 || enabled.has('audius');
+        const genreQueryMap: Record<string, string> = {
+          all: 'top hits 2025 2026',
+          phonk: 'drift phonk',
+          rap: 'russian rap hip hop',
+          electronic: 'electronic deep house dnb',
+          pop: 'pop dance hits',
+        };
+        const scQ = genreQueryMap[genre] || genreQueryMap.all;
+        const fetchAudTrending = async (): Promise<Array<Record<string, unknown>>> => {
+          for (const host of AUDIUS_HOSTS) {
+            try {
+              const r = await fetch(`${host}/v1/tracks/trending?app_name=volna&limit=12`);
+              if (!r.ok) continue;
+              const d = (await r.json()) as { data?: Array<Record<string, unknown>> };
+              if (!Array.isArray(d.data)) continue;
+              return d.data.map((t) => {
+                const u = (t.user || {}) as Record<string, unknown>;
+                const art = (t.artwork || {}) as Record<string, unknown>;
+                return {
+                  id: `aud:${t.id}`,
+                  source: 'audius',
+                  title: String(t.title || 'Untitled'),
+                  artist: String(u.name || u.handle || 'Unknown'),
+                  artists: [{ id: String(u.id || ''), name: String(u.name || u.handle || 'Unknown') }],
+                  cover_url: String(art['480x480'] || art['150x150'] || ''),
+                  duration_ms: Math.round(Number(t.duration || 0) * 1000),
+                  play_count: Number(t.play_count || 0),
+                };
+              });
+            } catch {}
+          }
+          return [];
+        };
+        const [sc, aud] = await Promise.all([
+          useSc ? searchSoundCloudTracks(scQ, 12) : Promise.resolve([]),
+          useAud ? fetchAudTrending() : Promise.resolve([]),
+        ]);
+        const merged = [...sc, ...aud].sort((a, b) => Number(b.play_count || 0) - Number(a.play_count || 0));
+        return json({ tracks: merged.slice(0, 20), genre });
+      }
+
+      if (path === '/music/resolve' && req.method === 'GET') {
+        const id = (url.searchParams.get('id') || '').trim();
+        const source = (url.searchParams.get('source') || '').trim().toLowerCase();
+        const q = (url.searchParams.get('q') || '').trim();
+        const srcParam = (url.searchParams.get('sources') || 'soundcloud,audius').toLowerCase();
+        const enabled = new Set(srcParam.split(',').map((s) => s.trim()).filter(Boolean));
+        const useSc = enabled.size === 0 || enabled.has('soundcloud');
+        const useAud = enabled.size === 0 || enabled.has('audius');
+
+        if (id.startsWith('aud:') && useAud) {
+          return json({ ok: true, type: 'mp3', url: `/music/stream?id=${encodeURIComponent(id)}` });
+        }
+        if ((id.startsWith('sc:') || (source === 'soundcloud' && /^\d+$/.test(id))) && useSc) {
+          const rawScId = id.startsWith('sc:') ? id.slice(3) : id;
+          const resolved = await resolveScStreamUrl(rawScId);
+          if (resolved) {
+            return json({
+              ok: true,
+              type: resolved.isHls ? 'hls' : 'mp3',
+              url: resolved.isHls ? resolved.url : `/music/stream?id=sc:${encodeURIComponent(rawScId)}`,
+            });
+          }
+        }
+        if (q) {
+          if (useSc) {
+            const scList = await searchSoundCloudTracks(q, 5);
+            for (const item of scList) {
+              const sid = String(item.id || '');
+              if (sid.startsWith('sc:')) {
+                const rawScId = sid.slice(3);
+                const resolved = await resolveScStreamUrl(rawScId);
+                if (resolved) {
+                  return json({
+                    ok: true,
+                    type: resolved.isHls ? 'hls' : 'mp3',
+                    url: resolved.isHls ? resolved.url : `/music/stream?id=sc:${encodeURIComponent(rawScId)}`,
+                  });
+                }
+              }
+            }
+          }
+          if (useAud) {
+            const audList = await searchAudiusTracks(q, 4);
+            if (audList.length > 0) {
+              const aid = String(audList[0].id || '');
+              if (aid.startsWith('aud:')) {
+                return json({ ok: true, type: 'mp3', url: `/music/stream?id=${encodeURIComponent(aid)}` });
+              }
+            }
+          }
+        }
+        return json({ ok: false, error: 'Трек не найден для воспроизведения' }, 404);
       }
 
       if (path === '/music/stream' && req.method === 'GET') {
