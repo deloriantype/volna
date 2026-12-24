@@ -4,7 +4,7 @@ import { REMOTE_HTML } from './remoteHtml';
 import { APP_HTML } from './appHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-24-v7';
+const APP_BUILD_ID = '2026-12-24-v8';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -34,8 +34,8 @@ const PWA_MANIFEST = JSON.stringify({
   display: 'standalone',
   display_override: ['standalone', 'fullscreen'],
   orientation: 'portrait',
-  background_color: '#090b12',
-  theme_color: '#090b12',
+  background_color: '#000000',
+  theme_color: '#000000',
   icons: [
     { src: '/app-icon.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
     { src: '/app-icon.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
@@ -51,20 +51,23 @@ self.addEventListener('activate', (e) => {
   );
 });`;
 
+const SC_FALLBACK_CLIENT_ID = 'wWpjnJprPZHR7iMxKjkXiVEcOEGPrC6t';
 let cachedScClientId = '';
 let cachedScClientIdAt = 0;
 
-async function getScClientId(): Promise<string> {
-  if (cachedScClientId && Date.now() - cachedScClientIdAt < 6 * 3600_000) {
+async function getScClientId(forceRefresh = false): Promise<string> {
+  if (!forceRefresh && cachedScClientId && Date.now() - cachedScClientIdAt < 6 * 3600_000) {
     return cachedScClientId;
   }
   try {
     const page = await fetch('https://soundcloud.com', {
-      headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15' },
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
     });
     const htmlTxt = await page.text();
     const scripts = [...htmlTxt.matchAll(/src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g)].map((m) => m[1]);
-    for (const sUrl of scripts.slice(-5).reverse()) {
+    for (const sUrl of scripts.slice(-6).reverse()) {
       try {
         const js = await (await fetch(sUrl)).text();
         const m = js.match(/client_id\s*:\s*"([a-zA-Z0-9]{24,40})"/);
@@ -76,6 +79,10 @@ async function getScClientId(): Promise<string> {
       } catch {}
     }
   } catch {}
+  if (!cachedScClientId) {
+    cachedScClientId = SC_FALLBACK_CLIENT_ID;
+    cachedScClientIdAt = Date.now();
+  }
   return cachedScClientId;
 }
 
@@ -114,12 +121,19 @@ async function searchAudiusTracks(q: string, limit = 15): Promise<Array<Record<s
 }
 
 async function searchSoundCloudTracks(q: string, limit = 15): Promise<Array<Record<string, unknown>>> {
-  const cid = await getScClientId();
+  let cid = await getScClientId();
   if (!cid) return [];
   try {
-    const r = await fetch(
+    let r = await fetch(
       `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${encodeURIComponent(cid)}&limit=${limit}`
     );
+    if (r.status === 401 || r.status === 403) {
+      cachedScClientId = '';
+      cid = await getScClientId(true);
+      r = await fetch(
+        `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${encodeURIComponent(cid)}&limit=${limit}`
+      );
+    }
     if (!r.ok) return [];
     const d = (await r.json()) as { collection?: Array<Record<string, unknown>> };
     if (!Array.isArray(d.collection)) return [];
@@ -146,11 +160,16 @@ async function searchSoundCloudTracks(q: string, limit = 15): Promise<Array<Reco
   }
 }
 
-async function resolveScProgressiveUrl(rawId: string): Promise<string | null> {
-  const cid = await getScClientId();
+async function resolveScStreamUrl(rawId: string): Promise<{ url: string; isHls: boolean } | null> {
+  let cid = await getScClientId();
   if (!cid) return null;
   try {
-    const r = await fetch(`https://api-v2.soundcloud.com/tracks/${encodeURIComponent(rawId)}?client_id=${encodeURIComponent(cid)}`);
+    let r = await fetch(`https://api-v2.soundcloud.com/tracks/${encodeURIComponent(rawId)}?client_id=${encodeURIComponent(cid)}`);
+    if (r.status === 401 || r.status === 403) {
+      cachedScClientId = '';
+      cid = await getScClientId(true);
+      r = await fetch(`https://api-v2.soundcloud.com/tracks/${encodeURIComponent(rawId)}?client_id=${encodeURIComponent(cid)}`);
+    }
     if (!r.ok) return null;
     const t = (await r.json()) as {
       track_authorization?: string;
@@ -160,14 +179,19 @@ async function resolveScProgressiveUrl(rawId: string): Promise<string | null> {
     const prog =
       list.find((x) => x.format?.protocol === 'progressive' && (x.format?.mime_type || '').includes('mpeg')) ||
       list.find((x) => x.format?.protocol === 'progressive');
-    if (!prog?.url) return null;
-    const sep = prog.url.includes('?') ? '&' : '?';
-    let trUrl = `${prog.url}${sep}client_id=${encodeURIComponent(cid)}`;
+    const hls =
+      list.find((x) => x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mpeg')) ||
+      list.find((x) => x.format?.protocol === 'hls');
+    const chosen = prog || hls;
+    if (!chosen?.url) return null;
+    const sep = chosen.url.includes('?') ? '&' : '?';
+    let trUrl = `${chosen.url}${sep}client_id=${encodeURIComponent(cid)}`;
     if (t.track_authorization) trUrl += `&track_authorization=${encodeURIComponent(t.track_authorization)}`;
     const trResp = await fetch(trUrl);
     if (!trResp.ok) return null;
     const trJson = (await trResp.json()) as { url?: string };
-    return trJson.url || null;
+    if (!trJson.url) return null;
+    return { url: trJson.url, isHls: chosen.format?.protocol === 'hls' };
   } catch {
     return null;
   }
@@ -2406,7 +2430,16 @@ export default {
 
       if (path === '/music/stream' && req.method === 'GET') {
         const id = (url.searchParams.get('id') || '').trim();
+        const source = (url.searchParams.get('source') || '').trim().toLowerCase();
         const q = (url.searchParams.get('q') || '').trim();
+        const serveSc = async (rawScId: string): Promise<Response | null> => {
+          const resolved = await resolveScStreamUrl(rawScId);
+          if (!resolved) return null;
+          if (resolved.isHls) return Response.redirect(resolved.url, 302);
+          const resp = await proxyAudioWithRange(resolved.url, req);
+          return resp.status >= 200 && resp.status < 400 ? resp : null;
+        };
+
         if (id.startsWith('aud:')) {
           const rawId = id.slice(4);
           for (const host of AUDIUS_HOSTS) {
@@ -2414,23 +2447,18 @@ export default {
             if (resp.status >= 200 && resp.status < 400) return resp;
           }
         }
-        if (id.startsWith('sc:')) {
-          const progUrl = await resolveScProgressiveUrl(id.slice(3));
-          if (progUrl) {
-            const resp = await proxyAudioWithRange(progUrl, req);
-            if (resp.status >= 200 && resp.status < 400) return resp;
-          }
+        if (id.startsWith('sc:') || (source === 'soundcloud' && /^\d+$/.test(id))) {
+          const rawScId = id.startsWith('sc:') ? id.slice(3) : id;
+          const resp = await serveSc(rawScId);
+          if (resp) return resp;
         }
         if (q) {
           const scList = await searchSoundCloudTracks(q, 5);
           for (const item of scList) {
             const sid = String(item.id || '');
             if (sid.startsWith('sc:')) {
-              const progUrl = await resolveScProgressiveUrl(sid.slice(3));
-              if (progUrl) {
-                const resp = await proxyAudioWithRange(progUrl, req);
-                if (resp.status >= 200 && resp.status < 400) return resp;
-              }
+              const resp = await serveSc(sid.slice(3));
+              if (resp) return resp;
             }
           }
           const audList = await searchAudiusTracks(q, 4);

@@ -196,17 +196,17 @@
     .mini-btn{width:36px;height:36px;border-radius:50%;border:none;background:rgba(255,255,255,0.1);color:#fff;display:grid;place-items:center;cursor:pointer;flex-shrink:0}
     .mini-btn.play{background:#fff;color:#000}
 
-    /* Bottom Tabbar — flush to iOS bottom edge */
+    /* Bottom Tabbar — seamless pure-black flush to iOS bottom edge */
     .tabbar{
       position:fixed;left:0;right:0;bottom:0;z-index:25;
-      background:rgba(10,10,14,0.96);border-top:1px solid rgba(255,255,255,0.08);
-      backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+      background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,0.94) 24%,#000 100%);
+      border-top:none;
       display:grid;grid-template-columns:repeat(5,1fr);
-      padding:8px 4px calc(10px + var(--safe-b));
+      padding:14px 4px calc(10px + var(--safe-b));
     }
     .tabbar::after{
-      content:'';position:absolute;left:0;right:0;top:100%;height:120px;
-      background:rgba(10,10,14,0.96);pointer-events:none;
+      content:'';position:absolute;left:0;right:0;top:100%;height:140px;
+      background:#000;pointer-events:none;
     }
     .tab-btn{
       background:none;border:none;color:rgba(255,255,255,0.45);display:flex;flex-direction:column;align-items:center;
@@ -667,7 +667,7 @@
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-24-v7';
+const APP_VER = '2026-12-24-v8';
 const TOKEN_KEY = 'volna_mobile_jwt';
 
 let __checkingAppVer = false;
@@ -1032,6 +1032,7 @@ function playTrackFrom(list, idx, fromJam=false){
   const artist=trackArtistsStr(t);
   const q=`${artist} ${t.title}`.trim();
   audio.src=`${API}/music/stream?id=${encodeURIComponent(t.id||'')}&source=${encodeURIComponent(t.source||'')}&q=${encodeURIComponent(q)}`;
+  audio.load();
   audio.play().catch(()=>toast('Нажми ▶ для запуска аудио'));
   updatePlayerUI();
   setupMediaSession(t,artist);
@@ -1093,6 +1094,16 @@ function onFsSeekCommit(v){isSeeking=false;audio.currentTime=Number(v);if(jamCod
 audio.addEventListener('play',()=>{updatePlayerUI();pushMobilePlayback(true);if('mediaSession'in navigator)navigator.mediaSession.playbackState='playing'});
 audio.addEventListener('pause',()=>{updatePlayerUI();pushMobilePlayback(true);if('mediaSession'in navigator)navigator.mediaSession.playbackState='paused'});
 audio.addEventListener('ended',()=>{if(!jamCode)nextTrack()});
+let __lastErrSkipAt=0;
+audio.addEventListener('error',()=>{
+  if(!curTrack)return;
+  toast('Не удалось загрузить трек');
+  const now=Date.now();
+  if(!jamCode&&curQueue.length>1&&now-__lastErrSkipAt>2500){
+    __lastErrSkipAt=now;
+    setTimeout(()=>nextTrack(),700);
+  }
+});
 audio.addEventListener('timeupdate',()=>{
   const dur=audio.duration||((curTrack?.duration_ms||0)/1000)||0;
   const pos=audio.currentTime||0;
