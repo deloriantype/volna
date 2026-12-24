@@ -4,6 +4,8 @@ import { REMOTE_HTML } from './remoteHtml';
 import { APP_HTML } from './appHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
+const APP_BUILD_ID = '2026-12-24-v5';
+
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -1314,7 +1316,13 @@ export default {
           }).catch(() => {})
         );
         const badgeMap = await loadBadgeMap(env);
-        return json({ user: publicUser(user, badgeMap), pending_remote_cmd: pendingCmd, mobile_playback: mobilePlayback });
+        let devAnnouncement: unknown = null;
+        try {
+          const annRow = await env.DB.prepare("SELECT value FROM app_meta WHERE key = 'dev_announcement'")
+            .first<{ value?: string }>();
+          if (annRow?.value) devAnnouncement = JSON.parse(annRow.value);
+        } catch {}
+        return json({ user: publicUser(user, badgeMap), pending_remote_cmd: pendingCmd, mobile_playback: mobilePlayback, dev_announcement: devAnnouncement });
       }
 
       if (path === '/me/link/email' && req.method === 'POST') {
@@ -2025,10 +2033,10 @@ export default {
           if (!mergedMap[r.user_id]) {
             mergedMap[r.user_id] = { jamCode: null, username: r.username };
           }
-          if (!mergedNp[r.user_id] && r.now_playing_json) {
+          if (r.now_playing_json) {
             try {
               const st = JSON.parse(r.now_playing_json) as { track?: { title?: string; artist?: string; source?: string; cover_url?: string }; isPlaying?: boolean; updatedAt?: number };
-              if (st?.track?.title) {
+              if (st?.track?.title && (!mergedNp[r.user_id] || Number(st.updatedAt || 0) >= Number(mergedNp[r.user_id].updatedAt || 0))) {
                 mergedNp[r.user_id] = {
                   title: String(st.track.title || ''),
                   artist: String(st.track.artist || ''),
@@ -2116,20 +2124,97 @@ export default {
         return json({ ok: true, delivered: pushRes.delivered, cmd });
       }
 
+      if (path === '/admin/announce' && req.method === 'POST') {
+        if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
+        const body = (await req.json().catch(() => ({}))) as {
+          id?: string;
+          title?: string;
+          body?: string;
+          url?: string;
+          actionLabel?: string;
+          send_telegram?: boolean;
+          broadcast_toast?: boolean;
+        };
+        const title = (body.title || '').trim().slice(0, 120);
+        const msgBody = (body.body || '').trim().slice(0, 500);
+        if (!title || !msgBody) return json({ error: 'title and body required' }, 400);
+        const ann = {
+          id: (body.id || '').trim() || `ann_${Date.now()}`,
+          title,
+          body: msgBody,
+          url: (body.url || '').trim(),
+          actionLabel: (body.actionLabel || '').trim(),
+          ts: Date.now(),
+        };
+        await env.DB.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('dev_announcement', ?)")
+          .bind(JSON.stringify(ann))
+          .run();
+        if (body.broadcast_toast !== false) {
+          await pushLiveHub(env, {
+            broadcast: true,
+            event: {
+              type: 'troll',
+              cmd: {
+                id: crypto.randomUUID(),
+                action: 'toast',
+                message: `${ann.title} — проверь колокольчик!`,
+                ts: Date.now(),
+              },
+            },
+          });
+        }
+        let tgTotal = 0;
+        let tgSent = 0;
+        if (body.send_telegram !== false) {
+          const rows = (await env.DB.prepare(
+            "SELECT DISTINCT telegram_id FROM users WHERE telegram_id IS NOT NULL AND telegram_id != ''"
+          ).all<{ telegram_id: string }>()).results;
+          tgTotal = rows.length;
+          const tgText =
+            `<b>${escHtml(ann.title)}</b>\n\n${escHtml(ann.body)}` +
+            (ann.url ? `\n\n🔗 ${escHtml(ann.url)}` : '');
+          for (let i = 0; i < rows.length; i += 10) {
+            const batch = rows.slice(i, i + 10);
+            const resBatch = await Promise.all(batch.map((r) => sendTgAndLink(env, r.telegram_id, tgText)));
+            tgSent += resBatch.filter(Boolean).length;
+          }
+        }
+        return json({ ok: true, announcement: ann, tg_total: tgTotal, tg_sent: tgSent });
+      }
+
       if (path === '/remote' && req.method === 'GET') {
         return html(REMOTE_HTML);
       }
 
       // ── Volna Mobile Web App (iOS PWA) ──
+      if (path === '/app-version' && req.method === 'GET') {
+        return new Response(JSON.stringify({ v: APP_BUILD_ID }), {
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma': 'no-cache',
+            ...CORS,
+          },
+        });
+      }
+
       if ((path === '/app' || path === '/app/') && req.method === 'GET') {
-        return html(APP_HTML);
+        return new Response(APP_HTML, {
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma': 'no-cache',
+            'Expires': '0',
+            ...CORS,
+          },
+        });
       }
 
       if (path === '/manifest.webmanifest' && req.method === 'GET') {
         return new Response(PWA_MANIFEST, {
           headers: {
             'Content-Type': 'application/manifest+json; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
+            'Cache-Control': 'no-cache',
             ...CORS,
           },
         });
@@ -2672,12 +2757,39 @@ export default {
         const staff = await getModAuth(req, env);
         if (!staff) return json({ error: 'Forbidden' }, 403);
         const live = await getLiveOnline(env);
+        const cutoff = now - 75;
+        const rows = (await env.DB.prepare(
+          'SELECT user_id, username, now_playing_json FROM user_presence WHERE last_seen_at > ?'
+        ).bind(cutoff).all<{ user_id: string; username: string; now_playing_json?: string }>()).results;
+        const mergedMap: Record<string, { jamCode: string | null; username?: string }> = { ...live.map };
+        const mergedNp: Record<string, { title: string; artist: string; source: string; cover_url: string; isPlaying: boolean; updatedAt: number }> = { ...live.now_playing };
+        for (const r of rows) {
+          if (!mergedMap[r.user_id]) {
+            mergedMap[r.user_id] = { jamCode: null, username: r.username };
+          }
+          if (r.now_playing_json) {
+            try {
+              const st = JSON.parse(r.now_playing_json) as { track?: { title?: string; artist?: string; source?: string; cover_url?: string }; isPlaying?: boolean; updatedAt?: number };
+              if (st?.track?.title && (!mergedNp[r.user_id] || Number(st.updatedAt || 0) >= Number(mergedNp[r.user_id].updatedAt || 0))) {
+                mergedNp[r.user_id] = {
+                  title: String(st.track.title || ''),
+                  artist: String(st.track.artist || ''),
+                  source: String(st.track.source || ''),
+                  cover_url: String(st.track.cover_url || ''),
+                  isPlaying: !!st.isPlaying,
+                  updatedAt: Number(st.updatedAt || 0),
+                };
+              }
+            } catch {}
+          }
+        }
+        const mergedUsers = Object.keys(mergedMap);
         return json({
-          online_count: live.online_count,
-          users: live.users,
-          map: live.map,
+          online_count: mergedUsers.length,
+          users: mergedUsers,
+          map: mergedMap,
           active_jams: live.active_jams,
-          now_playing: live.now_playing,
+          now_playing: mergedNp,
         });
       }
 

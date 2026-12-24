@@ -27,13 +27,21 @@
       --safe-b:env(safe-area-inset-bottom,0px);
     }
     *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-    html,body{
-      margin:0;padding:0;width:100%;height:100%;background:#000 !important;color:var(--text);
+    html{
+      margin:0;padding:0;width:100%;height:100%;
+      min-height:100vh;min-height:100dvh;min-height:-webkit-fill-available;
+      background:#000 !important;
+    }
+    body{
+      margin:0;padding:0;width:100%;height:100%;
+      min-height:100vh;min-height:100dvh;min-height:-webkit-fill-available;
+      background:#000 !important;color:var(--text);
       font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',sans-serif;
       overflow:hidden;overscroll-behavior:none;
     }
     .app-shell{
-      position:fixed;inset:0;display:flex;flex-direction:column;
+      position:fixed;top:0;left:0;right:0;bottom:0;min-height:100dvh;
+      display:flex;flex-direction:column;
       padding-top:var(--safe-t);background:#000;
     }
     .topbar{
@@ -58,7 +66,7 @@
 
     .main-scroll{
       flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
-      padding:0 16px calc(136px + var(--safe-b));
+      padding:0 16px calc(140px + var(--safe-b));
       display:flex;flex-direction:column;gap:18px;
     }
 
@@ -176,7 +184,7 @@
 
     /* Mini Player */
     .mini-player{
-      position:fixed;left:10px;right:10px;bottom:calc(62px + var(--safe-b));z-index:30;
+      position:fixed;left:10px;right:10px;bottom:calc(64px + var(--safe-b));z-index:30;
       background:rgba(24,24,30,0.94);border:1px solid rgba(255,255,255,0.12);
       backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
       border-radius:16px;padding:8px 10px;display:none;align-items:center;gap:10px;
@@ -191,10 +199,14 @@
     /* Bottom Tabbar — flush to iOS bottom edge */
     .tabbar{
       position:fixed;left:0;right:0;bottom:0;z-index:25;
-      background:rgba(0,0,0,0.92);border-top:1px solid rgba(255,255,255,0.08);
+      background:rgba(10,10,14,0.96);border-top:1px solid rgba(255,255,255,0.08);
       backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
       display:grid;grid-template-columns:repeat(5,1fr);
-      padding:8px 4px max(12px, var(--safe-b));
+      padding:8px 4px calc(10px + var(--safe-b));
+    }
+    .tabbar::after{
+      content:'';position:absolute;left:0;right:0;top:100%;height:120px;
+      background:rgba(10,10,14,0.96);pointer-events:none;
     }
     .tab-btn{
       background:none;border:none;color:rgba(255,255,255,0.45);display:flex;flex-direction:column;align-items:center;
@@ -608,7 +620,32 @@
 
 <script>
 const API = location.origin;
+const APP_VER = '2026-12-24-v5';
 const TOKEN_KEY = 'volna_mobile_jwt';
+
+let __checkingAppVer = false;
+async function checkAppUpdate(){
+  if(__checkingAppVer) return;
+  __checkingAppVer = true;
+  try{
+    const r = await fetch(API + '/app-version?t=' + Date.now(), { cache: 'no-store' });
+    if(!r.ok) return;
+    const d = await r.json().catch(() => null);
+    if(d && d.v && d.v !== APP_VER && sessionStorage.getItem('volna_reloaded_v') !== d.v){
+      sessionStorage.setItem('volna_reloaded_v', d.v);
+      if('caches' in window){
+        try{
+          const ks = await caches.keys();
+          await Promise.all(ks.map(k => caches.delete(k)));
+        }catch{}
+      }
+      location.replace('/app?v=' + encodeURIComponent(d.v));
+    }
+  }catch{} finally { __checkingAppVer = false; }
+}
+window.addEventListener('pageshow', (e) => { if(e.persisted) checkAppUpdate(); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden) checkAppUpdate(); });
+checkAppUpdate();
 let token = localStorage.getItem(TOKEN_KEY) || '';
 let me = null;
 let authMode = 'login';

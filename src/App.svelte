@@ -168,6 +168,8 @@
       cloud.jamUnread = 0;
     } else if (n.kind === 'friend') {
       player.navigate('community');
+    } else if (n.actionData?.openUrl) {
+      cloud.openExternalUrl(n.actionData.openUrl);
     } else if (n.kind === 'update') {
       player.installAvailableUpdate();
     } else if (n.kind === 'achievement') {

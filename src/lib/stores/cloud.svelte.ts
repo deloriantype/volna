@@ -231,7 +231,9 @@ class CloudStore {
   private livePingTimer: ReturnType<typeof setInterval> | null = null;
   private liveReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private remoteStateTimer: ReturnType<typeof setInterval> | null = null;
+  private playbackSyncTimer: ReturnType<typeof setInterval> | null = null;
   private lastRemoteSig = '';
+  private lastHttpTrackSig = '';
   private liveBackoffMs = 3000;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private mePollTimer: ReturnType<typeof setInterval> | null = null;
@@ -267,10 +269,19 @@ class CloudStore {
     if (this.token) {
       this.fetchMe();
       this.connectLiveHub();
+      this.startPlaybackSync();
     }
     this.mePollTimer = setInterval(() => {
       if (this.token) this.fetchMe();
     }, 10_000);
+  }
+
+  private startPlaybackSync() {
+    if (this.playbackSyncTimer) clearInterval(this.playbackSyncTimer);
+    this.pushRemoteState(true);
+    this.playbackSyncTimer = setInterval(() => {
+      if (this.token) this.pushRemoteState(false);
+    }, 4000);
   }
 
   setApiUrl(url: string) {
@@ -357,6 +368,7 @@ class CloudStore {
     this.loadFriends();
     this.syncLikedTracks();
     this.connectLiveHub();
+    this.startPlaybackSync();
   }
 
   private inviteClaimedForUid = '';
@@ -399,12 +411,29 @@ class CloudStore {
         user: CloudUser;
         pending_remote_cmd?: { action?: string; value?: number } | null;
         mobile_playback?: { track: Track; positionSec: number; isPlaying: boolean; updatedAt: number } | null;
+        dev_announcement?: { id?: string; title?: string; body?: string; url?: string; actionLabel?: string; ts?: number } | null;
       }>('/me');
       this.user = res.user;
       if (res.pending_remote_cmd?.action) {
         void this.handleRemoteCommand(res.pending_remote_cmd.action, res.pending_remote_cmd.value);
       }
       this.mobilePlayback = res.mobile_playback?.track?.title ? res.mobile_playback : null;
+      const ann = res.dev_announcement;
+      if (ann?.id && ann?.title) {
+        const seenKey = 'volna_seen_ann_' + ann.id;
+        notifications.push({
+          kind: 'update',
+          title: ann.title,
+          body: ann.body || '',
+          actionLabel: ann.actionLabel || (ann.url ? 'Открыть' : undefined),
+          actionData: ann.url ? { openUrl: ann.url } : undefined,
+          dedupeKey: 'dev_ann:' + ann.id,
+        });
+        if (!localStorage.getItem(seenKey)) {
+          localStorage.setItem(seenKey, '1');
+          player.showToast(`${ann.title} — проверь колокольчик 🔔`);
+        }
+      }
       this.handleTrollAndBan(res.user);
       const needPush = achievements.mergeFromCloud(
         res.user.achievements,
@@ -512,6 +541,11 @@ class CloudStore {
 
   logout() {
     this.disconnectLiveHub();
+    if (this.playbackSyncTimer) {
+      clearInterval(this.playbackSyncTimer);
+      this.playbackSyncTimer = null;
+    }
+    this.lastHttpTrackSig = '';
     this.token = '';
     this.user = null;
     localStorage.removeItem(TOKEN_KEY);
@@ -543,6 +577,10 @@ class CloudStore {
     });
     this.setSession(res.token, res.user);
     player.showToast(`Вошли как ${res.user.username}`);
+  }
+
+  openExternalUrl(url: string) {
+    this.openUrl(url);
   }
 
   private openUrl(url: string) {
@@ -1298,7 +1336,7 @@ class CloudStore {
   }
 
   private pushRemoteState(force = false) {
-    if (!this.liveWs || this.liveWs.readyState !== WebSocket.OPEN) return;
+    if (!this.token) return;
     const t = player.currentTrack;
     const payload = {
       track: t
@@ -1317,13 +1355,16 @@ class CloudStore {
       isLiked: t ? player.likedIds.has(`${t.source}:${t.id}`) : false,
     };
     const sig = `${payload.track?.source}:${payload.track?.id}:${payload.isPlaying}:${Math.floor(payload.positionSec)}:${payload.volume}:${payload.isLiked}`;
-    if (!force && sig === this.lastRemoteSig) return;
-    this.lastRemoteSig = sig;
-    try {
-      this.liveWs.send(JSON.stringify({ type: 'remote_state', state: payload }));
-    } catch {}
+    if (this.liveWs && this.liveWs.readyState === WebSocket.OPEN && (force || sig !== this.lastRemoteSig)) {
+      this.lastRemoteSig = sig;
+      try {
+        this.liveWs.send(JSON.stringify({ type: 'remote_state', state: payload }));
+      } catch {}
+    }
+    const trackSig = `${payload.track?.source}:${payload.track?.id}:${payload.isPlaying}`;
     const nowMs = Date.now();
-    if (force || nowMs - this.lastHttpPlaybackPushAt >= 4500) {
+    if (force || trackSig !== this.lastHttpTrackSig || nowMs - this.lastHttpPlaybackPushAt >= 4500) {
+      this.lastHttpTrackSig = trackSig;
       this.lastHttpPlaybackPushAt = nowMs;
       this.req('/me/playback', {
         method: 'POST',
