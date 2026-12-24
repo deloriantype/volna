@@ -4,7 +4,7 @@ import { REMOTE_HTML } from './remoteHtml';
 import { APP_HTML } from './appHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-24-v9';
+const APP_BUILD_ID = '2026-12-24-v11';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -397,6 +397,27 @@ async function verifyJwt(token: string, secret: string): Promise<string | null> 
   } catch {
     return null;
   }
+}
+
+async function deleteVolnaUserCompletely(env: Env, userId: string): Promise<void> {
+  const stmts = [
+    env.DB.prepare('DELETE FROM ticket_messages WHERE ticket_id IN (SELECT id FROM bug_reports WHERE user_id = ?)').bind(userId),
+    env.DB.prepare('DELETE FROM tg_ticket_links WHERE ticket_id IN (SELECT id FROM bug_reports WHERE user_id = ?)').bind(userId),
+    env.DB.prepare('DELETE FROM bug_reports WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM direct_messages WHERE from_id = ? OR to_id = ?').bind(userId, userId),
+    env.DB.prepare('DELETE FROM friendships WHERE user_id = ? OR friend_id = ?').bind(userId, userId),
+    env.DB.prepare('DELETE FROM playlist_likes WHERE user_id = ? OR playlist_id IN (SELECT id FROM community_playlists WHERE author_id = ?)').bind(userId, userId),
+    env.DB.prepare('DELETE FROM community_playlists WHERE author_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM user_liked_chunks WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM user_presence WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM auth_nonces WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM pending_invites WHERE inviter_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId),
+  ];
+  for (const s of stmts) {
+    await s.run().catch(() => {});
+  }
+  await pushLiveHub(env, { targetUserId: userId, event: { type: 'refresh_me' } });
 }
 
 async function hashPassword(password: string, existingSalt?: string): Promise<string> {
@@ -1368,6 +1389,57 @@ export default {
         return json({ user: publicUser(user, badgeMap), pending_remote_cmd: pendingCmd, mobile_playback: mobilePlayback, dev_announcement: devAnnouncement, active_jam_code: activeJamCode });
       }
 
+      if (path === '/me/unlink' && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const body = (await req.json().catch(() => ({}))) as { provider?: string };
+        const provider = (body.provider || '').trim().toLowerCase();
+        if (!['telegram', 'discord', 'email'].includes(provider)) {
+          return json({ error: 'Неизвестный способ входа' }, 400);
+        }
+        const hasTg = !!user.telegram_id;
+        const hasDc = !!user.discord_id;
+        const hasEm = !!(user.email && user.password_hash);
+        const count = (hasTg ? 1 : 0) + (hasDc ? 1 : 0) + (hasEm ? 1 : 0);
+        const isLinked =
+          (provider === 'telegram' && hasTg) ||
+          (provider === 'discord' && hasDc) ||
+          (provider === 'email' && hasEm);
+        if (!isLinked) return json({ error: 'Этот способ входа не привязан' }, 400);
+        if (count <= 1) {
+          return json({ error: 'Нельзя отвязать единственный способ входа. Сначала привяжи другой или удали аккаунт.' }, 400);
+        }
+        if (provider === 'telegram') {
+          await env.DB.prepare('UPDATE users SET telegram_id = NULL, telegram_username = NULL WHERE id = ?').bind(user.id).run();
+        } else if (provider === 'discord') {
+          await env.DB.prepare('UPDATE users SET discord_id = NULL WHERE id = ?').bind(user.id).run();
+        } else if (provider === 'email') {
+          await env.DB.prepare('UPDATE users SET email = NULL, password_hash = NULL WHERE id = ?').bind(user.id).run();
+        }
+        const updated = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<UserRow>();
+        const badgeMap = await loadBadgeMap(env);
+        return json({ ok: true, user: updated ? publicUser(updated, badgeMap) : null });
+      }
+
+      if (path === '/me' && req.method === 'DELETE') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        let isCreator = false;
+        try {
+          const arr = JSON.parse(user.custom_badges_json || '[]');
+          if (Array.isArray(arr) && arr.includes('creator')) isCreator = true;
+        } catch {}
+        if (isCreator) {
+          return json({ error: 'Аккаунт Создателя нельзя удалить' }, 403);
+        }
+        const body = (await req.json().catch(() => ({}))) as { confirm_username?: string };
+        if ((body.confirm_username || '').trim().toLowerCase() !== (user.username || '').trim().toLowerCase()) {
+          return json({ error: 'Введённый никнейм не совпадает с вашим' }, 400);
+        }
+        await deleteVolnaUserCompletely(env, user.id);
+        return json({ ok: true });
+      }
+
       if (path === '/me/link/email' && req.method === 'POST') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
@@ -2030,6 +2102,26 @@ export default {
           .bind(Date.now(), admResetAch[1]).run();
         await pushLiveHub(env, { targetUserId: admResetAch[1], event: { type: 'refresh_me' } });
         return json({ ok: true });
+      }
+
+      const admDelUser = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)$/);
+      if (admDelUser && req.method === 'DELETE') {
+        const adm = await getAdminAuth(req, env);
+        if (!adm.ok) return json({ error: 'Forbidden' }, 403);
+        const targetId = admDelUser[1];
+        const target = await env.DB.prepare('SELECT id, custom_badges_json FROM users WHERE id = ?')
+          .bind(targetId).first<{ id: string; custom_badges_json?: string }>();
+        if (!target) return json({ error: 'Пользователь не найден' }, 404);
+        let isCreator = false;
+        try {
+          const arr = JSON.parse(target.custom_badges_json || '[]');
+          if (Array.isArray(arr) && arr.includes('creator')) isCreator = true;
+        } catch {}
+        if (isCreator || adm.user?.id === targetId) {
+          return json({ error: 'Нельзя удалить аккаунт Создателя' }, 403);
+        }
+        await deleteVolnaUserCompletely(env, targetId);
+        return json({ ok: true, deleted_id: targetId });
       }
 
       const admBan = path.match(/^\/admin\/users\/([a-zA-Z0-9_-]+)\/ban$/);

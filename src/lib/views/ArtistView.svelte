@@ -253,10 +253,6 @@
 </script>
 
 <div class="artist-view">
-  <button class="btn-ghost back" onclick={() => (player.activeTab = 'wave')}>
-    <ArrowLeft size={16} /> Назад
-  </button>
-
   {#if loading}
     <div class="loading">Загрузка профиля артиста...</div>
   {:else if detail}

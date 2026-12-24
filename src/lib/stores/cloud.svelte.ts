@@ -642,6 +642,25 @@ class CloudStore {
     player.showToast('Почта успешно привязана к Volna ID');
   }
 
+  async unlinkAuthProvider(provider: 'telegram' | 'discord' | 'email') {
+    const res = await this.req<{ user: CloudUser | null }>('/me/unlink', {
+      method: 'POST',
+      body: JSON.stringify({ provider }),
+    });
+    if (res.user) this.user = res.user;
+    const names = { telegram: 'Telegram', discord: 'Discord', email: 'Почта' };
+    player.showToast(`${names[provider]} отвязан от аккаунта`);
+  }
+
+  async deleteOwnAccount(confirmUsername: string) {
+    await this.req('/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ confirm_username: confirmUsername }),
+    });
+    this.logout();
+    player.showToast('Аккаунт Volna ID удалён');
+  }
+
   startDiscordAuth() {
     const bytes = new Uint8Array(18);
     crypto.getRandomValues(bytes);

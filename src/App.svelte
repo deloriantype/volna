@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, Sparkles, RefreshCw, Bell, CheckCheck, Trash2, X } from 'lucide-svelte';
+  import { ChevronLeft, Search, SlidersHorizontal, Sparkles, RefreshCw, Bell, CheckCheck, Trash2, X } from 'lucide-svelte';
   import { player } from './lib/stores/player.svelte';
   import { notifications, type AppNotification } from './lib/stores/notifications.svelte';
   import { startWindowDrag } from './lib/utils/windowDrag';
@@ -310,22 +310,15 @@
         <main class="content Content_main__ border-{borderMode}">
           <div class="content-topbar" data-tauri-drag-region role="presentation">
             <div class="nav-arrows">
-              <button
-                class="btn-ghost nav-arr"
-                disabled={!player.canGoBack}
-                onclick={() => player.goBack()}
-                title="Назад"
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <button
-                class="btn-ghost nav-arr"
-                disabled={!player.canGoForward}
-                onclick={() => player.goForward()}
-                title="Вперёд"
-              >
-                <ChevronRight size={18} />
-              </button>
+              {#if player.canGoBack}
+                <button
+                  class="btn-ghost nav-arr"
+                  onclick={() => player.goBack()}
+                  title="Назад"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+              {/if}
               <button
                 class="btn-ghost nav-arr"
                 onclick={refreshCurrentView}

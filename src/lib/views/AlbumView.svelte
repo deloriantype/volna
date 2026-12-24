@@ -31,10 +31,6 @@
 </script>
 
 <div class="album-view">
-  <button class="btn-ghost back" onclick={() => (player.activeTab = 'wave')}>
-    <ArrowLeft size={16} /> Назад
-  </button>
-
   {#if loading}
     <div class="loading">Загрузка альбома...</div>
   {:else if detail}

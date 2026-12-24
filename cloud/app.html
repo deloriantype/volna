@@ -405,6 +405,11 @@
             <h2>Мне нравится (<span id="likesCount">0</span>)</h2>
             <button class="sec-link" onclick="playAllLikes()">Слушать всё →</button>
           </div>
+          <div class="vibe-row" style="margin-bottom:8px" id="likesPlatformRow">
+            <button class="vibe-chip" data-src="soundcloud" onclick="selectLikesPlatform('soundcloud')">SoundCloud (<span id="cntSc">0</span>)</button>
+            <button class="vibe-chip active" data-src="yandex" onclick="selectLikesPlatform('yandex')">Яндекс (<span id="cntYa">0</span>)</button>
+            <button class="vibe-chip" data-src="spotify" onclick="selectLikesPlatform('spotify')">Spotify (<span id="cntSp">0</span>)</button>
+          </div>
           <div id="likesList" class="track-list"><div class="muted">Загрузка...</div></div>
         </div>
 
@@ -423,9 +428,10 @@
           <input id="searchInput" placeholder="Трек или исполнитель..." onkeydown="if(event.key==='Enter')doSearch()" />
           <button class="pill-btn cta" onclick="doSearch()">Найти</button>
         </div>
-        <div class="row-between">
-          <span class="muted" id="searchSrcInfo">Площадки: SoundCloud, Audius</span>
-          <button class="sec-link" onclick="openSourcesSheet()">Настроить</button>
+        <div class="vibe-row" id="searchPlatformRow">
+          <button class="vibe-chip active" data-src="soundcloud" onclick="selectSearchPlatform('soundcloud',this)">SoundCloud</button>
+          <button class="vibe-chip" data-src="yandex" onclick="selectSearchPlatform('yandex',this)">Яндекс</button>
+          <button class="vibe-chip" data-src="spotify" onclick="selectSearchPlatform('spotify',this)">Spotify</button>
         </div>
         <div id="searchResults" class="track-list"><div class="muted" style="text-align:center;padding:24px">Введи запрос для поиска музыки</div></div>
       </section>
@@ -629,12 +635,12 @@
         <button id="swSc" class="switch on" onclick="toggleSource('soundcloud')"></button>
       </div>
       <div class="switch-row">
-        <div><b>Audius</b><div class="muted">Открытый MP3-стриминг</div></div>
-        <button id="swAud" class="switch on" onclick="toggleSource('audius')"></button>
+        <div><b>Яндекс Музыка</b><div class="muted">Синхронизированные лайки и волна</div></div>
+        <button id="swYa" class="switch on" onclick="toggleSource('yandex')"></button>
       </div>
       <div class="switch-row">
-        <div><b>Мои лайки (Яндекс / Spotify)</b><div class="muted">Показывать синхронизированные лайки</div></div>
-        <button id="swLikes" class="switch on" onclick="toggleSource('likes')"></button>
+        <div><b>Spotify</b><div class="muted">Синхронизированные лайки и волна</div></div>
+        <button id="swSp" class="switch on" onclick="toggleSource('spotify')"></button>
       </div>
 
       <div style="font-size:13px;font-weight:800;margin-top:4px">Любимые жанры</div>
@@ -693,10 +699,12 @@
         <button class="pill-btn" onclick="closeProfileSheet()">✕</button>
       </div>
       <div id="meBadges" class="row"></div>
+      <div id="meAuthLinks" style="display:flex;flex-direction:column;gap:6px"></div>
       <button class="pill-btn" onclick="closeProfileSheet();openSourcesSheet()">🎛 Площадки и вкусы</button>
       <button class="pill-btn" onclick="closeProfileSheet();openEqSheet()">🎚 Эквалайзер и скорость</button>
       <button class="pill-btn" onclick="closeProfileSheet();openBugSheet()">🐛 Сообщить о проблеме</button>
       <button class="pill-btn" style="border-color:rgba(239,68,68,.5);color:#fca5a5" onclick="logout()">Выйти из аккаунта</button>
+      <button id="meDeleteBtn" class="pill-btn" style="border-color:rgba(239,68,68,.65);background:rgba(239,68,68,.15);color:#fca5a5" onclick="deleteMobileAccount()">🗑️ Удалить аккаунт Volna ID</button>
     </div>
   </div>
 
@@ -779,7 +787,7 @@
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-24-v9';
+const APP_VER = '2026-12-24-v11';
 const TOKEN_KEY = 'volna_mobile_jwt';
 
 let __checkingAppVer = false;
@@ -814,14 +822,16 @@ let myLikes = [], searchTracks = [], chartTracks = [], curQueue = [], curIdx = -
 let curLyrics = null, lastLyricIdx = -1, isSeeking = false;
 let activeDmUser = null, dmUnread = {}, onlineMap = {}, openedPlTracks = [];
 let remoteTimer = null, currentVibe = 'wave', chartGenre = 'all', hlsInst = null;
+let activeLikesPlatform = 'yandex';
+let activeSearchPlatform = 'soundcloud';
 
 // ── Preferences (Sources, Genres, Artists, EQ) ──
-const PREF_KEY = 'volna_mob_prefs_v1';
+const PREF_KEY = 'volna_mob_prefs_v2';
 let prefs = (() => {
   try {
     const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
     return {
-      sources: { soundcloud: true, audius: true, likes: true, ...(p.sources || {}) },
+      sources: { soundcloud: true, yandex: true, spotify: true, ...(p.sources || {}) },
       genres: Array.isArray(p.genres) ? p.genres : ['Фонк', 'Клауд-рэп'],
       artists: Array.isArray(p.artists) ? p.artists : [],
       speed: Number(p.speed || 1),
@@ -829,15 +839,12 @@ let prefs = (() => {
       eqBands: Array.isArray(p.eqBands) && p.eqBands.length === 5 ? p.eqBands : [0, 0, 0, 0, 0],
     };
   } catch {
-    return { sources: { soundcloud: true, audius: true, likes: true }, genres: ['Фонк'], artists: [], speed: 1, eqEnabled: false, eqBands: [0,0,0,0,0] };
+    return { sources: { soundcloud: true, yandex: true, spotify: true }, genres: ['Фонк'], artists: [], speed: 1, eqEnabled: false, eqBands: [0,0,0,0,0] };
   }
 })();
 function savePrefs(){ try{ localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); }catch{} }
 function enabledSourcesParam(){
-  const list = [];
-  if(prefs.sources.soundcloud) list.push('soundcloud');
-  if(prefs.sources.audius) list.push('audius');
-  return list.length ? list.join(',') : 'soundcloud,audius';
+  return 'soundcloud';
 }
 
 const VIBE_QUERIES = {
@@ -993,6 +1000,34 @@ function renderMe(){
   const hrs=Math.floor((me.total_seconds||0)/3600);
   document.getElementById('meMeta').textContent=`Volna ID • ${hrs}ч прослушано`;
   document.getElementById('meBadges').innerHTML=(me.custom_badges||[]).map(b=>`<span class="badge-chip" style="color:${esc(b.color)};border-color:${esc(b.color)}66;background:${esc(b.color)}22">${esc(b.icon)} ${esc(b.label)}</span>`).join('');
+  const linksEl=document.getElementById('meAuthLinks');
+  if(linksEl){
+    const count=(me.has_telegram?1:0)+(me.has_discord?1:0)+(me.has_email?1:0);
+    const rows=[];
+    if(me.has_telegram) rows.push({k:'telegram',lbl:'Telegram'});
+    if(me.has_discord) rows.push({k:'discord',lbl:'Discord'});
+    if(me.has_email) rows.push({k:'email',lbl:'Почта'});
+    linksEl.innerHTML=rows.map(r=>`<div class="switch-row"><span><b>${r.lbl}</b> <span class="muted">привязан</span></span>${count>1?`<button class="t-act" style="border-color:rgba(239,68,68,.45);color:#fca5a5" onclick="unlinkMobileProvider('${r.k}','${r.lbl}')">Отвязать</button>`:''}</div>`).join('');
+  }
+}
+async function unlinkMobileProvider(provider, label){
+  if(!confirm('Отвязать '+label+' от этого Volna ID?'))return;
+  try{
+    const d=await api('/me/unlink',{method:'POST',body:JSON.stringify({provider})});
+    if(d.user){me=d.user;renderMe();}
+    toast(label+' отвязан');
+  }catch(e){toast(e.message)}
+}
+async function deleteMobileAccount(){
+  if(!me)return;
+  if(!confirm('Удалить аккаунт «'+me.username+'» навсегда? Это действие необратимо.'))return;
+  const typed=prompt('Введи свой никнейм для подтверждения: '+me.username);
+  if(!typed||typed.trim().toLowerCase()!==(me.username||'').trim().toLowerCase()){toast('Удаление отменено');return}
+  try{
+    await api('/me',{method:'DELETE',body:JSON.stringify({confirm_username:typed.trim()})});
+    toast('Аккаунт удалён');
+    logout();
+  }catch(e){toast(e.message)}
 }
 function openProfileSheet(){document.getElementById('profileSheet').classList.add('open')}
 function closeProfileSheet(){document.getElementById('profileSheet').classList.remove('open')}
@@ -1002,25 +1037,41 @@ async function refreshAll(){await Promise.allSettled([loadChart(),loadMyLikes(),
 const ALL_GENRES = ['Дип-хаус','Транс','Драм-н-бэйс','Дабстеп','Фонк','Трэп','Клауд-рэп','Хайперпоп','Лоу-фай','Поп'];
 function syncSourcesUI(){
   document.getElementById('swSc').classList.toggle('on', !!prefs.sources.soundcloud);
-  document.getElementById('swAud').classList.toggle('on', !!prefs.sources.audius);
-  document.getElementById('swLikes').classList.toggle('on', !!prefs.sources.likes);
+  document.getElementById('swYa').classList.toggle('on', !!prefs.sources.yandex);
+  document.getElementById('swSp').classList.toggle('on', !!prefs.sources.spotify);
+  const anyOn = !!(prefs.sources.soundcloud || prefs.sources.yandex || prefs.sources.spotify);
   const ls = document.getElementById('likesSection');
-  if(ls) ls.style.display = prefs.sources.likes ? 'block' : 'none';
-  const activeNames = [];
-  if(prefs.sources.soundcloud) activeNames.push('SoundCloud');
-  if(prefs.sources.audius) activeNames.push('Audius');
-  document.getElementById('searchSrcInfo').textContent = 'Площадки: ' + (activeNames.join(', ') || 'выберите в настройках');
+  if(ls) ls.style.display = anyOn ? 'block' : 'none';
+  document.querySelectorAll('#likesPlatformRow .vibe-chip').forEach(b=>{
+    const s = b.dataset.src;
+    b.style.display = prefs.sources[s] ? 'inline-flex' : 'none';
+    b.classList.toggle('active', s === activeLikesPlatform);
+  });
+  document.querySelectorAll('#searchPlatformRow .vibe-chip').forEach(b=>{
+    const s = b.dataset.src;
+    b.style.display = prefs.sources[s] ? 'inline-flex' : 'none';
+    b.classList.toggle('active', s === activeSearchPlatform);
+  });
+  if(!prefs.sources[activeLikesPlatform]){
+    const first = ['soundcloud','yandex','spotify'].find(k=>prefs.sources[k]);
+    if(first) activeLikesPlatform = first;
+  }
+  if(!prefs.sources[activeSearchPlatform]){
+    const first = ['soundcloud','yandex','spotify'].find(k=>prefs.sources[k]);
+    if(first) activeSearchPlatform = first;
+  }
   document.getElementById('genrePicker').innerHTML = ALL_GENRES.map(g=>{
     const on = prefs.genres.includes(g);
     return `<button class="pill-btn ${on?'cta':''}" onclick="toggleGenre('${g}')">${on?'♥':'♡'} ${g}</button>`;
   }).join('');
   renderFavArtists();
+  renderLikesByPlatform();
 }
 function openSourcesSheet(){syncSourcesUI();document.getElementById('sourcesSheet').classList.add('open');if(!document.getElementById('artistGrid').children.length)searchFavArtists('')}
 function closeSourcesSheet(){document.getElementById('sourcesSheet').classList.remove('open')}
 function toggleSource(k){
   prefs.sources[k] = !prefs.sources[k];
-  if(!prefs.sources.soundcloud && !prefs.sources.audius && k !== 'likes'){
+  if(!prefs.sources.soundcloud && !prefs.sources.yandex && !prefs.sources.spotify){
     prefs.sources[k] = true;
     toast('Оставь хотя бы одну площадку');
     return;
@@ -1243,8 +1294,9 @@ async function startWaveFlow(vibe){
       const d = await api('/music/search?q=' + encodeURIComponent(art) + '&sources=' + encodeURIComponent(enabledSourcesParam()));
       if(d.tracks?.length){ playTrackFrom([...d.tracks].sort(()=>Math.random()-0.5), 0); return; }
     }
-    if(vibe==='wave' && prefs.sources.likes && myLikes.length){
-      playTrackFrom([...myLikes].sort(()=>Math.random()-0.5), 0);
+    const enabledLikes = myLikes.filter(t => prefs.sources[t.source || 'yandex']);
+    if(vibe==='wave' && enabledLikes.length){
+      playTrackFrom([...enabledLikes].sort(()=>Math.random()-0.5), 0);
       return;
     }
     const q = VIBE_QUERIES[vibe] || prefs.genres[0] || 'phonk electronic';
@@ -1255,13 +1307,36 @@ async function startWaveFlow(vibe){
   }catch(e){toast(e.message)}
 }
 
+function selectLikesPlatform(src){
+  activeLikesPlatform = src;
+  document.querySelectorAll('#likesPlatformRow .vibe-chip').forEach(b=>b.classList.toggle('active', b.dataset.src === src));
+  renderLikesByPlatform();
+}
+function renderLikesByPlatform(){
+  const scTracks = myLikes.filter(t=>(t.source||'').toLowerCase()==='soundcloud');
+  const yaTracks = myLikes.filter(t=>(t.source||'').toLowerCase()==='yandex');
+  const spTracks = myLikes.filter(t=>(t.source||'').toLowerCase()==='spotify');
+  const cSc=document.getElementById('cntSc'), cYa=document.getElementById('cntYa'), cSp=document.getElementById('cntSp');
+  if(cSc) cSc.textContent = scTracks.length;
+  if(cYa) cYa.textContent = yaTracks.length;
+  if(cSp) cSp.textContent = spTracks.length;
+  const map = { soundcloud: scTracks, yandex: yaTracks, spotify: spTracks };
+  const list = map[activeLikesPlatform] || [];
+  renderTrackList('likesList', list.slice(0, 35), 'likes');
+}
 async function loadMyLikes(){
   if(!me)return;
   try{
     const d=await api('/users/'+encodeURIComponent(me.id));
     myLikes=d.liked_tracks||[];
     document.getElementById('likesCount').textContent=d.liked_total??myLikes.length;
-    renderTrackList('likesList',myLikes.slice(0,25),'likes');
+    const order = ['yandex','spotify','soundcloud'].filter(k=>prefs.sources[k]);
+    const hasCurrent = myLikes.some(t=>(t.source||'').toLowerCase()===activeLikesPlatform);
+    if(!hasCurrent){
+      const best = order.find(k=>myLikes.some(t=>(t.source||'').toLowerCase()===k));
+      if(best) activeLikesPlatform = best;
+    }
+    syncSourcesUI();
   }catch{
     document.getElementById('likesList').innerHTML='<div class="muted">Не удалось загрузить лайки</div>';
   }
@@ -1289,7 +1364,12 @@ async function openCommunityPl(id){
 }
 function closePlSheet(){document.getElementById('plSheet').classList.remove('open')}
 function playCurrentPl(){if(openedPlTracks.length){playTrackFrom(openedPlTracks,0);closePlSheet()}}
-function playAllLikes(){if(myLikes.length)playTrackFrom(myLikes,0);else toast('Лайков пока нет')}
+function playAllLikes(){
+  const list = myLikes.filter(t=>(t.source||'').toLowerCase()===activeLikesPlatform);
+  if(list.length) playTrackFrom(list,0);
+  else if(myLikes.length) playTrackFrom(myLikes,0);
+  else toast('Лайков пока нет');
+}
 
 // ── Playback + Reliable Resolver + HLS ──
 function trackArtistsStr(t){
@@ -1448,11 +1528,25 @@ function syncLyricsAt(ms){
 }
 
 // ── Search ──
+function selectSearchPlatform(src, btn){
+  activeSearchPlatform = src;
+  document.querySelectorAll('#searchPlatformRow .vibe-chip').forEach(b=>b.classList.toggle('active', b===btn));
+  if(document.getElementById('searchInput').value.trim()) doSearch();
+}
 async function doSearch(){
   const q=document.getElementById('searchInput').value.trim();if(!q)return;
   document.getElementById('searchResults').innerHTML='<div class="muted">Поиск...</div>';
   try{
-    const d=await api('/music/search?q='+encodeURIComponent(q)+'&sources='+encodeURIComponent(enabledSourcesParam()));
+    if(activeSearchPlatform==='yandex' || activeSearchPlatform==='spotify'){
+      const ql=q.toLowerCase();
+      const localMatches = myLikes.filter(t=>(t.source||'').toLowerCase()===activeSearchPlatform && ((t.title||'').toLowerCase().includes(ql) || trackArtistsStr(t).toLowerCase().includes(ql)));
+      if(localMatches.length){
+        searchTracks = localMatches;
+        renderTrackList('searchResults',searchTracks,'search');
+        return;
+      }
+    }
+    const d=await api('/music/search?q='+encodeURIComponent(q)+'&sources=soundcloud');
     searchTracks=d.tracks||[];
     renderTrackList('searchResults',searchTracks,'search');
   }catch(e){document.getElementById('searchResults').innerHTML=`<div class="muted">${esc(e.message)}</div>`}
@@ -1522,7 +1616,7 @@ function joinJam(code, opts={}){
     jamPing=setInterval(()=>{if(ws.readyState===1)ws.send(JSON.stringify({type:'ping',t:Date.now()}))},15000);
     if(liveWs?.readyState===1)liveWs.send(JSON.stringify({type:'jam_status',jamCode:code,syncSelf:!opts.auto}));
     if(!opts.auto){api('/me/jam',{method:'POST',body:JSON.stringify({code})}).catch(()=>{});switchTab('jam');}
-    renderTrackList('likesList',myLikes.slice(0,25),'likes');
+    renderLikesByPlatform();
   };
   ws.onmessage=(ev)=>{
     try{

@@ -421,16 +421,17 @@
     {/if}
   {:else}
     <div class="detail-top">
-      <button
-        class="btn-ghost back-btn"
-        onclick={() => {
-          selectedCustomPl = null;
-          player.openCollection('overview');
-        }}
-        title="Назад в Коллекцию"
-      >
-        <ArrowLeft size={18} />
-      </button>
+      {#if selectedCustomPl}
+        <button
+          class="btn-ghost"
+          onclick={() => {
+            selectedCustomPl = null;
+            player.openCollection('overview');
+          }}
+        >
+          Все плейлисты
+        </button>
+      {/if}
       <div class="col-tabs">
         <button class:active={subTab === 'liked_ym' && !selectedPlaylist && !selectedCustomPl} onclick={() => player.openCollection('liked_ym')}>
           Мне нравится

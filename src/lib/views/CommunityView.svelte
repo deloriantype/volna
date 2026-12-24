@@ -100,6 +100,15 @@
   let linkEmailInput = $state('');
   let linkPassInput = $state('');
   let linkEmailOpen = $state(false);
+  let deleteAccOpen = $state(false);
+  let deleteAccConfirm = $state('');
+  let deleteAccBusy = $state(false);
+
+  const linkedProvidersCount = $derived(
+    (cloud.user?.has_telegram ? 1 : 0) +
+      (cloud.user?.has_discord ? 1 : 0) +
+      (cloud.user?.has_email ? 1 : 0)
+  );
 
   const unlockedAchList = $derived.by(() => {
     const q = editAchSearch.trim().toLowerCase();
@@ -257,6 +266,35 @@
       linkPassInput = '';
     } catch (e) {
       editErr = String(e);
+    }
+  }
+
+  async function handleUnlink(provider: 'telegram' | 'discord' | 'email') {
+    editErr = '';
+    try {
+      await cloud.unlinkAuthProvider(provider);
+    } catch (e) {
+      editErr = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  async function submitDeleteOwnAccount() {
+    editErr = '';
+    if (!cloud.user) return;
+    if (deleteAccConfirm.trim().toLowerCase() !== cloud.user.username.trim().toLowerCase()) {
+      editErr = 'Введённый никнейм не совпадает с твоим';
+      return;
+    }
+    deleteAccBusy = true;
+    try {
+      await cloud.deleteOwnAccount(deleteAccConfirm.trim());
+      editOpen = false;
+      deleteAccOpen = false;
+      deleteAccConfirm = '';
+    } catch (e) {
+      editErr = e instanceof Error ? e.message : String(e);
+    } finally {
+      deleteAccBusy = false;
     }
   }
 
@@ -1105,7 +1143,12 @@
           <div class="link-item">
             <span>Telegram</span>
             {#if cloud.user.has_telegram}
-              <span class="linked-ok">✓ Привязан</span>
+              <div class="row" style="gap:6px">
+                <span class="linked-ok">✓ Привязан</span>
+                {#if linkedProvidersCount > 1}
+                  <button type="button" class="sec-btn danger-btn" onclick={() => handleUnlink('telegram')}>Отвязать</button>
+                {/if}
+              </div>
             {:else}
               <button type="button" class="sec-btn" onclick={() => cloud.linkTelegram()}>Привязать</button>
             {/if}
@@ -1113,7 +1156,12 @@
           <div class="link-item">
             <span>Discord</span>
             {#if cloud.user.has_discord}
-              <span class="linked-ok">✓ Привязан</span>
+              <div class="row" style="gap:6px">
+                <span class="linked-ok">✓ Привязан</span>
+                {#if linkedProvidersCount > 1}
+                  <button type="button" class="sec-btn danger-btn" onclick={() => handleUnlink('discord')}>Отвязать</button>
+                {/if}
+              </div>
             {:else}
               <button type="button" class="sec-btn" onclick={() => cloud.linkDiscord()}>Привязать</button>
             {/if}
@@ -1121,12 +1169,37 @@
           <div class="link-item">
             <span>Почта</span>
             {#if cloud.user.has_email}
-              <span class="linked-ok">✓ Привязана</span>
+              <div class="row" style="gap:6px">
+                <span class="linked-ok">✓ Привязана</span>
+                {#if linkedProvidersCount > 1}
+                  <button type="button" class="sec-btn danger-btn" onclick={() => handleUnlink('email')}>Отвязать</button>
+                {/if}
+              </div>
             {:else}
               <button type="button" class="sec-btn" onclick={() => (linkEmailOpen = !linkEmailOpen)}>Привязать</button>
             {/if}
           </div>
         </div>
+
+        <div class="sep-line" style="color:#fca5a5">Опасная зона</div>
+        {#if !deleteAccOpen}
+          <button type="button" class="sec-btn danger-btn" onclick={() => { deleteAccOpen = true; deleteAccConfirm = ''; }}>
+            Удалить аккаунт Volna ID
+          </button>
+        {:else}
+          <div class="tg-box" style="border-color:rgba(239,68,68,0.4)">
+            <div class="poll-note" style="color:#fca5a5">
+              Удалит профиль, лайки, плейлисты и друзей навсегда. Введи свой ник <b>{cloud.user.username}</b>:
+            </div>
+            <input type="text" bind:value={deleteAccConfirm} placeholder={cloud.user.username} />
+            <div class="row" style="gap:8px">
+              <button type="button" class="sec-btn" onclick={() => (deleteAccOpen = false)}>Отмена</button>
+              <button type="button" class="sec-btn danger-btn" disabled={deleteAccBusy} onclick={submitDeleteOwnAccount}>
+                {deleteAccBusy ? 'Удаление...' : 'Подтвердить удаление'}
+              </button>
+            </div>
+          </div>
+        {/if}
 
         {#if linkEmailOpen && !cloud.user.has_email}
           <input type="email" bind:value={linkEmailInput} placeholder="Email для привязки" />

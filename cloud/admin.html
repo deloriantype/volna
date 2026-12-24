@@ -612,11 +612,28 @@ async function loadUsers() {
             ${u.banned
               ? `<button class="sec" onclick="setBan('${esc(u.id)}', false)">Разбанить</button>`
               : `<button class="danger" onclick="setBan('${esc(u.id)}', true)">🚫 Забанить</button>`}
+            ${!owned.has('creator') ? `<button class="danger" onclick="deleteUserAccount('${esc(u.id)}', ${JSON.stringify(u.username).replace(/\"/g, '&quot;')})">🗑️ Удалить аккаунт</button>` : ''}
           </div>
         </details>
       </div>
     `;
   }).join('');
+}
+
+async function deleteUserAccount(uid, username) {
+  if (!confirm('Удалить аккаунт «' + username + '» навсегда? Все лайки, плейлисты, друзья и сообщения будут удалены.')) return;
+  const typed = prompt('Для подтверждения введи точный никнейм пользователя: ' + username);
+  if (!typed || typed.trim() !== username) {
+    toast('Удаление отменено (ник не совпал)');
+    return;
+  }
+  try {
+    await api('/admin/users/' + encodeURIComponent(uid), { method: 'DELETE' });
+    toast('Аккаунт удалён: ' + username);
+    await loadUsers();
+  } catch (e) {
+    toast('Ошибка: ' + e.message);
+  }
 }
 
 function copyTgUser(handle) {
