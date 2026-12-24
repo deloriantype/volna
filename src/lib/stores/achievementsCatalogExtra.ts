@@ -1680,12 +1680,12 @@ export const EXTRA_ACHIEVEMENTS: AchievementDef[] = [
   // ── 5. ЭКСКЛЮЗИВНЫЕ АЧИВКИ (4) ────────────────────────────────────────────
   {
     id: 'serega_pirat_1',
-    title: 'Первый поход к Пирату',
+    title: 'Талант',
     desc: 'Включи трек Серёги Пирата хотя бы один раз',
     icon: '🏴‍☠️',
     rarity: 'epic',
     target: 1,
-    badgeLabel: 'Фан Пирата',
+    badgeLabel: 'Талант',
     category: 'memes',
     metric: 'serega_pirat',
   },

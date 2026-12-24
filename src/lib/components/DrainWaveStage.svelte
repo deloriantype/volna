@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { X, Play, Pause, SkipBack, SkipForward, Heart, Shuffle, Repeat, Volume1, Volume2, VolumeX } from 'lucide-svelte';
   import { player, formatTime, type Track } from '../stores/player.svelte';
   import {
@@ -19,6 +20,16 @@
 
   const dw = $derived(player.addons.drainwave);
   const track = $derived(player.currentTrack);
+
+  $effect(() => {
+    const shouldFs = player.stageOpen && !player.miniMode;
+    getCurrentWindow().setFullscreen(shouldFs).catch(() => {});
+    return () => {
+      if (shouldFs) {
+        getCurrentWindow().setFullscreen(false).catch(() => {});
+      }
+    };
+  });
   const rawLayout = $derived(dw.stageLayout ?? 'crt');
   const layout = $derived<'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
     rawLayout === 'minimal' || rawLayout === 'vinyl' || rawLayout === 'visualizer' ? rawLayout : 'crt'

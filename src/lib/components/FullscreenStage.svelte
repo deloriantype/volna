@@ -46,6 +46,23 @@
   let seekPreviewRatio = $state<number | null>(null);
   let userScrolling = $state(false);
   let controlsHover = $state(false);
+  let controlsLeaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function onControlsEnter() {
+    if (controlsLeaveTimer) {
+      clearTimeout(controlsLeaveTimer);
+      controlsLeaveTimer = null;
+    }
+    controlsHover = true;
+  }
+
+  function onControlsLeave() {
+    if (controlsLeaveTimer) clearTimeout(controlsLeaveTimer);
+    controlsLeaveTimer = setTimeout(() => {
+      controlsHover = false;
+      controlsLeaveTimer = null;
+    }, 180);
+  }
   let scrollRaf = 0;
   let scrollTargetTop = 0;
   let scrollCurTop = 0;
@@ -555,8 +572,8 @@
       <div
         class="fs-controls-zone"
         role="presentation"
-        onpointerenter={() => (controlsHover = true)}
-        onpointerleave={() => (controlsHover = false)}
+        onpointerenter={onControlsEnter}
+        onpointerleave={onControlsLeave}
       >
       <div class="fs-am-controls" role="presentation" onclick={(e) => e.stopPropagation()}>
         <div class="am-side am-left">
@@ -1101,7 +1118,7 @@
   }
 
   .fs-root.controls-hidden .fs-content-pane {
-    --pane-y: 28px;
+    --pane-y: 0px;
   }
 
   .fs-root.is-split .fs-content-pane {
@@ -1226,7 +1243,6 @@
   }
   .pc-btn:hover {
     background: rgba(255, 255, 255, 0.26);
-    transform: scale(1.06);
     color: #fff;
   }
   .pc-btn.active {
@@ -1452,7 +1468,6 @@
   }
   .am-play:hover {
     background: rgba(255, 255, 255, 0.28);
-    transform: scale(1.08);
   }
 
   .fs-am-vol {
@@ -1485,7 +1500,6 @@
   }
   .vol-icon-btn:hover {
     color: #fff;
-    transform: scale(1.1);
   }
   .fs-am-vol input[type='range'] {
     width: 100%;

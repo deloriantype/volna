@@ -21,6 +21,7 @@
   let replyText = $state('');
   let replyBusy = $state(false);
   let chatFeed: HTMLDivElement | undefined = $state();
+  let backdropPointerDown = false;
 
   $effect(() => {
     if (cloud.bugReportOpen && cloud.token) {
@@ -147,7 +148,15 @@
     aria-modal="true"
     aria-label="Поддержка и баг-репорты"
     tabindex="-1"
-    onclick={() => (cloud.bugReportOpen = false)}
+    onpointerdown={(e) => {
+      backdropPointerDown = e.target === e.currentTarget;
+    }}
+    onclick={(e) => {
+      if (backdropPointerDown && e.target === e.currentTarget) {
+        cloud.bugReportOpen = false;
+      }
+      backdropPointerDown = false;
+    }}
     onkeydown={(e) => e.key === 'Escape' && (cloud.bugReportOpen = false)}
   >
     <div class="br-modal liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()} onpaste={onPaste}>
