@@ -50,7 +50,7 @@
     return out;
   }
 
-  let subTab = $state<'popular' | 'recommended' | 'new' | 'people'>('popular');
+  let subTab = $state<'popular' | 'recommended' | 'new' | 'people' | 'leaderboard'>('popular');
   let searchQ = $state('');
   let tagFilter = $state('');
   let peopleQ = $state('');
@@ -121,14 +121,16 @@
     }
   });
 
-  function switchTab(next: 'popular' | 'recommended' | 'new' | 'people') {
+  function switchTab(next: 'popular' | 'recommended' | 'new' | 'people' | 'leaderboard') {
     subTab = next;
     if (next === 'recommended') cloud.loadRecommended();
+    else if (next === 'leaderboard') cloud.loadLeaderboard();
     else if (next === 'people') {
       cloud.searchUsers(peopleQ);
       if (cloud.token) cloud.loadFriends();
     } else cloud.loadPlaylists(next, searchQ, tagFilter);
   }
+  let lbMode = $state<'month' | 'likes'>('month');
 
   async function shareFriendInvite() {
     if (!cloud.user) return;
@@ -629,6 +631,13 @@
           </button>
         </div>
       {/if}
+      {#if cloud.mobilePlayback?.track?.title}
+        <div class="hero-actions" style="margin-top:6px">
+          <button type="button" class="sec-btn" onclick={() => cloud.resumeFromMobile()}>
+            <Play size={13} /> Продолжить с телефона: {cloud.mobilePlayback.track.title}
+          </button>
+        </div>
+      {/if}
     </div>
 
     <div class="jam-card">
@@ -651,6 +660,7 @@
       <button class="pill" class:active={subTab === 'popular'} onclick={() => switchTab('popular')}>Популярные</button>
       <button class="pill" class:active={subTab === 'recommended'} onclick={() => switchTab('recommended')}>Для тебя</button>
       <button class="pill" class:active={subTab === 'new'} onclick={() => switchTab('new')}>Новые</button>
+      <button class="pill" class:active={subTab === 'leaderboard'} onclick={() => switchTab('leaderboard')}>🏆 Топ</button>
       <button class="pill" class:active={subTab === 'people'} onclick={() => switchTab('people')}>
         Люди и друзья
         {#if cloud.incomingRequests.length > 0}
@@ -834,9 +844,11 @@
                   {/if}
                 </div>
               </button>
-              <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Отменить заявку">
-                <X size={14} />
-              </button>
+              <div class="uc-actions">
+                <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Отменить заявку">
+                  <X size={13} /> Отменить
+                </button>
+              </div>
             </div>
           {/each}
         </div>
@@ -875,27 +887,74 @@
                 </div>
               </button>
               {#if cloud.user && cloud.user.id !== u.id}
-                {#if st === 'friends'}
-                  <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="В друзьях">
-                    <UserCheck size={14} />
-                  </button>
-                {:else if st === 'outgoing'}
-                  <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Заявка отправлена">
-                    <Clock size={14} />
-                  </button>
-                {:else if st === 'incoming'}
-                  <button type="button" class="cta sm" onclick={() => cloud.acceptFriendRequest(u.id)} title="Принять заявку">
-                    <Check size={14} />
-                  </button>
-                {:else}
-                  <button type="button" class="cta sm" onclick={() => cloud.addFriend(u.id)} title="Отправить заявку">
-                    <UserPlus size={14} />
-                  </button>
-                {/if}
+                <div class="uc-actions">
+                  {#if st === 'friends'}
+                    <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="В друзьях">
+                      <UserCheck size={13} /> В друзьях
+                    </button>
+                  {:else if st === 'outgoing'}
+                    <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Заявка отправлена">
+                      <Clock size={13} /> Заявка
+                    </button>
+                  {:else if st === 'incoming'}
+                    <button type="button" class="cta sm" onclick={() => cloud.acceptFriendRequest(u.id)} title="Принять заявку">
+                      <Check size={13} /> Принять
+                    </button>
+                  {:else}
+                    <button type="button" class="cta sm" onclick={() => cloud.addFriend(u.id)} title="Отправить заявку">
+                      <UserPlus size={13} /> Добавить
+                    </button>
+                  {/if}
+                </div>
               {/if}
             </div>
           {/each}
         </div>
+      {/if}
+    </div>
+  {:else if subTab === 'leaderboard'}
+    <div class="people-sec">
+      <div class="sec-head">
+        <h3>🏆 Лидерборд ({cloud.leaderboard?.month || 'текущий месяц'})</h3>
+        <div class="pills">
+          <button type="button" class="pill" class:active={lbMode === 'month'} onclick={() => (lbMode = 'month')}>⏱ За месяц</button>
+          <button type="button" class="pill" class:active={lbMode === 'likes'} onclick={() => (lbMode = 'likes')}>♥ По лайкам</button>
+        </div>
+      </div>
+      {#if cloud.loadingLeaderboard}
+        <div class="empty">Загрузка лидерборда...</div>
+      {:else}
+        {@const rows = (lbMode === 'month' ? cloud.leaderboard?.top_month : cloud.leaderboard?.top_likes) || []}
+        {#if rows.length === 0}
+          <div class="empty">Пока нет данных за этот период.</div>
+        {:else}
+          <div class="people-grid">
+            {#each rows as row, i (row.id)}
+              <div class="user-card liquid-glass">
+                <button type="button" class="uc-main" onclick={() => cloud.openUserProfile(row.id)}>
+                  <div class="lb-rank">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}`}</div>
+                  <div class="u-av sm">
+                    {#if row.avatar_url}
+                      <img src={row.avatar_url} alt={row.username} />
+                    {:else}
+                      <span>{row.username.slice(0, 1).toUpperCase()}</span>
+                    {/if}
+                  </div>
+                  <div class="uc-info">
+                    <div class="uc-name">{row.username}</div>
+                    <div class="uc-sub">
+                      {#if lbMode === 'month'}
+                        ⏱ {Math.floor(row.month_seconds / 3600)}ч {Math.floor((row.month_seconds % 3600) / 60)}м за месяц
+                      {:else}
+                        ♥ {row.liked_count} лайков
+                      {/if}
+                    </div>
+                  </div>
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
       {/if}
     </div>
   {:else if cloud.loadingPlaylists}
@@ -1257,7 +1316,8 @@
 
 <style>
   .comm-view { display: flex; flex-direction: column; gap: 18px; }
-  .comm-hero { border-radius: 20px; padding: 22px 24px; display: flex; gap: 20px; flex-wrap: wrap; align-items: stretch; }
+  .comm-hero { border-radius: 20px; padding: 18px 20px; display: flex; gap: 18px; flex-wrap: wrap; align-items: stretch; }
+  .lb-rank { width: 24px; text-align: center; font-weight: 900; font-size: 14px; flex-shrink: 0; color: rgba(255,255,255,0.75); }
   .hero-left { flex: 1; min-width: 280px; display: flex; flex-direction: column; gap: 8px; }
   .kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: rgb(var(--dw-b)); }
   h1 { margin: 0; font-size: 28px; font-weight: 900; }

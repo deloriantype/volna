@@ -313,9 +313,14 @@
     <div class="topbar">
       <div id="topAv" class="top-av" onclick="openProfileSheet()">V</div>
       <div id="topModePill" class="top-pill">Моя волна</div>
-      <button class="icon-btn" onclick="switchTab('search')" aria-label="Поиск">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      </button>
+      <div class="row" style="gap:6px">
+        <button class="icon-btn" onclick="openLeaderboard()" aria-label="Лидерборд" title="Лидерборд">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+        </button>
+        <button class="icon-btn" onclick="switchTab('search')" aria-label="Поиск">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+      </div>
     </div>
 
     <div class="main-scroll" id="mainScroll">
@@ -342,6 +347,10 @@
             <button class="vibe-chip" data-vibe="sad" onclick="selectVibe('sad',this)">Грустная</button>
             <button class="vibe-chip" data-vibe="phonk" onclick="selectVibe('phonk',this)">Фонк</button>
           </div>
+          <button id="pcResumePill" class="wave-track-pill" style="display:none;border-color:rgba(168,85,247,.55);background:rgba(168,85,247,.18)" onclick="resumeFromDesktop()">
+            <span id="pcResumeText" class="wave-track-name" style="font-size:13px">💻 Продолжить с ПК</span>
+            <span style="font-size:12px;font-weight:800;color:var(--yellow)">▶</span>
+          </button>
         </div>
 
         <div>
@@ -580,6 +589,21 @@
     </div>
   </div>
 
+  <!-- Leaderboard Sheet -->
+  <div id="lbSheet" class="sheet-bg" onclick="closeLeaderboard()">
+    <div class="sheet" onclick="event.stopPropagation()">
+      <div class="row-between">
+        <b>🏆 Лидерборд (<span id="lbMonthLbl">—</span>)</b>
+        <button class="pill-btn" onclick="closeLeaderboard()">✕</button>
+      </div>
+      <div class="row">
+        <button class="pill-btn cta" id="lbTabMonth" onclick="renderLeaderboardTab('month')">⏱ Часы за месяц</button>
+        <button class="pill-btn" id="lbTabLikes" onclick="renderLeaderboardTab('likes')">♥ По лайкам</button>
+      </div>
+      <div id="lbList" class="track-list"><div class="muted">Загрузка...</div></div>
+    </div>
+  </div>
+
   <audio id="audioEl" playsinline webkit-playsinline preload="auto"></audio>
 
 <script>
@@ -756,7 +780,75 @@ function renderMe(){
 function openProfileSheet(){document.getElementById('profileSheet').classList.add('open')}
 function closeProfileSheet(){document.getElementById('profileSheet').classList.remove('open')}
 
-async function refreshAll(){await Promise.allSettled([loadMyLikes(),loadPlaylists(),loadFriends()])}
+async function refreshAll(){await Promise.allSettled([loadMyLikes(),loadPlaylists(),loadFriends(),checkDesktopPlayback()])}
+
+let desktopPlayback=null;
+let lastMobilePushAt=0;
+async function checkDesktopPlayback(){
+  if(!token)return;
+  try{
+    const d=await api('/me/remote/state');
+    const pill=document.getElementById('pcResumePill');
+    if(d.online&&d.state?.track?.title){
+      desktopPlayback=d.state;
+      document.getElementById('pcResumeText').textContent='💻 Продолжить с ПК: '+(d.state.track.artist?d.state.track.artist+' — ':'')+d.state.track.title;
+      pill.style.display='flex';
+    }else{
+      desktopPlayback=null;
+      pill.style.display='none';
+    }
+  }catch{}
+}
+function resumeFromDesktop(){
+  if(!desktopPlayback?.track)return;
+  const st=desktopPlayback;
+  playTrackFrom([st.track],0);
+  if(typeof st.positionSec==='number'&&st.positionSec>2){
+    setTimeout(()=>{try{audio.currentTime=st.positionSec}catch{}},450);
+  }
+  toast('Продолжаем трек с ПК');
+}
+function pushMobilePlayback(force){
+  if(!token||!curTrack)return;
+  const now=Date.now();
+  if(!force&&now-lastMobilePushAt<4500)return;
+  lastMobilePushAt=now;
+  api('/me/playback',{method:'POST',body:JSON.stringify({
+    device:'mobile',
+    isPlaying:!audio.paused,
+    positionSec:audio.currentTime||0,
+    durationSec:audio.duration||((curTrack.duration_ms||0)/1000)||0,
+    track:{id:curTrack.id,source:curTrack.source,title:curTrack.title,artist:trackArtistsStr(curTrack),artists:curTrack.artists,cover_url:curTrack.cover_url,duration_ms:curTrack.duration_ms}
+  })}).catch(()=>{});
+}
+
+let lbData=null;
+async function openLeaderboard(){
+  document.getElementById('lbSheet').classList.add('open');
+  document.getElementById('lbList').innerHTML='<div class="muted">Загрузка...</div>';
+  try{
+    lbData=await api('/leaderboard');
+    document.getElementById('lbMonthLbl').textContent=lbData.month||'';
+    renderLeaderboardTab('month');
+  }catch(e){document.getElementById('lbList').innerHTML=`<div class="muted">${esc(e.message)}</div>`}
+}
+function closeLeaderboard(){document.getElementById('lbSheet').classList.remove('open')}
+function renderLeaderboardTab(mode){
+  document.getElementById('lbTabMonth').classList.toggle('cta',mode==='month');
+  document.getElementById('lbTabLikes').classList.toggle('cta',mode==='likes');
+  const rows=(mode==='month'?lbData?.top_month:lbData?.top_likes)||[];
+  const el=document.getElementById('lbList');
+  if(!rows.length){el.innerHTML='<div class="muted">Пока пусто</div>';return}
+  el.innerHTML=rows.map((u,i)=>{
+    const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':`${i+1}.`;
+    const val=mode==='month'?`${Math.floor((u.month_seconds||0)/3600)}ч ${Math.floor(((u.month_seconds||0)%3600)/60)}м`:`♥ ${u.liked_count||0}`;
+    return `<div class="track-item">
+      <div style="width:24px;font-weight:900;text-align:center">${medal}</div>
+      ${u.avatar_url?`<img class="t-cov" style="border-radius:50%" src="${esc(u.avatar_url)}" alt="" />`:`<div class="t-cov" style="border-radius:50%">${esc((u.username||'?')[0].toUpperCase())}</div>`}
+      <div class="t-info"><div class="t-title">${esc(u.username)}</div><div class="t-sub">${val}</div></div>
+    </div>`;
+  }).join('');
+}
 
 // ── Moya Volna Hero Logic ──
 function selectVibe(vibe, btn){
@@ -858,6 +950,7 @@ function playTrackFrom(list, idx, fromJam=false){
   updatePlayerUI();
   setupMediaSession(t,artist);
   loadLyricsFor(t,artist);
+  pushMobilePlayback(true);
   if(!fromJam&&jamCode) sendJamState(t,true,0);
 }
 function updatePlayerUI(){
@@ -911,8 +1004,8 @@ function closeFsPlayer(){document.getElementById('fsSheet').classList.remove('op
 function onFsSeekInput(v){isSeeking=true;document.getElementById('fsPos').textContent=fmt(Number(v))}
 function onFsSeekCommit(v){isSeeking=false;audio.currentTime=Number(v);if(jamCode)sendJamState(curTrack,!audio.paused,audio.currentTime)}
 
-audio.addEventListener('play',()=>{updatePlayerUI();if('mediaSession'in navigator)navigator.mediaSession.playbackState='playing'});
-audio.addEventListener('pause',()=>{updatePlayerUI();if('mediaSession'in navigator)navigator.mediaSession.playbackState='paused'});
+audio.addEventListener('play',()=>{updatePlayerUI();pushMobilePlayback(true);if('mediaSession'in navigator)navigator.mediaSession.playbackState='playing'});
+audio.addEventListener('pause',()=>{updatePlayerUI();pushMobilePlayback(true);if('mediaSession'in navigator)navigator.mediaSession.playbackState='paused'});
 audio.addEventListener('ended',()=>{if(!jamCode)nextTrack()});
 audio.addEventListener('timeupdate',()=>{
   const dur=audio.duration||((curTrack?.duration_ms||0)/1000)||0;

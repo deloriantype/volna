@@ -136,3 +136,12 @@ CREATE TABLE IF NOT EXISTS direct_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_dm_pair ON direct_messages(from_id, to_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_dm_to ON direct_messages(to_id, created_at);
+
+CREATE TABLE IF NOT EXISTS user_presence (
+  user_id TEXT PRIMARY KEY,
+  username TEXT NOT NULL,
+  client_type TEXT NOT NULL DEFAULT 'desktop',
+  last_seen_at INTEGER NOT NULL,
+  now_playing_json TEXT DEFAULT '',
+  pending_cmd_json TEXT DEFAULT ''
+);

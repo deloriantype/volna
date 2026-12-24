@@ -243,6 +243,8 @@ interface UserRow {
   liked_public?: number;
   today_seconds?: number;
   total_seconds?: number;
+  month_seconds?: number;
+  stats_month?: string;
   stats_override_at?: number;
   is_support?: number;
   mod_token?: string;
@@ -1276,6 +1278,34 @@ export default {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
         const clientType = (url.searchParams.get('client') || 'desktop').trim();
+        await env.DB.prepare(
+          `INSERT INTO user_presence (user_id, username, client_type, last_seen_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             username = excluded.username,
+             last_seen_at = excluded.last_seen_at,
+             client_type = CASE WHEN excluded.client_type = 'desktop' THEN 'desktop' ELSE user_presence.client_type END`
+        ).bind(user.id, user.username, clientType === 'mobile' ? 'mobile' : 'desktop', now).run().catch(() => {});
+
+        let pendingCmd: unknown = null;
+        let mobilePlayback: unknown = null;
+        const pres = await env.DB.prepare('SELECT pending_cmd_json, now_playing_json FROM user_presence WHERE user_id = ?')
+          .bind(user.id).first<{ pending_cmd_json?: string; now_playing_json?: string }>().catch(() => null);
+        if (pres?.pending_cmd_json && clientType !== 'mobile') {
+          try {
+            pendingCmd = JSON.parse(pres.pending_cmd_json);
+            await env.DB.prepare("UPDATE user_presence SET pending_cmd_json = '' WHERE user_id = ?").bind(user.id).run().catch(() => {});
+          } catch {}
+        }
+        if (pres?.now_playing_json) {
+          try {
+            const np = JSON.parse(pres.now_playing_json) as { device?: string; updatedAt?: number };
+            if (np?.device === 'mobile' && Date.now() - Number(np.updatedAt || 0) < 120_000) {
+              mobilePlayback = np;
+            }
+          } catch {}
+        }
+
         ctx.waitUntil(
           getLiveHub(env).fetch('https://hub/internal/heartbeat', {
             method: 'POST',
@@ -1284,7 +1314,7 @@ export default {
           }).catch(() => {})
         );
         const badgeMap = await loadBadgeMap(env);
-        return json({ user: publicUser(user, badgeMap) });
+        return json({ user: publicUser(user, badgeMap), pending_remote_cmd: pendingCmd, mobile_playback: mobilePlayback });
       }
 
       if (path === '/me/link/email' && req.method === 'POST') {
@@ -1374,9 +1404,14 @@ export default {
           typeof body.total_seconds === 'number' && Number.isFinite(body.total_seconds)
             ? Math.max(user.total_seconds || 0, Math.min(100_000_000, Math.floor(body.total_seconds)))
             : (user.total_seconds || 0);
+        const curMonth = new Date().toISOString().slice(0, 7);
+        const deltaSec = Math.max(0, nextTotalSec - (user.total_seconds || 0));
+        const nextMonthSec = user.stats_month === curMonth
+          ? (user.month_seconds || 0) + deltaSec
+          : Math.max(deltaSec, nextTodaySec);
         await env.DB.prepare(
-          'UPDATE users SET username = ?, avatar_url = ?, gender = ?, liked_public = ?, equipped_badges = ?, hidden_badges_json = ?, achievements_json = ?, today_seconds = ?, total_seconds = ? WHERE id = ?'
-        ).bind(nextName, nextAvatar, nextGender, nextLikedPublic, nextBadges, nextHiddenBadges, nextAch, nextTodaySec, nextTotalSec, user.id).run();
+          'UPDATE users SET username = ?, avatar_url = ?, gender = ?, liked_public = ?, equipped_badges = ?, hidden_badges_json = ?, achievements_json = ?, today_seconds = ?, total_seconds = ?, month_seconds = ?, stats_month = ? WHERE id = ?'
+        ).bind(nextName, nextAvatar, nextGender, nextLikedPublic, nextBadges, nextHiddenBadges, nextAch, nextTodaySec, nextTotalSec, nextMonthSec, curMonth, user.id).run();
         if (nextName !== user.username) {
           await env.DB.prepare('UPDATE community_playlists SET author_name = ? WHERE author_id = ?')
             .bind(nextName, user.id).run().catch(() => {});
@@ -1980,12 +2015,39 @@ export default {
       if (path === '/admin/online' && req.method === 'GET') {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const live = await getLiveOnline(env);
+        const cutoff = now - 75;
+        const rows = (await env.DB.prepare(
+          'SELECT user_id, username, now_playing_json FROM user_presence WHERE last_seen_at > ?'
+        ).bind(cutoff).all<{ user_id: string; username: string; now_playing_json?: string }>()).results;
+        const mergedMap: Record<string, { jamCode: string | null; username?: string }> = { ...live.map };
+        const mergedNp: Record<string, { title: string; artist: string; source: string; cover_url: string; isPlaying: boolean; updatedAt: number }> = { ...live.now_playing };
+        for (const r of rows) {
+          if (!mergedMap[r.user_id]) {
+            mergedMap[r.user_id] = { jamCode: null, username: r.username };
+          }
+          if (!mergedNp[r.user_id] && r.now_playing_json) {
+            try {
+              const st = JSON.parse(r.now_playing_json) as { track?: { title?: string; artist?: string; source?: string; cover_url?: string }; isPlaying?: boolean; updatedAt?: number };
+              if (st?.track?.title) {
+                mergedNp[r.user_id] = {
+                  title: String(st.track.title || ''),
+                  artist: String(st.track.artist || ''),
+                  source: String(st.track.source || ''),
+                  cover_url: String(st.track.cover_url || ''),
+                  isPlaying: !!st.isPlaying,
+                  updatedAt: Number(st.updatedAt || 0),
+                };
+              }
+            } catch {}
+          }
+        }
+        const mergedUsers = Object.keys(mergedMap);
         return json({
-          online_count: live.online_count,
-          users: live.users,
-          map: live.map,
+          online_count: mergedUsers.length,
+          users: mergedUsers,
+          map: mergedMap,
           active_jams: live.active_jams,
-          now_playing: live.now_playing,
+          now_playing: mergedNp,
         });
       }
 
@@ -2104,29 +2166,120 @@ export default {
         });
       }
 
-      // ── Personal Remote Control (per Volna ID) ──
+      // ── Community Leaderboard ──
+      if (path === '/leaderboard' && req.method === 'GET') {
+        const curMonth = new Date().toISOString().slice(0, 7);
+        const badgeMap = await loadBadgeMap(env);
+        const topMonthRows = (await env.DB.prepare(
+          `SELECT * FROM users WHERE banned = 0 AND stats_month = ? AND month_seconds > 0
+           ORDER BY month_seconds DESC LIMIT 50`
+        ).bind(curMonth).all<UserRow>()).results;
+        const topLikesRows = (await env.DB.prepare(
+          `SELECT * FROM users WHERE banned = 0 AND liked_count > 0
+           ORDER BY liked_count DESC LIMIT 50`
+        ).all<UserRow>()).results;
+        const mapEntry = (u: UserRow) => ({
+          id: u.id,
+          username: u.username,
+          avatar_url: u.avatar_url || '',
+          month_seconds: u.stats_month === curMonth ? (u.month_seconds || 0) : 0,
+          total_seconds: u.total_seconds || 0,
+          liked_count: u.liked_count || 0,
+          custom_badges: publicUser(u, badgeMap).custom_badges,
+        });
+        return json({
+          month: curMonth,
+          top_month: topMonthRows.map(mapEntry),
+          top_likes: topLikesRows.map(mapEntry),
+        });
+      }
+
+      // ── Playback Sync (Desktop <-> Mobile) & Personal Remote Control ──
+      if (path === '/me/playback' && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+        const device = body.device === 'mobile' ? 'mobile' : 'desktop';
+        const payload = JSON.stringify({ ...body, device, updatedAt: Date.now() }).slice(0, 8192);
+        await env.DB.prepare(
+          `INSERT INTO user_presence (user_id, username, client_type, last_seen_at, now_playing_json)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             username = excluded.username,
+             last_seen_at = excluded.last_seen_at,
+             client_type = CASE WHEN excluded.client_type = 'desktop' THEN 'desktop' ELSE user_presence.client_type END,
+             now_playing_json = excluded.now_playing_json`
+        ).bind(user.id, user.username, device, now, payload).run().catch(() => {});
+        return json({ ok: true });
+      }
+
+      if (path === '/me/playback' && req.method === 'GET') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const row = await env.DB.prepare('SELECT now_playing_json FROM user_presence WHERE user_id = ?')
+          .bind(user.id).first<{ now_playing_json?: string }>().catch(() => null);
+        let playback: unknown = null;
+        if (row?.now_playing_json) {
+          try { playback = JSON.parse(row.now_playing_json); } catch {}
+        }
+        return json({ playback });
+      }
+
       if (path === '/me/remote/state' && req.method === 'GET') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
-        const res = await getLiveHub(env).fetch(`https://hub/internal/remote-state?user_id=${encodeURIComponent(user.id)}`);
-        const data = await res.json().catch(() => ({ online: false, user_id: user.id, username: user.username, state: null }));
-        return json(data);
+        let hubData: { online?: boolean; state?: unknown; username?: string; updatedAt?: number } = {};
+        try {
+          const res = await getLiveHub(env).fetch(`https://hub/internal/remote-state?user_id=${encodeURIComponent(user.id)}`);
+          if (res.ok) hubData = (await res.json().catch(() => ({}))) as typeof hubData;
+        } catch {}
+        const d1Row = await env.DB.prepare(
+          'SELECT username, client_type, last_seen_at, now_playing_json FROM user_presence WHERE user_id = ?'
+        ).bind(user.id).first<{ username?: string; client_type?: string; last_seen_at?: number; now_playing_json?: string }>().catch(() => null);
+        const d1Online = !!(d1Row && (now - Number(d1Row.last_seen_at || 0) <= 75) && d1Row.client_type !== 'mobile');
+        let d1State: unknown = null;
+        if (d1Row?.now_playing_json) {
+          try {
+            const parsed = JSON.parse(d1Row.now_playing_json) as { device?: string };
+            if (parsed?.device !== 'mobile') d1State = parsed;
+          } catch {}
+        }
+        return json({
+          online: !!(hubData.online || d1Online),
+          user_id: user.id,
+          username: hubData.username || d1Row?.username || user.username,
+          state: hubData.state || d1State || null,
+          updatedAt: hubData.updatedAt || 0,
+        });
       }
 
       if (path === '/me/remote/cmd' && req.method === 'POST') {
         const user = await requireUser(req, env);
         if (!user) return json({ error: 'Unauthorized' }, 401);
         if (user.banned) return json({ error: 'Аккаунт заблокирован' }, 403);
-        const body = (await req.json()) as { action?: string; value?: number };
+        const body = (await req.json().catch(() => ({}))) as { action?: string; value?: number };
         const action = (body.action || '').trim();
         const allowed = ['toggle_play', 'next', 'prev', 'seek', 'volume', 'like', 'dislike', 'mute'];
         if (!allowed.includes(action)) return json({ error: 'Unknown remote action' }, 400);
-        const pushRes = await pushLiveHub(env, {
-          targetUserId: user.id,
-          onlyDesktop: true,
-          event: { type: 'remote_cmd', action, value: body.value },
-        });
-        return json({ ok: true, delivered: pushRes.delivered, user_id: user.id });
+        let delivered = 0;
+        try {
+          const pushRes = await pushLiveHub(env, {
+            targetUserId: user.id,
+            onlyDesktop: true,
+            event: { type: 'remote_cmd', action, value: body.value },
+          });
+          delivered = pushRes.delivered || 0;
+        } catch {}
+        if (!delivered) {
+          const d1Row = await env.DB.prepare('SELECT client_type, last_seen_at FROM user_presence WHERE user_id = ?')
+            .bind(user.id).first<{ client_type?: string; last_seen_at?: number }>().catch(() => null);
+          if (d1Row && (now - Number(d1Row.last_seen_at || 0) <= 75) && d1Row.client_type !== 'mobile') {
+            await env.DB.prepare('UPDATE user_presence SET pending_cmd_json = ? WHERE user_id = ?')
+              .bind(JSON.stringify({ action, value: body.value, ts: Date.now() }), user.id).run().catch(() => {});
+            delivered = 1;
+          }
+        }
+        return json({ ok: true, delivered, user_id: user.id });
       }
 
       // ── Mobile Music Search, Stream Proxy (Range-capable for iOS) & Lyrics ──

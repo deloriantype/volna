@@ -195,6 +195,14 @@ class CloudStore {
   private jamRemoteAudio: HTMLAudioElement | null = null;
   bugReportOpen = $state<boolean>(false);
   legalModalDoc = $state<'terms' | 'privacy' | 'license' | null>(null);
+  leaderboard = $state<{
+    month: string;
+    top_month: Array<{ id: string; username: string; avatar_url: string; month_seconds: number; total_seconds: number; liked_count: number; custom_badges?: CustomBadge[] }>;
+    top_likes: Array<{ id: string; username: string; avatar_url: string; month_seconds: number; total_seconds: number; liked_count: number; custom_badges?: CustomBadge[] }>;
+  } | null>(null);
+  loadingLeaderboard = $state<boolean>(false);
+  mobilePlayback = $state<{ track: Track; positionSec: number; isPlaying: boolean; updatedAt: number } | null>(null);
+  private lastHttpPlaybackPushAt = 0;
   activeDmUser = $state<{ id: string; username: string; avatar_url?: string } | null>(null);
   dmMessages = $state<Array<{ id: string; from_id: string; from_name?: string; from_avatar?: string; to_id: string; text: string; created_at: number }>>([]);
   dmLoading = $state<boolean>(false);
@@ -262,7 +270,7 @@ class CloudStore {
     }
     this.mePollTimer = setInterval(() => {
       if (this.token) this.fetchMe();
-    }, 25_000);
+    }, 10_000);
   }
 
   setApiUrl(url: string) {
@@ -387,8 +395,16 @@ class CloudStore {
   async fetchMe() {
     if (!this.token) return;
     try {
-      const res = await this.req<{ user: CloudUser }>('/me');
+      const res = await this.req<{
+        user: CloudUser;
+        pending_remote_cmd?: { action?: string; value?: number } | null;
+        mobile_playback?: { track: Track; positionSec: number; isPlaying: boolean; updatedAt: number } | null;
+      }>('/me');
       this.user = res.user;
+      if (res.pending_remote_cmd?.action) {
+        void this.handleRemoteCommand(res.pending_remote_cmd.action, res.pending_remote_cmd.value);
+      }
+      this.mobilePlayback = res.mobile_playback?.track?.title ? res.mobile_playback : null;
       this.handleTrollAndBan(res.user);
       const needPush = achievements.mergeFromCloud(
         res.user.achievements,
@@ -1306,6 +1322,14 @@ class CloudStore {
     try {
       this.liveWs.send(JSON.stringify({ type: 'remote_state', state: payload }));
     } catch {}
+    const nowMs = Date.now();
+    if (force || nowMs - this.lastHttpPlaybackPushAt >= 4500) {
+      this.lastHttpPlaybackPushAt = nowMs;
+      this.req('/me/playback', {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, device: 'desktop' }),
+      }).catch(() => {});
+    }
   }
 
   private async handleRemoteCommand(action: string, value?: number) {
@@ -2293,6 +2317,34 @@ class CloudStore {
       player.showToast(e instanceof Error ? e.message : 'Не удалось отправить сообщение');
       return false;
     }
+  }
+
+  async loadLeaderboard() {
+    this.loadingLeaderboard = true;
+    try {
+      const d = await this.req<{
+        month: string;
+        top_month: Array<{ id: string; username: string; avatar_url: string; month_seconds: number; total_seconds: number; liked_count: number; custom_badges?: CustomBadge[] }>;
+        top_likes: Array<{ id: string; username: string; avatar_url: string; month_seconds: number; total_seconds: number; liked_count: number; custom_badges?: CustomBadge[] }>;
+      }>('/leaderboard');
+      this.leaderboard = d;
+    } catch {
+    } finally {
+      this.loadingLeaderboard = false;
+    }
+  }
+
+  async resumeFromMobile() {
+    const mp = this.mobilePlayback;
+    if (!mp?.track) return;
+    await player.playTrack(mp.track, [mp.track], 0, false);
+    if (typeof mp.positionSec === 'number' && mp.positionSec > 2) {
+      setTimeout(() => {
+        player.seek(mp.positionSec).catch(() => {});
+      }, 600);
+    }
+    this.mobilePlayback = null;
+    player.showToast('Продолжаем трек с телефона');
   }
 }
 

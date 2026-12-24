@@ -3859,16 +3859,199 @@ async fn logout_yandex(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
-fn read_firefox_soundcloud_token() -> Option<String> {
-    let cfg = dirs::config_dir()?;
-    let profiles_dir = cfg.join("Mozilla").join("Firefox").join("Profiles");
-    let entries = std::fs::read_dir(&profiles_dir).ok()?;
+fn gecko_profile_dirs() -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let Some(cfg) = dirs::config_dir() else { return out; };
+    for rel in [
+        &["Mozilla", "Firefox", "Profiles"][..],
+        &["Waterfox", "Profiles"][..],
+        &["LibreWolf", "Profiles"][..],
+        &["Zen", "Profiles"][..],
+        &["Floorp", "Profiles"][..],
+    ] {
+        let mut p = cfg.clone();
+        for seg in rel {
+            p.push(seg);
+        }
+        if p.exists() {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptUnprotectData};
+    if data.is_empty() {
+        return None;
+    }
+    unsafe {
+        let in_blob = CRYPT_INTEGER_BLOB {
+            cbData: data.len() as u32,
+            pbData: data.as_ptr() as *mut u8,
+        };
+        let mut out_blob = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: std::ptr::null_mut(),
+        };
+        if CryptUnprotectData(&in_blob, None, None, None, None, 0, &mut out_blob).is_ok()
+            && !out_blob.pbData.is_null()
+        {
+            let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize).to_vec();
+            let _ = LocalFree(HLOCAL(out_blob.pbData as _));
+            return Some(slice);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn chromium_user_data_roots() -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    if let Some(local) = dirs::data_local_dir() {
+        for rel in [
+            &["Google", "Chrome", "User Data"][..],
+            &["Microsoft", "Edge", "User Data"][..],
+            &["Yandex", "YandexBrowser", "User Data"][..],
+            &["BraveSoftware", "Brave-Browser", "User Data"][..],
+            &["Vivaldi", "User Data"][..],
+            &["Chromium", "User Data"][..],
+        ] {
+            let mut p = local.clone();
+            for s in rel {
+                p.push(s);
+            }
+            if p.exists() {
+                out.push(p);
+            }
+        }
+    }
+    if let Some(roam) = dirs::config_dir() {
+        for rel in [
+            &["Opera Software", "Opera Stable"][..],
+            &["Opera Software", "Opera GX Stable"][..],
+        ] {
+            let mut p = roam.clone();
+            for s in rel {
+                p.push(s);
+            }
+            if p.exists() {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn decrypt_chromium_cookie_val(plain: &str, enc: &[u8], master_key: Option<&[u8]>) -> Option<String> {
+    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+    if !plain.trim().is_empty() {
+        return Some(plain.trim().to_string());
+    }
+    if enc.len() < 3 + 12 + 16 {
+        return None;
+    }
+    let key = master_key?;
+    if key.len() != 32 {
+        return None;
+    }
+    if !enc.starts_with(b"v10") && !enc.starts_with(b"v11") {
+        return None;
+    }
+    let cipher = Aes256Gcm::new_from_slice(key).ok()?;
+    let nonce = Nonce::from_slice(&enc[3..15]);
+    let mut pt = cipher.decrypt(nonce, &enc[15..]).ok()?;
+    // Chromium 130+ prepends a 32-byte SHA-256 domain hash before ASCII cookie values.
+    if pt.len() > 32
+        && pt[..32].iter().any(|&b| b < 0x20 || b >= 0x7f)
+        && pt[32..].iter().all(|&b| (0x20..0x7f).contains(&b))
+    {
+        pt = pt.split_off(32);
+    }
+    String::from_utf8(pt).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[cfg(target_os = "windows")]
+fn read_chromium_cookies_for_host(host_like: &str) -> Vec<(String, String, String)> {
+    use base64::Engine as _;
+    let mut results = Vec::new();
+    let pid = std::process::id();
+    for (r_idx, root) in chromium_user_data_roots().into_iter().enumerate() {
+        let local_state_path = root.join("Local State");
+        let master_key = std::fs::read_to_string(&local_state_path)
+            .ok()
+            .and_then(|txt| serde_json::from_str::<serde_json::Value>(&txt).ok())
+            .and_then(|v| v.get("os_crypt")?.get("encrypted_key")?.as_str().map(|s| s.to_string()))
+            .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64).ok())
+            .and_then(|raw| raw.strip_prefix(b"DPAPI").map(|s| s.to_vec()))
+            .and_then(|enc| dpapi_unprotect(&enc));
+
+        let mut cookie_dbs = Vec::new();
+        for prof in ["Default", "Profile 1", "Profile 2", "Profile 3", "."] {
+            let base = if prof == "." { root.clone() } else { root.join(prof) };
+            for sub in [&["Network", "Cookies"][..], &["Cookies"][..]] {
+                let mut cp = base.clone();
+                for s in sub {
+                    cp.push(s);
+                }
+                if cp.exists() {
+                    cookie_dbs.push(cp);
+                }
+            }
+        }
+        for (c_idx, db_path) in cookie_dbs.into_iter().enumerate() {
+            let tmp = std::env::temp_dir().join(format!("volna-chr-{pid}-{r_idx}-{c_idx}.sqlite"));
+            if std::fs::copy(&db_path, &tmp).is_err() {
+                continue;
+            }
+            if let Ok(conn) = rusqlite::Connection::open(&tmp) {
+                if let Ok(mut stmt) = conn.prepare(
+                    "SELECT host_key, name, value, encrypted_value FROM cookies WHERE host_key LIKE ?1 ORDER BY last_access_utc DESC",
+                ) {
+                    if let Ok(rows) = stmt.query_map([host_like], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, String>(2)?,
+                            row.get::<_, Vec<u8>>(3)?,
+                        ))
+                    }) {
+                        for row in rows.flatten() {
+                            let (h, n, val, enc) = row;
+                            if let Some(dec) = decrypt_chromium_cookie_val(&val, &enc, master_key.as_deref()) {
+                                results.push((h, n, dec));
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+    results
+}
+
+fn read_all_browsers_soundcloud_token() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        for (_, name, val) in read_chromium_cookies_for_host("%soundcloud.com") {
+            if name == "oauth_token" && !val.is_empty() {
+                return Some(val);
+            }
+        }
+    }
     let mut candidates: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
-    for entry in entries.flatten() {
-        let p = entry.path().join("cookies.sqlite");
-        if let Ok(meta) = std::fs::metadata(&p) {
-            let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            candidates.push((mtime, p));
+    for profiles_dir in gecko_profile_dirs() {
+        let Ok(entries) = std::fs::read_dir(&profiles_dir) else { continue; };
+        for entry in entries.flatten() {
+            let p = entry.path().join("cookies.sqlite");
+            if let Ok(meta) = std::fs::metadata(&p) {
+                let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                candidates.push((mtime, p));
+            }
         }
     }
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
@@ -3917,25 +4100,53 @@ fn read_firefox_soundcloud_token() -> Option<String> {
 
 #[tauri::command]
 async fn import_soundcloud_from_browser(app: AppHandle) -> Result<String, String> {
-    let tok = tokio::task::spawn_blocking(read_firefox_soundcloud_token)
+    let tok = tokio::task::spawn_blocking(read_all_browsers_soundcloud_token)
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| {
-            "Не удалось найти активную сессию SoundCloud в Firefox. Войдите через встроенное окно или вставьте oauth_token.".to_string()
+            "Не удалось найти активную сессию SoundCloud в браузерах (Chrome/Edge/Yandex/Firefox). Войдите через встроенное окно или вставьте oauth_token.".to_string()
         })?;
     complete_soundcloud_token(&app, tok, String::new(), String::new()).await
 }
 
-fn read_firefox_spotify_cookies() -> Option<(String, String, String)> {
-    let cfg = dirs::config_dir()?;
-    let profiles_dir = cfg.join("Mozilla").join("Firefox").join("Profiles");
-    let entries = std::fs::read_dir(&profiles_dir).ok()?;
+fn read_firefox_soundcloud_token() -> Option<String> {
+    read_all_browsers_soundcloud_token()
+}
+
+fn read_all_browsers_spotify_cookies() -> Option<(String, String, String)> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut sp_dc = String::new();
+        let mut sp_key = String::new();
+        let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut cookie_parts: Vec<String> = Vec::new();
+        for (host, name, value) in read_chromium_cookies_for_host("%spotify.com") {
+            let host_l = host.to_ascii_lowercase();
+            if name == "sp_dc" && value.len() > 20 && sp_dc.is_empty() {
+                sp_dc = value.clone();
+            } else if name == "sp_key" && !value.is_empty() && sp_key.is_empty() {
+                sp_key = value.clone();
+            }
+            if (host_l == "spotify.com" || host_l == ".spotify.com" || host_l == "open.spotify.com")
+                && !name.starts_with("__Host-")
+                && seen_names.insert(name.clone())
+            {
+                cookie_parts.push(format!("{name}={value}"));
+            }
+        }
+        if !sp_dc.is_empty() {
+            return Some((sp_dc, sp_key, cookie_parts.join("; ")));
+        }
+    }
     let mut candidates: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
-    for entry in entries.flatten() {
-        let p = entry.path().join("cookies.sqlite");
-        if let Ok(meta) = std::fs::metadata(&p) {
-            let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            candidates.push((mtime, p));
+    for profiles_dir in gecko_profile_dirs() {
+        let Ok(entries) = std::fs::read_dir(&profiles_dir) else { continue; };
+        for entry in entries.flatten() {
+            let p = entry.path().join("cookies.sqlite");
+            if let Ok(meta) = std::fs::metadata(&p) {
+                let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                candidates.push((mtime, p));
+            }
         }
     }
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
@@ -4028,13 +4239,17 @@ async fn complete_spotify_sp_dc(
 
 #[tauri::command]
 async fn import_spotify_from_browser(app: AppHandle) -> Result<String, String> {
-    let (sp_dc, sp_key, cookie_header) = tokio::task::spawn_blocking(read_firefox_spotify_cookies)
+    let (sp_dc, sp_key, cookie_header) = tokio::task::spawn_blocking(read_all_browsers_spotify_cookies)
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| {
-            "Не удалось найти активную сессию Spotify в Firefox. Войдите через встроенное окно или вставьте sp_dc cookie.".to_string()
+            "Не удалось найти активную сессию Spotify в браузерах (Chrome/Edge/Yandex/Firefox). Войдите через встроенное окно или вставьте sp_dc cookie.".to_string()
         })?;
     complete_spotify_sp_dc(&app, sp_dc, sp_key, cookie_header).await
+}
+
+fn read_firefox_spotify_cookies() -> Option<(String, String, String)> {
+    read_all_browsers_spotify_cookies()
 }
 
 #[tauri::command]
