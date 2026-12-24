@@ -3,310 +3,365 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
-  <title>Volna</title>
+  <title>Volna Air · Live</title>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Volna" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#101014" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="180x180" href="/app-icon.png" />
   <link rel="icon" type="image/png" href="/app-icon.png" />
   <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
   <style>
     :root{
-      --bg:#000000;
-      --surface:rgba(255,255,255,0.04);
-      --surface2:rgba(255,255,255,0.08);
-      --border:rgba(255,255,255,0.09);
-      --text:#ffffff;
-      --muted:rgba(255,255,255,0.52);
+      --bg:#f6f5f4;
+      --ink:#131316;
+      --muted:#69696f;
+      --line:rgba(23,23,40,0.13);
+      --glass:rgba(255,255,255,0.72);
+      --surface:rgba(255,255,255,0.78);
+      --surface2:rgba(23,23,40,0.06);
+      --a:#162cff;
+      --beam:#829aff;
       --safe-t:env(safe-area-inset-top,0px);
       --safe-b:env(safe-area-inset-bottom,0px);
     }
-    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-    html{
-      margin:0;padding:0;width:100%;height:100%;
-      min-height:100vh;min-height:100dvh;min-height:-webkit-fill-available;
-      background:#000 !important;
+    body.dark{
+      --bg:#101014;
+      --ink:#fafafa;
+      --muted:#aaaab4;
+      --line:rgba(255,255,255,0.15);
+      --glass:rgba(255,255,255,0.05);
+      --surface:rgba(255,255,255,0.045);
+      --surface2:rgba(255,255,255,0.09);
+      --a:#708aff;
+      --beam:#4e69ff;
+      color-scheme:dark;
     }
-    body{
+    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    html,body{
       margin:0;padding:0;width:100%;height:100%;
       min-height:100vh;min-height:100dvh;min-height:-webkit-fill-available;
-      background:#000 !important;color:var(--text);
+      background:var(--bg);color:var(--ink);
       font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',sans-serif;
-      overflow:hidden;overscroll-behavior:none;
+      letter-spacing:-.02em;overflow:hidden;overscroll-behavior:none;
     }
     .serif-it{font-family:Georgia,'Times New Roman',serif;font-style:italic;font-weight:400;letter-spacing:-.01em}
     .app-shell{
-      position:fixed;top:0;left:0;right:0;bottom:0;min-height:100dvh;
-      display:flex;flex-direction:column;
-      padding-top:var(--safe-t);background:#000;
+      position:fixed;inset:0;min-height:100dvh;display:flex;flex-direction:column;
+      padding-top:var(--safe-t);background:var(--bg);
     }
     .topbar{
-      display:flex;align-items:center;justify-content:space-between;gap:10px;
-      padding:10px 16px 8px;flex-shrink:0;z-index:10;
+      display:flex;align-items:center;justify-content:space-between;gap:8px;
+      padding:8px 14px;flex-shrink:0;z-index:10;border-bottom:1px solid var(--line);
+      background:var(--glass);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
     }
+    .brand-lockup{display:flex;align-items:center;gap:8px;min-width:0}
+    .brand-wm{height:24px;width:auto;border-radius:6px;object-fit:contain;display:block}
     .top-av{
       width:34px;height:34px;border-radius:50%;overflow:hidden;
-      background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.16);
-      display:grid;place-items:center;font-weight:800;font-size:13px;cursor:pointer;flex-shrink:0;color:#fff;
+      background:var(--surface2);border:1px solid var(--line);
+      display:grid;place-items:center;font-weight:800;font-size:13px;cursor:pointer;flex-shrink:0;color:var(--ink);
     }
     .top-av img{width:100%;height:100%;object-fit:cover}
     .top-pill{
-      padding:6px 14px;border-radius:999px;background:rgba(255,255,255,0.06);
-      border:1px solid var(--border);font-size:12.5px;font-weight:700;
-      color:#fff;max-width:52vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+      padding:5px 11px;border-radius:999px;background:var(--surface2);
+      border:1px solid var(--line);font-size:12px;font-weight:700;
+      color:var(--ink);max-width:34vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     }
     .icon-btn{
-      width:36px;height:36px;border-radius:50%;border:1px solid var(--border);
-      background:rgba(255,255,255,0.05);color:#fff;display:grid;place-items:center;cursor:pointer;flex-shrink:0;
+      width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
+      background:var(--surface2);color:var(--ink);display:grid;place-items:center;cursor:pointer;flex-shrink:0;font-size:14px;
     }
     .icon-btn:active{transform:scale(.92)}
 
     .main-scroll{
       flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
-      padding:0 16px calc(144px + var(--safe-b));
-      display:flex;flex-direction:column;gap:20px;
+      padding:14px 14px calc(146px + var(--safe-b));
+      display:flex;flex-direction:column;gap:18px;
     }
 
-    /* MIMOSE PARTICLE WAVE HERO */
+    /* VOLNA AIR · LIVE HERO + 3D JEWEL CD CASE */
     .wave-hero{
-      position:relative;border-radius:26px;overflow:hidden;
-      background:radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.07) 0%, rgba(0,0,0,0.96) 72%);
-      border:1px solid var(--border);
-      padding:20px 14px 16px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;
+      position:relative;border-radius:22px;overflow:hidden;
+      background:radial-gradient(ellipse at 65% 24%, color-mix(in srgb,var(--beam) 38%,transparent), transparent 64%),
+                 linear-gradient(135deg,#10111a,#1a1c28);
+      color:#fff;border:1px solid rgba(255,255,255,0.12);
+      box-shadow:0 18px 44px rgba(0,0,0,0.22);
+      padding:16px 14px 14px;display:flex;flex-direction:column;align-items:center;gap:12px;
     }
-    #waveCanvas{
-      position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.85;
+    body:not(.dark) .wave-hero{
+      background:radial-gradient(ellipse at 65% 24%, color-mix(in srgb,var(--beam) 44%,transparent), transparent 64%),
+                 linear-gradient(135deg,#121420,#1c2033);
     }
-    .wave-head{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:4px}
-    .wave-kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700}
-    .wave-title{font-size:30px;font-weight:800;letter-spacing:-.03em;line-height:1.08;max-width:100%}
-    .wave-center{
-      position:relative;z-index:2;width:146px;height:146px;display:grid;place-items:center;margin:4px 0;
+    #waveCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.38}
+    .wave-top-row{position:relative;z-index:2;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .wave-kicker{display:flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:rgba(255,255,255,0.72);font-weight:700}
+    .eq{display:flex;align-items:end;gap:2.5px;height:14px}
+    .eq i{display:block;background:var(--a);width:3px;border-radius:4px;height:45%}
+    .eq i:nth-child(even){height:75%;animation-delay:-.22s}
+    .eq i:nth-child(3){height:100%;animation-delay:-.4s}
+    .playing .eq i{animation:bounce .54s infinite alternate}
+    @keyframes bounce{to{height:20%}}
+    @keyframes spin{to{transform:rotate(360deg)}}
+
+    .jewel{
+      position:relative;z-index:2;width:min(66vw,236px);aspect-ratio:1.48;margin:4px auto;
+      filter:drop-shadow(0 18px 20px rgba(0,0,0,0.48));cursor:pointer;
     }
-    .wave-art{
-      position:absolute;inset:0;width:100%;height:100%;border-radius:28px;object-fit:cover;
-      opacity:.52;border:1px solid rgba(255,255,255,0.14);display:none;
+    .jewel .box{
+      position:absolute;inset:0 auto 0 0;width:68%;height:100%;border-radius:4px;
+      padding:2% 2.2% 2% 8.5%;border:1px solid rgba(255,255,255,0.65);
+      background:linear-gradient(118deg,rgba(255,255,255,0.5),rgba(72,70,82,0.55) 25%,rgba(255,255,255,0.32) 50%,rgba(73,73,84,0.68) 89%,rgba(255,255,255,0.55));
+      box-shadow:inset 0 0 0 2px rgba(32,32,36,0.6),inset 0 0 0 3px rgba(255,255,255,0.68),4px 6px 14px rgba(0,0,0,0.35);
+      z-index:2;
     }
-    .wave-art.show{display:block}
-    .wave-play-btn{
-      position:relative;z-index:3;width:68px;height:68px;border-radius:50%;border:none;
-      background:#fff;color:#000;display:grid;place-items:center;cursor:pointer;
-      box-shadow:0 12px 34px rgba(255,255,255,0.22);transition:transform .14s;
+    .jewel .box::before{
+      content:'';position:absolute;inset:3% auto 3% 1.5%;width:6%;
+      background:repeating-linear-gradient(90deg,#fffd,#555566 2px,#ffffff70 3px);border:1px solid #fff8;
     }
-    .wave-play-btn:active{transform:scale(.92)}
-    .wave-track-pill{
-      position:relative;z-index:2;width:100%;padding:10px 14px;border-radius:999px;
-      background:rgba(16,16,20,0.78);border:1px solid rgba(255,255,255,0.11);
-      backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-      display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;
+    .jewel .box i{
+      display:block;width:100%;height:100%;border-radius:2px;background-size:cover;background-position:center;
+      background-image:linear-gradient(135deg,#23316d,#101014);
     }
-    .wave-track-name{flex:1;min-width:0;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
-    .wave-actions{position:relative;z-index:2;display:flex;gap:8px;width:100%;justify-content:center;flex-wrap:wrap}
+    .jewel .laser{
+      position:absolute;right:0;top:4%;height:92%;aspect-ratio:1;border-radius:50%;z-index:1;
+      background:repeating-radial-gradient(circle,#fff2 0 1px,transparent 1.5px 3px),
+                 conic-gradient(#877ae3,#fafaff,#68ddf4,#aba0aa,#f4c9ff,#fff,#8a99d2,#88fffc,#e089ff,#fafaff,#877ae3);
+      mask-image:radial-gradient(transparent 10%,black 10.5%);
+      -webkit-mask-image:radial-gradient(transparent 10%,black 10.5%);
+      box-shadow:inset 0 0 0 2px #fff9,inset 0 0 0 5px #0003;
+      animation:spin 14s linear infinite paused;
+      display:grid;place-items:center;
+    }
+    .playing .jewel .laser{animation-play-state:running}
+    .jewel .laser i{width:38%;height:38%;border-radius:50%;border:3px solid rgba(255,255,255,0.75);display:block}
+
+    .wave-meta{position:relative;z-index:2;width:100%;text-align:center}
+    .wave-title{font-size:21px;font-weight:800;letter-spacing:-.03em;line-height:1.15;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .wave-sub{font-size:13px;color:rgba(255,255,255,0.72);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .hero-controls{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;gap:14px}
+    .hero-round{
+      width:54px;height:54px;border-radius:50%;border:none;background:#fff;color:#101014;
+      display:grid;place-items:center;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.35);
+    }
+    .hero-round:active{transform:scale(.93)}
+    .hero-sub-btn{
+      width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,0.22);
+      background:rgba(255,255,255,0.1);color:#fff;display:grid;place-items:center;cursor:pointer;font-size:14px;
+    }
     .vibe-row{
       position:relative;z-index:2;display:flex;gap:7px;overflow-x:auto;width:100%;padding:2px 0;scrollbar-width:none;
     }
     .vibe-row::-webkit-scrollbar{display:none}
     .vibe-chip{
-      flex-shrink:0;padding:7px 13px;border-radius:999px;border:1px solid var(--border);
-      background:rgba(255,255,255,0.04);color:rgba(255,255,255,0.72);font-size:12.5px;font-weight:700;cursor:pointer;
+      flex-shrink:0;padding:7px 13px;border-radius:999px;border:1px solid var(--line);
+      background:var(--surface2);color:var(--ink);font-size:12.5px;font-weight:700;cursor:pointer;
     }
-    .vibe-chip.active{background:#fff;color:#000;border-color:#fff}
+    .wave-hero .vibe-chip{border-color:rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.85)}
+    .vibe-chip.active{background:var(--a);color:#fff;border-color:var(--a)}
+    .wave-hero .vibe-chip.active{background:#fff;color:#101014;border-color:#fff}
+
+    .wave-track-pill{
+      position:relative;z-index:2;width:100%;padding:9px 13px;border-radius:999px;
+      background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.18);
+      display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;color:#fff;
+    }
+    .wave-track-name{flex:1;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 
     /* Sections & Glass Cards */
     .sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
     .sec-head h2{margin:0;font-size:18px;font-weight:800;letter-spacing:-.02em}
-    .sec-link{background:none;border:none;color:var(--muted);font-size:12.5px;font-weight:700;cursor:pointer}
+    .sec-link{background:none;border:none;color:var(--a);font-size:12.5px;font-weight:700;cursor:pointer}
     .h-scroll{display:flex;gap:12px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
     .h-scroll::-webkit-scrollbar{display:none}
     .pl-tile{width:132px;flex-shrink:0;display:flex;flex-direction:column;gap:6px;cursor:pointer}
     .pl-tile-cov{
       width:132px;height:132px;border-radius:16px;object-fit:cover;background:var(--surface2);
-      border:1px solid var(--border);display:grid;place-items:center;font-size:28px;color:var(--muted);
+      border:1px solid var(--line);display:grid;place-items:center;font-size:28px;color:var(--muted);
     }
     .pl-tile-title{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .pl-tile-sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
     .card{
-      background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:14px;
-      display:flex;flex-direction:column;gap:10px;
+      background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:14px;
+      display:flex;flex-direction:column;gap:10px;backdrop-filter:blur(12px);
     }
     .muted{color:var(--muted);font-size:12.5px}
     .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     .row-between{display:flex;align-items:center;justify-content:space-between;gap:8px}
     input,select,textarea{
-      width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--border);
-      background:rgba(255,255,255,0.06);color:#fff;font-size:14.5px;outline:none;font-family:inherit;
+      width:100%;padding:11px 14px;border-radius:14px;border:1px solid var(--line);
+      background:var(--surface2);color:var(--ink);font-size:14.5px;outline:none;font-family:inherit;
     }
-    input:focus,textarea:focus{border-color:rgba(255,255,255,0.35)}
+    input:focus,textarea:focus{border-color:var(--a)}
     .pill-btn{
-      border:1px solid var(--border);background:var(--surface2);color:#fff;
+      border:1px solid var(--line);background:var(--surface2);color:var(--ink);
       border-radius:999px;padding:8px 13px;font-size:12.5px;font-weight:700;cursor:pointer;
       display:inline-flex;align-items:center;justify-content:center;gap:6px;
     }
-    .pill-btn.cta{background:#fff;border-color:#fff;color:#000}
+    .pill-btn.cta{background:var(--a);border-color:var(--a);color:#fff}
     .pill-btn:active{transform:scale(.96)}
 
-    /* Track Rows & Chart Ranks */
     .track-list{display:flex;flex-direction:column;gap:6px}
     .track-item{
       display:flex;align-items:center;gap:11px;padding:8px 10px;border-radius:14px;
-      background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.05);cursor:pointer;
+      background:var(--surface);border:1px solid var(--line);cursor:pointer;
     }
-    .track-item.active{background:rgba(255,255,255,0.11);border-color:rgba(255,255,255,0.28)}
+    .track-item.active{background:color-mix(in srgb,var(--a) 13%,var(--surface));border-color:var(--a)}
     .rank-num{width:22px;text-align:center;font-size:13px;font-weight:900;color:var(--muted);flex-shrink:0}
-    .rank-num.top1{color:#facc15}.rank-num.top2{color:#e2e8f0}.rank-num.top3{color:#f59e0b}
+    .rank-num.top1{color:#facc15}.rank-num.top2{color:#94a3b8}.rank-num.top3{color:#f59e0b}
     .t-cov{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--surface2);flex-shrink:0;display:grid;place-items:center;font-weight:800;color:var(--muted)}
     .t-info{flex:1;min-width:0}
     .t-title{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .t-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
     .t-act{
-      padding:6px 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface2);
-      color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;flex-shrink:0;
+      padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);
+      color:var(--ink);font-size:11.5px;font-weight:700;cursor:pointer;flex-shrink:0;
     }
-    .src-tag{font-size:10px;font-weight:800;padding:2px 6px;border-radius:999px;border:1px solid var(--border);color:rgba(255,255,255,0.7);text-transform:uppercase}
+    .src-tag{font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);text-transform:uppercase}
 
-    /* Toggle Switch */
-    .switch-row{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid var(--border)}
-    .switch{position:relative;width:44px;height:26px;border-radius:999px;background:rgba(255,255,255,0.18);border:none;cursor:pointer;transition:.18s;flex-shrink:0}
-    .switch::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.18s}
-    .switch.on{background:#fff}
-    .switch.on::after{left:21px;background:#000}
+    .switch-row{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:14px;background:var(--surface2);border:1px solid var(--line)}
+    .switch{position:relative;width:44px;height:26px;border-radius:999px;background:var(--line);border:none;cursor:pointer;transition:.18s;flex-shrink:0}
+    .switch::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.18s;box-shadow:0 1px 4px rgba(0,0,0,0.3)}
+    .switch.on{background:var(--a)}
+    .switch.on::after{left:21px;background:#fff}
 
-    /* Artist Grid */
     .art-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
     .art-card{
       display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:16px;
-      background:rgba(255,255,255,0.03);border:1px solid var(--border);cursor:pointer;text-align:center;
+      background:var(--surface);border:1px solid var(--line);cursor:pointer;text-align:center;
     }
-    .art-card.picked{background:rgba(255,255,255,0.12);border-color:#fff}
+    .art-card.picked{background:color-mix(in srgb,var(--a) 16%,var(--surface));border-color:var(--a)}
     .art-av{width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--surface2);display:grid;place-items:center;font-weight:800}
 
     /* Mini Player */
     .mini-player{
       position:fixed;left:10px;right:10px;bottom:calc(64px + var(--safe-b));z-index:30;
-      background:rgba(16,16,20,0.92);border:1px solid rgba(255,255,255,0.12);
+      background:color-mix(in srgb,var(--bg) 86%,transparent);border:1px solid var(--line);
       backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
       border-radius:16px;padding:8px 10px;display:none;align-items:center;gap:10px;
-      box-shadow:0 10px 30px rgba(0,0,0,0.75);
+      box-shadow:0 10px 30px rgba(0,0,0,0.22);
     }
     .mini-player.show{display:flex}
     .mini-cov{width:40px;height:40px;border-radius:10px;object-fit:cover;background:var(--surface2);flex-shrink:0}
     .mini-info{flex:1;min-width:0;cursor:pointer}
-    .mini-btn{width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:rgba(255,255,255,0.08);color:#fff;display:grid;place-items:center;cursor:pointer;flex-shrink:0}
-    .mini-btn.play{background:#fff;color:#000;border-color:#fff}
+    .mini-btn{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--surface2);color:var(--ink);display:grid;place-items:center;cursor:pointer;flex-shrink:0}
+    .mini-btn.play{background:var(--a);color:#fff;border-color:var(--a)}
 
-    /* Bottom Tabbar — seamless pure-black flush to iOS bottom edge */
+    /* Bottom Tabbar */
     .tabbar{
       position:fixed;left:0;right:0;bottom:0;z-index:25;
-      background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,0.96) 24%,#000 100%);
-      border-top:none;
+      background:color-mix(in srgb,var(--bg) 92%,transparent);
+      backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+      border-top:1px solid var(--line);
       display:grid;grid-template-columns:repeat(5,1fr);
-      padding:14px 4px calc(10px + var(--safe-b));
+      padding:8px 4px calc(10px + var(--safe-b));
     }
-    .tabbar::after{
-      content:'';position:absolute;left:0;right:0;top:100%;height:160px;
-      background:#000;pointer-events:none;
-    }
+    .tabbar::after{content:'';position:absolute;left:0;right:0;top:100%;height:160px;background:var(--bg);pointer-events:none}
     .tab-btn{
-      background:none;border:none;color:rgba(255,255,255,0.42);display:flex;flex-direction:column;align-items:center;
+      background:none;border:none;color:var(--muted);display:flex;flex-direction:column;align-items:center;
       gap:3px;font-size:10px;font-weight:700;padding:2px;cursor:pointer;position:relative;
     }
-    .tab-btn.active{color:#fff}
+    .tab-btn.active{color:var(--a)}
     .tab-btn svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
     .badge-dot{
       position:absolute;top:-2px;right:18%;min-width:16px;height:16px;padding:0 4px;border-radius:999px;
       background:#ef4444;color:#fff;font-size:10px;font-weight:800;display:grid;place-items:center;
     }
 
-    /* Fullscreen Player (Mimose Blurred Cover + Lyrics) */
+    /* Fullscreen Live Stage Player */
     .fs-sheet{
-      position:fixed;inset:0;z-index:60;background:#000;overflow:hidden;
+      position:fixed;inset:0;z-index:60;background:#101018;color:#fff;overflow:hidden;
       display:none;flex-direction:column;padding:calc(12px + var(--safe-t)) 18px calc(18px + var(--safe-b));gap:12px;
     }
     .fs-sheet.open{display:flex}
     .fs-bg{
       position:absolute;inset:-40px;background-size:cover;background-position:center;
-      filter:blur(56px) brightness(.32) saturate(1.2);transform:scale(1.15);pointer-events:none;z-index:0;
+      filter:blur(52px) brightness(.36) saturate(1.25);transform:scale(1.18);pointer-events:none;z-index:0;
     }
     .fs-fg{position:relative;z-index:2;display:flex;flex-direction:column;gap:12px;height:100%;overflow-y:auto}
-    .fs-cover{width:min(68vw,260px);aspect-ratio:1/1;border-radius:20px;object-fit:cover;margin:2px auto;box-shadow:0 24px 60px rgba(0,0,0,0.8);border:1px solid rgba(255,255,255,0.12);background:var(--surface2)}
-    .fs-range{width:100%;accent-color:#fff}
+    .fs-fg .pill-btn{border-color:rgba(255,255,255,0.22);background:rgba(255,255,255,0.1);color:#fff}
+    .fs-fg .pill-btn.chosen{background:#fff;color:#101014;border-color:#fff}
+    .fs-fg .src-tag{border-color:rgba(255,255,255,0.22);color:rgba(255,255,255,0.8)}
+    .fs-fg .muted{color:rgba(255,255,255,0.68)}
+    .fs-disc-wrap{display:flex;justify-content:center;align-items:center;margin:6px 0}
+    .fs-fg[data-scene="1"] .fs-disc-wrap{display:none}
+    .fs-fg[data-scene="0"] .lyrics-box{display:none}
+    .miniDisc{position:relative;width:min(76vw,300px);aspect-ratio:1.45;margin:auto;filter:drop-shadow(0 22px 26px rgba(0,0,0,0.58))}
+    .miniDisc .box{position:absolute;inset:0 auto 0 0;width:68%;height:100%;border-radius:6px;padding:2% 2.2% 2% 8.5%;border:1px solid rgba(255,255,255,0.7);background:linear-gradient(125deg,rgba(255,255,255,0.45),rgba(70,70,84,0.6) 45%,rgba(255,255,255,0.4));box-shadow:inset 0 0 0 2px rgba(20,20,26,0.7),4px 6px 14px rgba(0,0,0,0.4);z-index:2}
+    .miniDisc .box i{display:block;width:100%;height:100%;border-radius:3px;background-size:cover;background-position:center}
+    .miniDisc .laser{position:absolute;right:0;top:4%;height:92%;aspect-ratio:1;border-radius:50%;z-index:1;background:repeating-radial-gradient(circle,#fff2 0 1px,transparent 1.5px 3px),conic-gradient(#877ae3,#fafaff,#68ddf4,#aba0aa,#f4c9ff,#fff,#8a99d2,#88fffc,#e089ff,#fafaff,#877ae3);mask-image:radial-gradient(transparent 10%,black 10.5%);-webkit-mask-image:radial-gradient(transparent 10%,black 10.5%);animation:spin 14s linear infinite paused;display:grid;place-items:center}
+    .fs-fg.playing .miniDisc .laser{animation-play-state:running}
+    .miniDisc .laser i{width:38%;height:38%;border-radius:50%;border:3px solid rgba(255,255,255,0.75);display:block}
+
+    .fs-range{width:100%;accent-color:var(--a)}
+    .fs-fg .fs-range{accent-color:#fff}
     .fs-ctrls{display:flex;align-items:center;justify-content:center;gap:22px}
-    .fs-btn{width:46px;height:46px;border-radius:50%;border:1px solid var(--border);background:rgba(255,255,255,0.08);color:#fff;display:grid;place-items:center;cursor:pointer}
-    .fs-btn.big{width:64px;height:64px;background:#fff;color:#000;border:none}
+    .fs-btn{width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.1);color:#fff;display:grid;place-items:center;cursor:pointer}
+    .fs-btn.big{width:64px;height:64px;background:#fff;color:#101014;border:none}
     .lyrics-box{
-      flex:1;min-height:150px;overflow-y:auto;padding:14px;border-radius:18px;
-      background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);
-      display:flex;flex-direction:column;gap:10px;
+      flex:1;min-height:180px;overflow-y:auto;padding:16px;border-radius:18px;
+      background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);
+      display:flex;flex-direction:column;gap:12px;
     }
-    .lyr-line{font-size:15px;font-weight:700;color:rgba(255,255,255,0.34);transition:all .16s;cursor:pointer;line-height:1.35}
-    .lyr-line.cur{color:#fff;font-size:19px;font-weight:800}
+    .lyr-line{font-size:16px;font-weight:700;color:rgba(255,255,255,0.36);transition:all .16s;cursor:pointer;line-height:1.35}
+    .lyr-line.cur{color:#fff;font-size:21px;font-weight:800}
 
     /* FULLSCREEN DM CHAT */
     .dm-fullscreen{
-      position:fixed;inset:0;z-index:85;background:#000;
+      position:fixed;inset:0;z-index:85;background:var(--bg);
       display:none;flex-direction:column;
       padding-top:var(--safe-t);padding-bottom:max(10px,var(--safe-b));
     }
     .dm-fullscreen.open{display:flex}
-    .dm-nav{
-      display:flex;align-items:center;gap:10px;padding:10px 14px;
-      border-bottom:1px solid var(--border);background:#000;flex-shrink:0;
-    }
-    .dm-messages{
-      flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px;
-      display:flex;flex-direction:column;gap:8px;
-    }
-    .dm-bar{
-      display:flex;align-items:center;gap:8px;padding:10px 12px 4px;
-      border-top:1px solid var(--border);background:#000;flex-shrink:0;
-    }
-    .msg{max-width:82%;padding:10px 13px;border-radius:18px 18px 18px 6px;background:var(--surface2);border:1px solid var(--border);font-size:14.5px;line-height:1.38;word-break:break-word}
-    .msg.mine{align-self:flex-end;border-radius:18px 18px 6px 18px;background:#fff;color:#000;border-color:#fff}
-    .msg-meta{font-size:10.5px;opacity:.65;margin-top:3px;text-align:right}
+    .dm-nav{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--bg);flex-shrink:0}
+    .dm-messages{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px;display:flex;flex-direction:column;gap:8px}
+    .dm-bar{display:flex;align-items:center;gap:8px;padding:10px 12px 4px;border-top:1px solid var(--line);background:var(--bg);flex-shrink:0}
+    .msg{max-width:82%;padding:10px 13px;border-radius:18px 18px 18px 6px;background:var(--surface2);border:1px solid var(--line);font-size:14.5px;line-height:1.38;word-break:break-word}
+    .msg.mine{align-self:flex-end;border-radius:18px 18px 6px 18px;background:var(--a);color:#fff;border-color:var(--a)}
+    .msg-meta{font-size:10.5px;opacity:.7;margin-top:3px;text-align:right}
 
     /* Bottom Sheets */
-    .chat-box{height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding:10px;border-radius:14px;background:rgba(255,255,255,0.03);border:1px solid var(--border)}
-    .sheet-bg{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,0.78);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);display:none;align-items:flex-end;justify-content:center}
+    .chat-box{height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding:10px;border-radius:14px;background:var(--surface2);border:1px solid var(--line)}
+    .sheet-bg{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,0.68);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);display:none;align-items:flex-end;justify-content:center}
     .sheet-bg.open{display:flex}
     .sheet{
-      width:100%;max-width:520px;max-height:86dvh;overflow-y:auto;background:#0b0b0e;
-      border-top:1px solid rgba(255,255,255,0.14);border-radius:22px 22px 0 0;padding:16px 16px max(20px,var(--safe-b));
+      width:100%;max-width:520px;max-height:86dvh;overflow-y:auto;background:var(--bg);color:var(--ink);
+      border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:16px 16px max(20px,var(--safe-b));
       display:flex;flex-direction:column;gap:12px;
     }
 
-    /* Remote & EQ */
-    .on-dot{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,0.22);display:inline-block}
+    .on-dot{width:9px;height:9px;border-radius:50%;background:var(--line);display:inline-block}
     .on-dot.on{background:#4ade80;box-shadow:0 0 8px #4ade80}
     .remote-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
     .rem-btn{
-      padding:14px 8px;border-radius:16px;border:1px solid var(--border);background:var(--surface2);
-      color:#fff;font-size:12.5px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;
+      padding:14px 8px;border-radius:16px;border:1px solid var(--line);background:var(--surface2);
+      color:var(--ink);font-size:12.5px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;
     }
-    .rem-btn.cta{background:#fff;color:#000;border:none}
+    .rem-btn.cta{background:var(--a);color:#fff;border:none}
     .rem-btn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
     .eq-band{display:flex;flex-direction:column;gap:4px}
-    .eq-svg{width:100%;height:96px;border-radius:14px;background:rgba(255,255,255,0.03);border:1px solid var(--border)}
+    .eq-svg{width:100%;height:96px;border-radius:14px;background:var(--surface2);border:1px solid var(--line)}
     .toast{
       position:fixed;top:calc(12px + var(--safe-t));left:50%;transform:translateX(-50%);z-index:95;
-      background:rgba(20,20,24,0.96);border:1px solid rgba(255,255,255,0.18);padding:9px 16px;border-radius:999px;
-      font-size:13px;font-weight:700;display:none;max-width:90vw;text-align:center;color:#fff;
+      background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;
+      font-size:13px;font-weight:700;display:none;max-width:90vw;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,0.3);
     }
     .toast.show{display:block}
     .badge-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid}
   </style>
 </head>
-<body>
+<body class="dark">
   <div id="toast" class="toast"></div>
 
   <!-- Auth Gate -->
   <div id="authScreen" class="app-shell" style="display:none;padding:calc(20px + var(--safe-t)) 18px calc(20px + var(--safe-b));justify-content:center;gap:16px;overflow-y:auto">
-    <div style="text-align:center">
-      <div style="font-size:36px;font-weight:900;letter-spacing:-.03em">Volna</div>
-      <div class="muted" style="margin-top:6px">Войди в Volna ID — Моя волна, Jam, ЛС и Remote для ПК</div>
+    <div style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
+      <img src="/app-icon.png" alt="Volna" style="width:72px;height:72px;border-radius:20px;box-shadow:0 12px 30px rgba(0,0,0,0.35)" />
+      <img id="authWordmark" alt="volna" style="height:34px;width:auto;border-radius:8px" />
+      <div class="muted">Войди в Volna ID — Моя волна, Jam, ЛС и Remote для ПК</div>
     </div>
     <div class="card">
       <button class="pill-btn cta" style="padding:13px" onclick="startTgAuth()">Войти через Telegram</button>
@@ -324,7 +379,7 @@
       </select>
       <input id="authEmail" type="email" placeholder="Email" />
       <input id="authPass" type="password" placeholder="Пароль" />
-      <div id="authErr" style="color:#fca5a5;font-size:12.5px;display:none"></div>
+      <div id="authErr" style="color:#ef4444;font-size:12.5px;display:none"></div>
       <button class="pill-btn cta" style="padding:13px" onclick="submitEmailAuth()">Продолжить</button>
     </div>
   </div>
@@ -332,40 +387,54 @@
   <!-- Main App -->
   <div id="mainApp" class="app-shell" style="display:none">
     <div class="topbar">
-      <div id="topAv" class="top-av" onclick="openProfileSheet()">V</div>
+      <div class="brand-lockup">
+        <div id="topAv" class="top-av" onclick="openProfileSheet()">V</div>
+        <img id="brandWordmark" class="brand-wm" alt="volna" />
+      </div>
       <div id="topModePill" class="top-pill">Моя волна</div>
-      <div class="row" style="gap:6px">
+      <div class="row" style="gap:5px;flex-wrap:nowrap">
+        <button class="icon-btn" id="themeToggleBtn" onclick="toggleAirTheme()" title="Сменить тему">☀</button>
         <button class="icon-btn" onclick="openEqSheet()" aria-label="Эквалайзер" title="Эквалайзер и скорость">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
         </button>
         <button class="icon-btn" onclick="openSourcesSheet()" aria-label="Площадки и вкусы" title="Площадки и вкусы">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
         <button class="icon-btn" onclick="openLeaderboard()" aria-label="Лидерборд" title="Лидерборд">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
         </button>
       </div>
     </div>
 
     <div class="main-scroll" id="mainScroll">
       <!-- TAB: HOME -->
-      <section id="tab-home" style="display:flex;flex-direction:column;gap:20px">
-        <div class="wave-hero">
+      <section id="tab-home" style="display:flex;flex-direction:column;gap:18px">
+        <div class="wave-hero" id="waveHero">
           <canvas id="waveCanvas"></canvas>
-          <div class="wave-head">
-            <div class="wave-kicker">Бесконечный поток</div>
-            <div id="waveTitle" class="wave-title"><span class="serif-it">Моя волна</span></div>
+          <div class="wave-top-row">
+            <div class="wave-kicker"><div class="eq"><i></i><i></i><i></i><i></i><i></i></div><span>VOLNA AIR · LIVE</span></div>
+            <span class="src-tag" id="waveSrcTag" style="color:#fff;border-color:rgba(255,255,255,0.25)">WAVE</span>
           </div>
-          <div class="wave-center">
-            <img id="waveArt" class="wave-art" alt="" />
-            <button id="wavePlayBtn" class="wave-play-btn" onclick="onWaveBigPlay()" aria-label="Играть Мою волну">
-              <svg id="wavePlaySvg" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+
+          <div class="jewel" onclick="curTrack?openFsPlayer():onWaveBigPlay()">
+            <div class="laser"><i></i></div>
+            <div class="box"><i id="jewelCover"></i></div>
+          </div>
+          <img id="waveArt" style="display:none" alt="" />
+
+          <div class="wave-meta" onclick="curTrack?openFsPlayer():onWaveBigPlay()">
+            <div id="waveTrackName" class="wave-title">Моя волна</div>
+            <div id="waveTitle" class="wave-sub">Нажми ▶ чтобы запустить поток</div>
+          </div>
+
+          <div class="hero-controls">
+            <button class="hero-sub-btn" onclick="prevTrack()" aria-label="Назад">⏮</button>
+            <button id="wavePlayBtn" class="hero-round" onclick="onWaveBigPlay()" aria-label="Играть Мою волну">
+              <svg id="wavePlaySvg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
             </button>
+            <button class="hero-sub-btn" onclick="nextTrack()" aria-label="Вперёд">⏭</button>
           </div>
-          <div class="wave-track-pill" onclick="curTrack?openFsPlayer():onWaveBigPlay()">
-            <div id="waveTrackName" class="wave-track-name">Нажми ▶ чтобы запустить поток</div>
-            <span class="src-tag" id="waveSrcTag">WAVE</span>
-          </div>
+
           <div class="vibe-row" id="vibeRow">
             <button class="vibe-chip active" data-vibe="wave" onclick="selectVibe('wave',this)">Моя волна</button>
             <button class="vibe-chip" data-vibe="energetic" onclick="selectVibe('energetic',this)">Бодрая</button>
@@ -374,17 +443,14 @@
             <button class="vibe-chip" data-vibe="sad" onclick="selectVibe('sad',this)">Грустная</button>
             <button class="vibe-chip" data-vibe="phonk" onclick="selectVibe('phonk',this)">Фонк</button>
           </div>
-          <div class="wave-actions">
-            <button class="pill-btn" onclick="openSourcesSheet()">🎛 Площадки и артисты</button>
-            <button class="pill-btn" onclick="openEqSheet()">🎚 Эквалайзер</button>
-          </div>
-          <button id="pcResumePill" class="wave-track-pill" style="display:none;border-color:rgba(255,255,255,0.28)" onclick="resumeFromDesktop()">
-            <span id="pcResumeText" class="wave-track-name" style="font-size:12.5px">💻 Продолжить с ПК</span>
+
+          <button id="pcResumePill" class="wave-track-pill" style="display:none" onclick="resumeFromDesktop()">
+            <span id="pcResumeText" class="wave-track-name">💻 Продолжить с ПК</span>
             <span style="font-size:12px;font-weight:800">▶</span>
           </button>
         </div>
 
-        <!-- TOP CHART (Mimose Chart Style) -->
+        <!-- TOP CHART -->
         <div>
           <div class="sec-head">
             <h2>Топ <span class="serif-it">чарт</span></h2>
@@ -447,7 +513,6 @@
             <button class="pill-btn" onclick="joinJam(document.getElementById('jamCodeInput').value)">Войти</button>
           </div>
         </div>
-
         <div id="jamActiveCard" style="display:none;flex-direction:column;gap:12px">
           <div class="card">
             <div class="row-between">
@@ -455,16 +520,14 @@
                 <div style="font-size:12px;font-weight:800;letter-spacing:.08em">КОМНАТА <span id="jamRoomCode"></span></div>
                 <div id="jamConnStatus" class="muted">Подключение...</div>
               </div>
-              <button class="pill-btn" style="border-color:rgba(239,68,68,.5);color:#fca5a5" onclick="leaveJam()">Выйти</button>
+              <button class="pill-btn" style="border-color:rgba(239,68,68,.5);color:#ef4444" onclick="leaveJam()">Выйти</button>
             </div>
             <div id="jamMembersRow" class="row"></div>
           </div>
-
           <div class="card">
             <div style="font-size:15px;font-weight:800">Очередь (<span id="jamQueueCount">0</span>)</div>
             <div id="jamQueueList" class="track-list"><div class="muted">Добавляй треки кнопкой + Jam</div></div>
           </div>
-
           <div class="card">
             <div style="font-size:15px;font-weight:800">Чат комнаты</div>
             <div id="jamChatBox" class="chat-box"></div>
@@ -513,7 +576,6 @@
           <input id="remSeek" class="fs-range" type="range" min="0" max="100" value="0" onchange="sendRemote('seek', Number(this.value))" />
           <div class="row-between muted"><span id="remPos">0:00</span><span id="remDur">0:00</span></div>
         </div>
-
         <div class="card">
           <div class="remote-grid">
             <button class="rem-btn" onclick="sendRemote('prev')"><svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg><span>Назад</span></button>
@@ -525,7 +587,7 @@
           </div>
           <div style="margin-top:6px">
             <div class="row-between muted" style="margin-bottom:4px"><span>Громкость ПК</span><span id="remVolLbl">100%</span></div>
-            <input id="remVol" class="fs-range" type="range" min="0" max="100" value="100" oninput="document.getElementById('remVolLbl').textContent=this.value+'%'\" onchange="sendRemote('volume', Number(this.value)/100)" />
+            <input id="remVol" class="fs-range" type="range" min="0" max="100" value="100" oninput="document.getElementById('remVolLbl').textContent=this.value+'%'" onchange="sendRemote('volume', Number(this.value)/100)" />
           </div>
         </div>
       </section>
@@ -569,10 +631,10 @@
     </nav>
   </div>
 
-  <!-- Fullscreen Player -->
+  <!-- Fullscreen Live Stage Player -->
   <div id="fsSheet" class="fs-sheet">
     <div id="fsBg" class="fs-bg"></div>
-    <div class="fs-fg">
+    <div id="fsStageBody" class="fs-fg" data-scene="0">
       <div class="row-between">
         <button class="pill-btn" onclick="closeFsPlayer()">⌄ Свернуть</button>
         <div class="src-tag" id="fsSrcBadge">VOLNA</div>
@@ -581,9 +643,24 @@
           <button class="pill-btn" id="fsAddJamBtn" style="display:none" onclick="if(curTrack)sendJamQueueAdd(curTrack)">+ Jam</button>
         </div>
       </div>
-      <img id="fsCover" class="fs-cover" alt="" />
+
+      <div class="row" style="justify-content:center;gap:6px">
+        <button class="pill-btn chosen" id="fsTabArt" onclick="setFsScene(0)">Обложка</button>
+        <button class="pill-btn" id="fsTabLyr" onclick="setFsScene(1)">Текст</button>
+      </div>
+
+      <div class="fs-disc-wrap">
+        <div class="miniDisc">
+          <div class="laser"><i></i></div>
+          <div class="box"><i id="miniDiscCover"></i></div>
+        </div>
+      </div>
+      <img id="fsCover" style="display:none" alt="" />
+
+      <div id="lyricsBox" class="lyrics-box"><div class="muted">Текст загружается...</div></div>
+
       <div style="text-align:center">
-        <div id="fsTitle" style="font-size:20px;font-weight:900">Трек</div>
+        <div id="fsTitle" style="font-size:21px;font-weight:900">Трек</div>
         <div id="fsArtist" class="muted" style="font-size:14px;margin-top:2px">Исполнитель</div>
       </div>
       <div>
@@ -595,7 +672,6 @@
         <button class="fs-btn big" id="fsPlayBtn" onclick="togglePlay()">▶</button>
         <button class="fs-btn" onclick="nextTrack()">⏭</button>
       </div>
-      <div id="lyricsBox" class="lyrics-box"><div class="muted">Текст загружается...</div></div>
     </div>
   </div>
 
@@ -628,24 +704,12 @@
         </div>
         <button class="pill-btn" onclick="closeSourcesSheet()">✕</button>
       </div>
-
       <div style="font-size:13px;font-weight:800;margin-top:4px">Площадки</div>
-      <div class="switch-row">
-        <div><b>SoundCloud</b><div class="muted">Треки, ремиксы и фонк</div></div>
-        <button id="swSc" class="switch on" onclick="toggleSource('soundcloud')"></button>
-      </div>
-      <div class="switch-row">
-        <div><b>Яндекс Музыка</b><div class="muted">Синхронизированные лайки и волна</div></div>
-        <button id="swYa" class="switch on" onclick="toggleSource('yandex')"></button>
-      </div>
-      <div class="switch-row">
-        <div><b>Spotify</b><div class="muted">Синхронизированные лайки и волна</div></div>
-        <button id="swSp" class="switch on" onclick="toggleSource('spotify')"></button>
-      </div>
-
+      <div class="switch-row"><div><b>SoundCloud</b><div class="muted">Треки, ремиксы и фонк</div></div><button id="swSc" class="switch on" onclick="toggleSource('soundcloud')"></button></div>
+      <div class="switch-row"><div><b>Яндекс Музыка</b><div class="muted">Синхронизированные лайки и волна</div></div><button id="swYa" class="switch on" onclick="toggleSource('yandex')"></button></div>
+      <div class="switch-row"><div><b>Spotify</b><div class="muted">Синхронизированные лайки и волна</div></div><button id="swSp" class="switch on" onclick="toggleSource('spotify')"></button></div>
       <div style="font-size:13px;font-weight:800;margin-top:4px">Любимые жанры</div>
       <div id="genrePicker" class="row"></div>
-
       <div style="font-size:13px;font-weight:800;margin-top:4px">Ваши <span class="serif-it">любимые артисты</span></div>
       <div class="row" style="flex-wrap:nowrap">
         <input id="artistSearchInp" placeholder="Найти артиста..." onkeydown="if(event.key==='Enter')searchFavArtists()" />
@@ -679,7 +743,7 @@
       </div>
       <div id="eqSliders" style="display:flex;flex-direction:column;gap:8px"></div>
       <div class="switch-row">
-        <div><b>WebAudio Эквалайзер</b><div class="muted">Включает обработку частот (может требовать перезапуск трека)</div></div>
+        <div><b>WebAudio Эквалайзер</b><div class="muted">Обработка частот (может требовать перезапуск трека)</div></div>
         <button id="swEq" class="switch" onclick="toggleEqEnabled()"></button>
       </div>
     </div>
@@ -703,8 +767,8 @@
       <button class="pill-btn" onclick="closeProfileSheet();openSourcesSheet()">🎛 Площадки и вкусы</button>
       <button class="pill-btn" onclick="closeProfileSheet();openEqSheet()">🎚 Эквалайзер и скорость</button>
       <button class="pill-btn" onclick="closeProfileSheet();openBugSheet()">🐛 Сообщить о проблеме</button>
-      <button class="pill-btn" style="border-color:rgba(239,68,68,.5);color:#fca5a5" onclick="logout()">Выйти из аккаунта</button>
-      <button id="meDeleteBtn" class="pill-btn" style="border-color:rgba(239,68,68,.65);background:rgba(239,68,68,.15);color:#fca5a5" onclick="deleteMobileAccount()">🗑️ Удалить аккаунт Volna ID</button>
+      <button class="pill-btn" style="border-color:rgba(239,68,68,.5);color:#ef4444" onclick="logout()">Выйти из аккаунта</button>
+      <button id="meDeleteBtn" class="pill-btn" style="border-color:rgba(239,68,68,.65);background:rgba(239,68,68,.12);color:#ef4444" onclick="deleteMobileAccount()">🗑️ Удалить аккаунт Volna ID</button>
     </div>
   </div>
 
@@ -770,7 +834,7 @@
         <div id="bugTicketChat" style="display:none;flex-direction:column;gap:8px">
           <div class="row-between">
             <button class="pill-btn" onclick="backToBugTickets()">← К тикетам</button>
-            <button class="pill-btn" id="bugCloseTicketBtn" style="border-color:rgba(239,68,68,.5);color:#fca5a5" onclick="closeCurrentBugTicket()">Закрыть тикет</button>
+            <button class="pill-btn" id="bugCloseTicketBtn" style="border-color:rgba(239,68,68,.5);color:#ef4444" onclick="closeCurrentBugTicket()">Закрыть тикет</button>
           </div>
           <div id="bugTicketHead" class="muted"></div>
           <div id="bugTicketMsgs" class="chat-box"></div>
@@ -787,7 +851,34 @@
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-24-v12';
+
+const WM_DARK = "data:image/webp;base64,UklGRnQSAABXRUJQVlA4IGgSAAAQVgCdASoYAV0APlUmj0WjoiEUKt4kOAVEsQBlOELV68YEXNfE2fZP8345j4//H9SH6L9gXnm/uv6l/3A/bD3uPTN/p/UK/xXUr+hf0sX9k/6v7ge2p1+mW68QfJR7r/cc4z+W/lLID9UvPn8p/efQF/G/6T/ofRmaM/l/Qa76f7LkO4KDxcvHvYG8mb/B/9/+V9Kn53/ov2M+BD+Y/2zrmsCRu+w2RkzJkF3+W4aNrKAweLl1nUDUqgRwOYYOGIic3IgpeOBUDGfG7Hgkp4fBWm36bSbfrE8Z6XYvBgY5yIsNxWlb7Ytoxd5f+SHgB3ffMaUbLo1kkQQASZVt32rKEF2su2tqCnrGS3HM64bfcISz71RUzi063bX/NK4Ex1Fh+5xcUJHSepNXIYCZAydyJ5Og5Bo03uqAnB+JTVy/GYLRbRbsKzqHSoNWP7JQHy67qZpsSOB/7ZlRJcl9ivIIZ8mM4jpjd+aL8DWFj2r9nvKLGIPfI2YjM/+6dXRo68Qrsl28p7ANay66wgEUm8oPsDB6695u97u11iKl1zYNC3G0vfHm3oVupWrNLP6fCd2ccvKOEjINhsexr4PWfwy/Di8IFTT8BvGxn4ogbxWlbgisr3WvJSMY2Xl1CO5SAdqIRs3XPOiDifhWq7YCCqr8dYwTkz8BWsMJ5HQ37HxuKWcrlO03dyvg1AXEKQkKpOdkeYX03300hOH8+Xk+CVuo7bOT0/CMPN8nkuebS485Yd5rrTgkcJ2cYOPxkgjzkZQ+wof0033qIARDWRh3xTetGVxyJly580/BqSmWlk8OXLhDj5OC1SgmxN0/NhEuGxG5Vs31PWpKBOA0GrTMyLL9+ucVWP1tqE6EuH9ZMkQwzCNo0utqx6aL9jcbzJikf7L5kD7hC69d5B8JPVmTO5qTsU40e/nDrMYAAP7/PzPwytgo84XM3MhljK5RJsq/FlpJjhMCZN5Yjlr1KPQKbDMsFGcp52frXsQyaaBFtnJKXgZpEif/s4ecDg/zJLYevLhegfyz/rupD6pKPwPi5MpqdKtAqg74XtQqOlZ4djV5lVd7Y9IkghfCp7azUEWKvpCof0G9rn6eNZ9JjTjD/F0TwnYDmNLJ1o2mPAM+Vdv43f7z2vciFjM8v+pC+9yWxULqzL3Y4eFs2JcZow/adS6IKs1YFbfnLM5kuL9sIgvV4Ra10/trUGbCPAzHfirVdbqw203c4xeXjQhBGbFg3s/w1snHaRflOUQfG9f1OkCT8TiQ1/7NZRWYJ5uBEZRkzSXhoBvPlxXzIZ5k1eMNfJJiAgUEDgYKghZzfY0d0XtORi6jb3PWqAHuzlifvWJjNw/6OSu1lcsssXBv2UIcHuP0GnuU16eIGAllzKMmNYWjET2Oglp7863kwCHh6tyc1e7/myVxAADJ9+vzLqF/5MKxxqaiSVmWyQ3DwXYrJ9m5gFeSOV0GuFtxYnYSjkq1ENilWAsinrfNLI0ZZE+DwuvwHfyuEvLu+2QbIYuTSqvcUgLWoliixx9O03k8NU+WauBeXMz/jPKTBUJ22HsXdMcHsZ+cAHKhJRSkUnKCIlpjqBriQcQY0D4gnQaT8lIlKgKpS34EEsp3IadsDiuxSIz41l7nQE0GYFnqYTpABgVwZZl5zkJuO8IguwNicSvP44RPDetOoXqAU/Bvdta+CXBhUbLSDpbfzm/MYlJ2sA1hR3VEUTruWqrgIY1B3tEc+2x9D5jw7Nvv+TfYYt/X+p3DHeoec0Qy1MR20PgWxQRa+jnP45cq4J3PzbsqOxJR19CqFyHE4xgp/z/lzlIT1Llu8UN6JLNqHRouIBaqzHkbxOZk9kJHKVAD7N8f/GeUo3Jn3uArGhOJNt0ADWEFfbj/dRyCzVip70VBB+LFIF7YWdKfo8caSUiVmC2rgkD30KKA0e/qx36wypxcHWL2DUHeEUHPZKMVg5E+KI/qCxTR99XGRc+T9Ip3svUq/lRDS5/BSQ/mOP/Jk1kq+9eGQ5gI36OmYeH0lLZCTF3QGMvsAQGbDWIc8Gz9HCiTyWOxqmKy4pcLXJLCGQuDomFZvwOcP1wnqW5gD6wlCcUx1Y27szlNcYujWB+ZGqRe3fCXocDkQ2HUkgDnZSTJ0NlCx03Klv4Swya7twGecFCRRVJEHYZqX2aUG3XHVoLZ8BX9VOs+rdW2H9nuCWcOdilhaPquevFPbz1KMzYk6Wr0Yr6h1FVtjB9BH21B1Nqb5UQfYB6TJ/dT/yX81XLWej1Am6e1IlIuLi9a37kYFRMgCR7xbIMETV5tpajqw4frBLLTxhM2Besbd1EwnONyKZD1MQyGdeg8nnYgoGSg/eL6rMSGLjAxpGl4rCIxBT7ycX/NrvvyKFDgtfMIa0uCgVyUuRIYARhm6zw8Dsqb/CWorGdnQA/pR1RuN0Lw/diY6PEzZzzqz3Tn0VTleuf90CkVSj0ZGw3EI9Q0WrRNt88alhU6gBUijqD6B8EYj1Oa2A9QBOARjRHNdz+r5O3oxXVMRIVbAqoFRBMkNhHK3KEHTsa984lfCmdlkA7wdWYuj2tUmmu2Zb9Ds3a9k3WayR+hJu85fP6r53hKno6tNbdTbjNLK7c9bS6njiR522pQKt4FsM0MM7daWqj5hjq9srn0KYqqJSIOJeH8UpWkIovbWYq7WQMNDT9eHqq2Nt9QZ81d8RivKf7UhYJDoJtSKqp6AOyiVGp9Pptxd//K7CAtBOffoDRKF+iNDpmprfWEIgtD0pcauXbtQj4649lc5j+ok68wIX3UXwBiiah8y0FiinFZ6u4hTRr4oXdVP4ku95BCH44hdyhcRQqbWjGOpBtDhECxYj+nWS20LH5MLchRjv78UgaGVE0Mjh7Xy1bLjt3rssj1KGB2faiZ7d8ZwuZC8O8kASiJnzc1m/hvnkhACOfln+Eez+zDzJBO4M/YdsE80Rvhanl8S6RNOzfRskhwevW9XJeP/AAYgWAzJ3Mq1Qfz6NUKC424YKKDPXTASWuHjIi+qmBa+PW/vU9fIgm4BdHIZxQ9u6zEr1U5RazIuLEi3Q++LXmnpQRWVeWg3cTtQqJ7BVDhNR0rQhJe7bwYjOAxRiz0cHSNvGO5DbZ8BuINC4WZ4YhPZyMzoH1F6VyqjsX0q4XMpW31ZEULUi+kDJdPkqOlNRZqyGACLa4K70Bx5gtKa/U8vzZBqQUzO3WDjjbRRsfMzBlB3fdpRUbUtUBQoXrtDZqxs+pFfo0QOHFtkXlekRDin/FNaO991zRuxFp3/ZDjKsqXn+YZwVK+xAgsU/rVYp4S09XjnYYQhTbCnQpZSPfq4MqG2tcpygRGfYrkqg5+BamWNwhWlP3cvrbaqv8UyIdTPVb7/v9cAOBWZxYXDuJCyuBVEaXFDM5M1G/5JMHi/rsiah1uO1UN61sXJLX/p/hFWft56P8MT/+BcNO2WzBDxSK+viAvwzF/0WZV6UIk+o7YNreuT/pLQRvg5f7wbfnb2axQ0LMgI8fbj5UZ+hpT8dNX697GleQ+Ic2mHIcBFRUcYz2UvVyO42xOR+/sp3D6wq3AQ4brgZeEjaf85ymrVZTLBZiSxSXWPbtNGDt9YENQI8Z+eofRJFudaBuOU/IGYLf+miFpfIquuKjbnwWtD6YYsNNvI2h54gmuClLk6BxVkbdhKKSEgflkRw53B2+tRZFn5n0X5rNbMCCqDpnNGIDV2wDddnG0rDQyMn4LIzntD5CyW8cnCWGfFUcxso0iqJOemBSQcWiKTlf6LZn5vc83pv0P5OSZdeOl6YG4hRPMkbOaX+DVFhuQ1d3Whs7lrjPiqiO5FqBHGHytCWWV5syySoU2/bDKj1vJHG/qIz4zhUeiXeNGzWEvyX+qHqObNZzSck5RfHzDDeqp9s9QymBHi0NZ80fju4rBNApuIfXPkh3puzeVuw4qSB6Vj5nseRQgrZvmjuB+JXjoCtofPOK4VSZv7gftVneP0vxmRKkNdAkXm9OpqnnncydKrs6zL8jst99PLSfE0ZCDgfJhZU+6Qt4eFCQBGI/0TPuQhU+k/Mn7dWfADpE9k+V5+r+imeMpE+Na3Xg8+FypnjZjl/n+pXpa0cHI3r/urOhveuEKBCyJtP8C21tf8cBnlb3yHpVOzoPGs8QQumWllzvWJ29WNtGDfu8wsXJWL1PwSQ/ftHDvfO9o6EVqlrmNTNXRXZcWnpHvBH7aTKP5+r/q1v+4TMi+p//hGslzgC/QfHtOzRUGun/x1/X91dI3zHrXwH3xcUoqN2xOj9DUFlxoc6t1On21HLifH25CGcMdjE4eGMVDQYk5lYBPzsPM2cEzEyw1W5eok9ugsOmtlDuaZhRfNa+pxjKTE1WwK3CPvOMsEVuPg7sJeGEi4lNUf1bC0iAAgzGHUkMjLY+5HNK6ZXryqTAZ+5ODZiUjYdiTbkSj/MtpQDZBKuona/EJlcqEGOxV4Sv5ysgLH8ai7Epxjaf4IR/FjGL2TPvHx0aoQhHe2Kbmk1/G9r1G69N2XR6c3MZrcRZSHDDtRQUvMRm3FodRistuH/FODl55a863em+1s3QsAN05j+/p/Zf+0HX5x73/0JGegazu+59/5HknbcmwIQJonvOT3B7nFEVDpKBHXdC31L/SA7Phiyu7gT7o8MXRolN40XEIUA/8LziPctlP7HXXjRxQuxV8/dkxlAyRii7E3TebaQSr7+6aTfL0XSo+HYn8LENoRLlp/6ztiO7eDy/8P+gLitH+PvXIgSSW84GVe7l/6bnuqG919TKFaMZlu+pkbeNy0VCfxnMmQgIwfB4BOEvM2A418bRyHnI5io89IXQhL4gf0cqJWV+DjFnfo0HaMEf3Ppl/x7Nbg6//L3w+purbIur621+e1MBj9uWXgUb0w4ryiWKZYX9gFKUDVgsr3waqjjFljssAlTd99PzGXbgeP4OuoZxwYRPHDoPU7oQ6vSkSA4w1JdwVHdCfCGHfZmO7nByUKFUgL8aW/6pitfO1bG/eRuXm2E17qbd+j2kxksfrUJeJw4HH1iQtrxK0gMyskBMa5pVMXNhHMJdOdI5Sr91O5viVG5SE0uBXrO+gFjH9+rCUEiDKdIlONPgLxp9nyeOTvSXw/M3qNJxl3T+A+jnGTPkXzJ6+KgbHY500QQLAJcMDtk2oIlzOZnCWoZvTkcOpwl0uDAzlAjTLtPPQE1GP5vVf+0/Ex0U1oRRmytgUP/tPznTbAoO/FJPQlts4tHrpmj9rcTQvYM8CSDgvcLv5OhMTuTx+i41vjBUodG8BhJebNLVl+WgjgkwlgFEbXSWTUjfUr+iAK4Z1n3+yvPino0tyNl3p92HuISh2gXiUNAsDw4vPiBGSk59q2Emgamypw0QPEp4g0aLnVcL6IMMunqqJmoRqM+hOAjLZ0RRCufpmuWxV8XcBXDHfsu/SlSF9bO7qI+wIJYxQdbM00BmRvCfSBb/QTXHckzYtWnEP/R7fhSLdBNujFXXnB26apNw2UDCDi/YxTS1Y1lSz9+AfFOyP6BkUWA1dVLm0yHZnMJFkFzb3Nk1tiukMgl2RpFbUL+gaxvMg1vC4MdISRGW0eRtAn0EvnwOOi+b4eE8Nu6HGnZTe+7Nm8i0ZAXighGN8KXU2TEAfxEz9hVnTZWYrYGYZWsaruAIjIj3LQbEf5IOPBy3LYrM54Vx+7WNTLlYRpOL4u453ufOk1a5l21RC3pVxMUT+utr93zWlSJGM65H0mHyzIPXCuBcgLhzSX2LXIUUPuAZxq6rlN/6SdJiR4mMQmKfVcK71XxqeKAVpKZNvX9z8Vd+f2EjvxfNZy3YM+N493KtyAYuj9aQKtkGPdkGkMn/x4KcLK+OudjUgEykuhZdtR9tckGUTs1IwgtzxriAZq380qPyELn+7EWl8a+rvVQ4AB0tQt2fIAzoFUJ/hhQqW8DRB2O8B8PZoiAG59Wq7bn2Cr8JnI60z2lPeabxJCa0gg9hH4q82dlGSHNqaLyHMxoKgA37SXx2gWfkuM9MyBSXt5S0Mlu+Z+6SWDFgcSMzKtjGgZ8NSG2WQNOUxRuMiP+dsl7AVJgqxqMS1v8HL0uM+GIDig4/Dgv/xDd322BnKOMRmvirGdbpWaQOu3uVBnMEBa2p55TH3jZ8WCDokMUDsvMRBWQ+ewjnbCIA0vx2soAxwp/sMTDCDnDZaJw93wUh0GSoWzNpPE23rwfbyUro/mAdnLusS0TY/eD9kexfcdsanm2gZ7dkuzHLIw1VLDTXzVtLwHayMp6tnA7oZaSw4hxYNuPP9mKCfqNI4rAAAAA==";
+const WM_LIGHT = "data:image/webp;base64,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";
+function applyAirTheme(mode){
+  const isDark = mode !== 'light';
+  document.body.classList.toggle('dark', isDark);
+  localStorage.setItem('volna_air_theme', isDark ? 'dark' : 'light');
+  const wm = document.getElementById('brandWordmark');
+  if(wm) wm.src = isDark ? WM_DARK : WM_LIGHT;
+  const awm = document.getElementById('authWordmark');
+  if(awm) awm.src = isDark ? WM_DARK : WM_LIGHT;
+  const btn = document.getElementById('themeToggleBtn');
+  if(btn) btn.textContent = isDark ? '☀' : '☾';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if(meta) meta.setAttribute('content', isDark ? '#101014' : '#f6f5f4');
+}
+function toggleAirTheme(){
+  applyAirTheme(document.body.classList.contains('dark') ? 'light' : 'dark');
+}
+function setFsScene(idx){
+  const fg = document.getElementById('fsStageBody');
+  if(!fg) return;
+  fg.setAttribute('data-scene', String(idx));
+  document.getElementById('fsTabArt')?.classList.toggle('chosen', idx===0);
+  document.getElementById('fsTabLyr')?.classList.toggle('chosen', idx===1);
+}
+
+const APP_VER = '2026-12-25-v13';
 const TOKEN_KEY = 'volna_mobile_jwt';
 
 let __checkingAppVer = false;
@@ -1460,6 +1551,15 @@ function updatePlayerUI(){
   const wa=document.getElementById('waveArt');
   if(curTrack.cover_url){wa.src=curTrack.cover_url;wa.classList.add('show')}else wa.classList.remove('show');
   document.getElementById('wavePlaySvg').innerHTML=playing?'<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>':'<polygon points="7,4 20,12 7,20"/>';
+  const heroEl = document.getElementById('waveHero');
+  if(heroEl) heroEl.classList.toggle('playing', playing);
+  const fsBody = document.getElementById('fsStageBody');
+  if(fsBody) fsBody.classList.toggle('playing', playing);
+  const jc = document.getElementById('jewelCover');
+  if(jc) jc.style.backgroundImage = curTrack.cover_url ? `url("${curTrack.cover_url}")` : 'linear-gradient(135deg,#23316d,#101014)';
+  const mdc = document.getElementById('miniDiscCover');
+  if(mdc) mdc.style.backgroundImage = curTrack.cover_url ? `url("${curTrack.cover_url}")` : 'linear-gradient(135deg,#23316d,#101014)';
+
   const ico=playing?'⏸':'▶';
   document.getElementById('miniPlayBtn').textContent=ico;
   document.getElementById('fsPlayBtn').textContent=ico;
@@ -1848,6 +1948,7 @@ function switchTab(name){
 window.addEventListener('error',(e)=>{try{toast('Ошибка: '+(e.message||'UI'))}catch{}});
 window.addEventListener('unhandledrejection',(e)=>{try{console.error(e.reason)}catch{}});
 
+applyAirTheme(localStorage.getItem('volna_air_theme') || 'dark');
 (async function init(){
   const p=new URLSearchParams(location.search),t=p.get('token');
   if(t){token=t;localStorage.setItem(TOKEN_KEY,t);history.replaceState({},'','/app')}
