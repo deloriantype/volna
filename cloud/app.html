@@ -583,6 +583,7 @@
         <button class="pill-btn" onclick="closeProfileSheet()">✕</button>
       </div>
       <div id="meBadges" class="row"></div>
+      <button class="pill-btn" onclick="closeProfileSheet();openBugSheet()">🐛 Сообщить о проблеме</button>
       <button class="pill-btn" style="border-color:rgba(239,68,68,.5);color:#fca5a5" onclick="logout()">Выйти из аккаунта</button>
     </div>
   </div>
@@ -616,11 +617,57 @@
     </div>
   </div>
 
+  <!-- Bug Report & Support Tickets Sheet -->
+  <div id="bugSheet" class="sheet-bg" onclick="closeBugSheet()">
+    <div class="sheet" onclick="event.stopPropagation()">
+      <div class="row-between">
+        <b>🐛 Поддержка и баг-репорт</b>
+        <button class="pill-btn" onclick="closeBugSheet()">✕</button>
+      </div>
+      <div class="row">
+        <button class="pill-btn cta" id="bugTabNewBtn" onclick="switchBugTab('new')">Новый репорт</button>
+        <button class="pill-btn" id="bugTabTicketsBtn" onclick="switchBugTab('tickets')">Мои тикеты</button>
+      </div>
+      <div id="bugTabNew" style="display:flex;flex-direction:column;gap:10px">
+        <select id="bugCat">
+          <option value="Баг / Ошибка">Баг / Ошибка</option>
+          <option value="Звук / Плеер">Звук / Плеер</option>
+          <option value="Volna Jam">Volna Jam</option>
+          <option value="Remote ПК">Remote ПК</option>
+          <option value="Идея / Предложение">Идея / Предложение</option>
+        </select>
+        <textarea id="bugMsg" rows="4" placeholder="Опиши проблему..." style="width:100%;padding:12px 14px;border-radius:14px;border:1px solid var(--border);background:var(--surface2);color:#fff;font-size:15px;font-family:inherit;resize:vertical;outline:none"></textarea>
+        <input id="bugContact" placeholder="Telegram @username (необязательно)" />
+        <label class="pill-btn" style="justify-content:center">
+          📷 Прикрепить скриншоты (до 3)
+          <input id="bugFiles" type="file" accept="image/*" multiple style="display:none" onchange="onBugFilesChange(this)" />
+        </label>
+        <div id="bugThumbs" class="row" style="gap:8px"></div>
+        <button class="pill-btn cta" id="bugSendBtn" style="padding:12px" onclick="submitBugReport()">Отправить репорт</button>
+      </div>
+      <div id="bugTabTickets" style="display:none;flex-direction:column;gap:10px">
+        <div id="bugTicketList" class="track-list"><div class="muted">Загрузка...</div></div>
+        <div id="bugTicketChat" style="display:none;flex-direction:column;gap:8px">
+          <div class="row-between">
+            <button class="pill-btn" onclick="backToBugTickets()">← К тикетам</button>
+            <button class="pill-btn" id="bugCloseTicketBtn" style="border-color:rgba(239,68,68,.5);color:#fca5a5" onclick="closeCurrentBugTicket()">Закрыть тикет</button>
+          </div>
+          <div id="bugTicketHead" class="muted"></div>
+          <div id="bugTicketMsgs" class="chat-box"></div>
+          <div id="bugTicketReplyBar" class="row" style="flex-wrap:nowrap">
+            <input id="bugReplyInput" placeholder="Ответить..." onkeydown="if(event.key==='Enter')sendBugReply()" />
+            <button class="pill-btn cta" onclick="sendBugReply()">➤</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <audio id="audioEl" playsinline webkit-playsinline preload="auto"></audio>
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-24-v6';
+const APP_VER = '2026-12-24-v7';
 const TOKEN_KEY = 'volna_mobile_jwt';
 
 let __checkingAppVer = false;
@@ -1117,6 +1164,10 @@ function connectLiveHub(){
         if(msg.jamCode&&msg.jamCode!==jamCode){joinJam(msg.jamCode,{auto:true});toast('🎧 Синхронизирован Jam '+msg.jamCode)}
         else if(!msg.jamCode&&jamCode){leaveJam(true,{fromSync:true});toast('Jam завершён на другом устройстве')}
       }
+      else if(msg.type==='ticket_message'){
+        toast('🛟 Ответ поддержки по тикету');
+        if(activeBugTicket&&activeBugTicket.id===msg.ticket_id) openBugTicket(activeBugTicket.id);
+      }
       else if(msg.type==='dm'&&msg.message){
         const m=msg.message;
         if(activeDmUser&&activeDmUser.id===m.from_id){appendDmMessage(m)}
@@ -1320,6 +1371,143 @@ async function sendRemote(action, value){
     const d=await api('/me/remote/cmd',{method:'POST',body:JSON.stringify({action,value})});
     if(!d.delivered)toast('ПК-клиент не подключён к LiveHub (проверь Volna на ПК)');
     else setTimeout(pollRemoteState,250);
+  }catch(e){toast(e.message)}
+}
+
+// ── Bug Report & Support Tickets ──
+let bugScreenshots=[];
+let activeBugTicket=null;
+function openBugSheet(){
+  document.getElementById('bugSheet').classList.add('open');
+  switchBugTab('new');
+}
+function closeBugSheet(){document.getElementById('bugSheet').classList.remove('open')}
+function switchBugTab(tab){
+  document.getElementById('bugTabNewBtn').classList.toggle('cta',tab==='new');
+  document.getElementById('bugTabTicketsBtn').classList.toggle('cta',tab==='tickets');
+  document.getElementById('bugTabNew').style.display=tab==='new'?'flex':'none';
+  document.getElementById('bugTabTickets').style.display=tab==='tickets'?'flex':'none';
+  if(tab==='tickets') loadBugTickets();
+}
+async function compressBugImg(file){
+  return new Promise((resolve)=>{
+    const r=new FileReader();
+    r.onload=()=>{
+      const img=new Image();
+      img.onload=()=>{
+        const maxSide=1200;
+        let w=img.width, h=img.height;
+        if(w>maxSide||h>maxSide){
+          const k=Math.min(maxSide/w,maxSide/h);
+          w=Math.round(w*k);h=Math.round(h*k);
+        }
+        const c=document.createElement('canvas');
+        c.width=w;c.height=h;
+        c.getContext('2d').drawImage(img,0,0,w,h);
+        resolve(c.toDataURL('image/jpeg',0.78));
+      };
+      img.onerror=()=>resolve('');
+      img.src=String(r.result||'');
+    };
+    r.onerror=()=>resolve('');
+    r.readAsDataURL(file);
+  });
+}
+async function onBugFilesChange(inp){
+  const files=[...(inp.files||[])].slice(0,3);
+  bugScreenshots=[];
+  for(const f of files){
+    const d=await compressBugImg(f);
+    if(d) bugScreenshots.push(d);
+  }
+  renderBugThumbs();
+  inp.value='';
+}
+function renderBugThumbs(){
+  document.getElementById('bugThumbs').innerHTML=bugScreenshots.map((src,i)=>
+    `<div style="position:relative;width:64px;height:64px">
+      <img src="${src}" style="width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid var(--border)" />
+      <button onclick="bugScreenshots.splice(${i},1);renderBugThumbs()" style="position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:none;background:#ef4444;color:#fff;font-size:11px;font-weight:800;cursor:pointer">✕</button>
+    </div>`
+  ).join('');
+}
+async function submitBugReport(){
+  const category=document.getElementById('bugCat').value;
+  const message=document.getElementById('bugMsg').value.trim();
+  const contact=document.getElementById('bugContact').value.trim();
+  if(!message){toast('Опиши проблему');return}
+  const btn=document.getElementById('bugSendBtn');
+  btn.disabled=true;btn.textContent='Отправка...';
+  try{
+    await api('/support/report',{method:'POST',body:JSON.stringify({
+      category,message,contact,
+      version:'WebApp '+APP_VER,
+      screenshots:bugScreenshots,
+      meta:{platform:'mobile_webapp',ua:navigator.userAgent,standalone:!!(window.navigator.standalone||matchMedia('(display-mode: standalone)').matches)}
+    })});
+    document.getElementById('bugMsg').value='';
+    bugScreenshots=[];renderBugThumbs();
+    toast('✅ Репорт отправлен в поддержку!');
+    switchBugTab('tickets');
+  }catch(e){toast(e.message)}finally{btn.disabled=false;btn.textContent='Отправить репорт'}
+}
+async function loadBugTickets(){
+  backToBugTickets();
+  const el=document.getElementById('bugTicketList');
+  el.innerHTML='<div class="muted">Загрузка...</div>';
+  try{
+    const d=await api('/support/tickets');
+    const list=d.tickets||[];
+    if(!list.length){el.innerHTML='<div class="muted">Тикетов пока нет</div>';return}
+    el.innerHTML=list.map(t=>`<div class="track-item" onclick="openBugTicket('${esc(t.id)}')">
+      <div class="t-info">
+        <div class="t-title">${t.status==='closed'?'⚫':'🟢'} ${esc(t.category)} <span class="muted">#${esc(t.id)}</span></div>
+        <div class="t-sub">${esc(t.message)}</div>
+      </div>
+      <span class="t-act">Открыть</span>
+    </div>`).join('');
+  }catch(e){el.innerHTML=`<div class="muted">${esc(e.message)}</div>`}
+}
+function backToBugTickets(){
+  activeBugTicket=null;
+  document.getElementById('bugTicketList').style.display='flex';
+  document.getElementById('bugTicketChat').style.display='none';
+}
+async function openBugTicket(tid){
+  document.getElementById('bugTicketList').style.display='none';
+  document.getElementById('bugTicketChat').style.display='flex';
+  const box=document.getElementById('bugTicketMsgs');
+  box.innerHTML='<div class="muted">Загрузка...</div>';
+  try{
+    const d=await api('/support/tickets/'+encodeURIComponent(tid)+'/messages');
+    activeBugTicket=d.ticket;
+    document.getElementById('bugTicketHead').textContent=`#${d.ticket.id} • ${d.ticket.category} (${d.ticket.status==='closed'?'закрыт':'открыт'})`;
+    const isClosed=d.ticket.status==='closed';
+    document.getElementById('bugCloseTicketBtn').style.display=isClosed?'none':'inline-flex';
+    document.getElementById('bugTicketReplyBar').style.display=isClosed?'none':'flex';
+    box.innerHTML=(d.messages||[]).map(m=>{
+      const mine=m.sender_role==='user';
+      return `<div class="msg ${mine?'mine':''}"><div class="msg-meta" style="text-align:left;margin:0 0 2px">${esc(m.sender_name)}</div>${esc(m.text)}</div>`;
+    }).join('');
+    box.scrollTop=box.scrollHeight;
+  }catch(e){box.innerHTML=`<div class="muted">${esc(e.message)}</div>`}
+}
+async function sendBugReply(){
+  if(!activeBugTicket)return;
+  const inp=document.getElementById('bugReplyInput');
+  const text=inp.value.trim();if(!text)return;
+  inp.value='';
+  try{
+    await api('/support/tickets/'+encodeURIComponent(activeBugTicket.id)+'/messages',{method:'POST',body:JSON.stringify({text})});
+    await openBugTicket(activeBugTicket.id);
+  }catch(e){inp.value=text;toast(e.message)}
+}
+async function closeCurrentBugTicket(){
+  if(!activeBugTicket)return;
+  try{
+    await api('/support/tickets/'+encodeURIComponent(activeBugTicket.id)+'/close',{method:'POST',body:'{}'});
+    toast('Тикет закрыт');
+    await openBugTicket(activeBugTicket.id);
   }catch(e){toast(e.message)}
 }
 
