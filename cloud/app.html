@@ -620,7 +620,7 @@
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-24-v5';
+const APP_VER = '2026-12-24-v6';
 const TOKEN_KEY = 'volna_mobile_jwt';
 
 let __checkingAppVer = false;
@@ -672,6 +672,7 @@ let onlineMap = {};
 let openedPlTracks = [];
 let remoteTimer = null;
 let currentVibe = 'wave';
+let applyingJamRemote = false;
 
 const VIBE_QUERIES = {
   wave: '',
@@ -798,6 +799,7 @@ async function bootApp(){
     refreshAll();
     const hashJam=new URLSearchParams(location.search).get('jam');
     if(hashJam) joinJam(hashJam);
+    else if(d.active_jam_code&&!jamCode) joinJam(d.active_jam_code,{auto:true});
   }catch(e){
     const msg=String(e?.message||'');
     if(msg.includes('401')||msg.toLowerCase().includes('unauthorized')) logout();
@@ -1111,6 +1113,10 @@ function connectLiveHub(){
       if(msg.type==='presence_snapshot'&&msg.map){onlineMap={};for(const[k,v]of Object.entries(msg.map))onlineMap[k]={online:true,jamCode:v.jamCode||null};renderFriends()}
       else if(msg.type==='presence'&&msg.userId){onlineMap[msg.userId]={online:!!msg.online,jamCode:msg.jamCode||null};renderFriends()}
       else if(msg.type==='jam_invite'&&msg.code){toast(`${msg.from_name||'Друг'} зовёт в Jam ${msg.code}!`);if(confirm(`${msg.from_name||'Друг'} приглашает в Jam (${msg.code}). Войти?`))joinJam(msg.code)}
+      else if(msg.type==='self_jam_sync'){
+        if(msg.jamCode&&msg.jamCode!==jamCode){joinJam(msg.jamCode,{auto:true});toast('🎧 Синхронизирован Jam '+msg.jamCode)}
+        else if(!msg.jamCode&&jamCode){leaveJam(true,{fromSync:true});toast('Jam завершён на другом устройстве')}
+      }
       else if(msg.type==='dm'&&msg.message){
         const m=msg.message;
         if(activeDmUser&&activeDmUser.id===m.from_id){appendDmMessage(m)}
@@ -1133,9 +1139,10 @@ function updateDmBadge(){
 
 // ── Jam ──
 async function createJam(){try{const d=await api('/jam/create',{method:'POST',body:'{}'});if(d.code)joinJam(d.code)}catch(e){toast(e.message)}}
-function joinJam(code){
+function joinJam(code, opts={}){
   code=String(code||'').trim().toUpperCase();if(!code)return;
-  leaveJam(true);jamCode=code;
+  if(jamCode===code&&jamWs&&jamWs.readyState<=1)return;
+  leaveJam(true,{fromSync:true});jamCode=code;
   document.getElementById('jamJoinCard').style.display='none';
   document.getElementById('jamActiveCard').style.display='flex';
   document.getElementById('jamRoomCode').textContent=code;
@@ -1147,8 +1154,11 @@ function joinJam(code){
     document.getElementById('jamConnStatus').textContent='Подключено • синхронизация активна';
     clearInterval(jamPing);
     jamPing=setInterval(()=>{if(ws.readyState===1)ws.send(JSON.stringify({type:'ping',t:Date.now()}))},15000);
-    if(liveWs?.readyState===1)liveWs.send(JSON.stringify({type:'jam_status',jamCode:code}));
-    switchTab('jam');
+    if(liveWs?.readyState===1)liveWs.send(JSON.stringify({type:'jam_status',jamCode:code,syncSelf:!opts.auto}));
+    if(!opts.auto){
+      api('/me/jam',{method:'POST',body:JSON.stringify({code})}).catch(()=>{});
+      switchTab('jam');
+    }
     renderTrackList('likesList',myLikes.slice(0,25),'likes');
   };
   ws.onmessage=(ev)=>{
@@ -1158,26 +1168,29 @@ function joinJam(code){
       if(Array.isArray(m.queue)){jamQueue=m.queue;document.getElementById('jamQueueCount').textContent=jamQueue.length;renderTrackList('jamQueueList',jamQueue,'jamq')}
       if(m.type==='chat_history'&&Array.isArray(m.messages)){jamChat=m.messages;renderJamChat()}
       if(m.type==='chat'&&m.message){jamChat=[...jamChat.slice(-49),m.message];renderJamChat()}
-      if(m.type==='kicked'){toast('Тебя удалили из Jam');leaveJam(true)}
+      if(m.type==='kicked'){toast('Тебя удалили из Jam');leaveJam(true,{fromSync:true})}
       if(m.type==='state'&&m.track){
+        applyingJamRemote=true;
         if(!curTrack||curTrack.id!==m.track.id) playTrackFrom([m.track],0,true);
         if(typeof m.positionSec==='number'&&Math.abs((audio.currentTime||0)-m.positionSec)>2.5){try{audio.currentTime=m.positionSec}catch{}}
         if(m.isPlaying&&audio.paused) audio.play().catch(()=>{});
         if(!m.isPlaying&&!audio.paused) audio.pause();
+        setTimeout(()=>{applyingJamRemote=false},450);
       }
     }catch{}
   };
   ws.onclose=()=>{clearInterval(jamPing);if(jamCode===code)document.getElementById('jamConnStatus').textContent='Отключено'};
 }
-function leaveJam(silent){
+function leaveJam(silent, opts={}){
   jamCode='';if(jamWs){try{jamWs.close()}catch{};jamWs=null}
   clearInterval(jamPing);
   document.getElementById('jamJoinCard').style.display='flex';
   document.getElementById('jamActiveCard').style.display='none';
-  if(liveWs?.readyState===1)liveWs.send(JSON.stringify({type:'jam_status',jamCode:null}));
+  if(liveWs?.readyState===1)liveWs.send(JSON.stringify({type:'jam_status',jamCode:null,syncSelf:!silent&&!opts.fromSync}));
+  if(!silent&&!opts.fromSync) api('/me/jam',{method:'POST',body:JSON.stringify({code:null})}).catch(()=>{});
   if(!silent)toast('Вы вышли из Jam');
 }
-function sendJamState(track, isPlaying, positionSec){if(jamWs?.readyState===1&&track)jamWs.send(JSON.stringify({type:'state',track,isPlaying,positionSec:positionSec||0}))}
+function sendJamState(track, isPlaying, positionSec){if(!applyingJamRemote&&jamWs?.readyState===1&&track)jamWs.send(JSON.stringify({type:'sync_state',track,isPlaying,positionSec:positionSec||0}))}
 function sendJamQueueAdd(track){if(!jamCode||jamWs?.readyState!==1){toast('Сначала войди в Jam');return}jamWs.send(JSON.stringify({type:'jam_queue_add',track}));toast('Добавлено в очередь Jam')}
 function sendJamChat(){const inp=document.getElementById('jamChatInput');const txt=inp.value.trim();if(!txt||jamWs?.readyState!==1)return;jamWs.send(JSON.stringify({type:'chat',text:txt}));inp.value=''}
 function renderJamChat(){const box=document.getElementById('jamChatBox');box.innerHTML=jamChat.map(m=>`<div class="msg ${m.name===me?.username?'mine':''}"><div class="msg-meta" style="text-align:left;margin:0 0 2px">${esc(m.name)}</div>${esc(m.text)}</div>`).join('');box.scrollTop=box.scrollHeight}

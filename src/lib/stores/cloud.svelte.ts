@@ -412,12 +412,16 @@ class CloudStore {
         pending_remote_cmd?: { action?: string; value?: number } | null;
         mobile_playback?: { track: Track; positionSec: number; isPlaying: boolean; updatedAt: number } | null;
         dev_announcement?: { id?: string; title?: string; body?: string; url?: string; actionLabel?: string; ts?: number } | null;
+        active_jam_code?: string | null;
       }>('/me');
       this.user = res.user;
       if (res.pending_remote_cmd?.action) {
         void this.handleRemoteCommand(res.pending_remote_cmd.action, res.pending_remote_cmd.value);
       }
       this.mobilePlayback = res.mobile_playback?.track?.title ? res.mobile_playback : null;
+      if (res.active_jam_code && !this.jamCode && !this.jamManualLeave) {
+        this.connectJam(res.active_jam_code, false, false, true);
+      }
       const ann = res.dev_announcement;
       if (ann?.id && ann?.title) {
         const seenKey = 'volna_seen_ann_' + ann.id;
@@ -1246,6 +1250,18 @@ class CloudStore {
           this.handleTrollAndBan({ ...this.user, troll_cmd: msg.cmd });
         } else if (msg.type === 'refresh_me') {
           this.fetchMe();
+        } else if (msg.type === 'self_jam_sync') {
+          const code = typeof (msg as { jamCode?: string | null }).jamCode === 'string'
+            ? (msg as { jamCode?: string }).jamCode!.trim().toUpperCase()
+            : '';
+          if (code && code !== this.jamCode) {
+            this.jamManualLeave = false;
+            this.connectJam(code, false, false, true);
+            player.showToast(`🎧 Синхронизировано с Jam ${code}`);
+          } else if (!code && this.jamCode) {
+            this.leaveJam(true, true);
+            player.showToast('Jam завершён на другом устройстве');
+          }
         } else if (msg.type === 'presence_snapshot' && msg.map) {
           const next: Record<string, { online: boolean; jamCode: string | null }> = {};
           for (const [uid, st] of Object.entries(msg.map)) {
@@ -1423,9 +1439,9 @@ class CloudStore {
     this.pendingJamInvite = null;
   }
 
-  private sendLiveJamStatus(code: string | null) {
+  private sendLiveJamStatus(code: string | null, syncSelf = false) {
     if (this.liveWs && this.liveWs.readyState === WebSocket.OPEN) {
-      try { this.liveWs.send(JSON.stringify({ type: 'jam_status', jamCode: code })); } catch {}
+      try { this.liveWs.send(JSON.stringify({ type: 'jam_status', jamCode: code, syncSelf })); } catch {}
     }
   }
 
@@ -1523,9 +1539,12 @@ class CloudStore {
     this.connectJam(this.jamCode, this.jamIsHost, true);
   }
 
-  private connectJam(code: string, isHost: boolean, isReconnect = false) {
+  private connectJam(code: string, isHost: boolean, isReconnect = false, autoSync = false) {
+    if (!isReconnect && this.jamCode === code && this.ws && this.ws.readyState <= WebSocket.OPEN) {
+      return;
+    }
     if (!isReconnect) {
-      this.leaveJam(true);
+      this.leaveJam(true, true);
       this.jamBackoffMs = 1500;
     } else {
       this.clearJamTimers();
@@ -1541,7 +1560,7 @@ class CloudStore {
     this.jamCode = code;
     this.jamIsHost = isHost;
     this.jamError = '';
-    if (!isReconnect) this.jamDrawerOpen = true;
+    if (!isReconnect && !autoSync) this.jamDrawerOpen = true;
 
     let ws: WebSocket;
     try {
@@ -1587,7 +1606,10 @@ class CloudStore {
       if (!isReconnect) {
         player.showToast(`Volna Jam подключён (${code})`);
       }
-      this.sendLiveJamStatus(code);
+      this.sendLiveJamStatus(code, !autoSync);
+      if (!autoSync) {
+        this.req('/me/jam', { method: 'POST', body: JSON.stringify({ code }) }).catch(() => {});
+      }
       invoke('set_discord_rpc_jam', { jamUrl: this.getJamShareUrl(code) }).catch(() => {});
       if (this.jamIsHost && player.currentTrack) {
         this.sendJamStateNow();
@@ -2279,14 +2301,14 @@ class CloudStore {
     this.ws.send(JSON.stringify({ type: 'jam_queue_clear' }));
   }
 
-  leaveJam(silent = false) {
+  leaveJam(silent = false, fromSync = false) {
     this.stopJamCreatorMic();
     if (this.jamRemoteAudio) {
       try { this.jamRemoteAudio.pause(); this.jamRemoteAudio.srcObject = null; } catch {}
       this.jamRemoteAudio = null;
     }
     this.jamSpeakerName = '';
-    this.jamManualLeave = true;
+    this.jamManualLeave = !fromSync;
     this.clearJamTimers();
     this.pendingRemoteState = null;
     this.remoteApplyRunning = false;
@@ -2309,7 +2331,10 @@ class CloudStore {
     this.jamUnread = 0;
     this.jamActiveTab = 'members';
     this.jamDrawerOpen = false;
-    this.sendLiveJamStatus(null);
+    this.sendLiveJamStatus(null, !silent && !fromSync);
+    if (!silent && !fromSync) {
+      this.req('/me/jam', { method: 'POST', body: JSON.stringify({ code: null }) }).catch(() => {});
+    }
     invoke('set_discord_rpc_jam', { jamUrl: null }).catch(() => {});
     if (!silent) player.showToast('Вы вышли из Volna Jam');
   }

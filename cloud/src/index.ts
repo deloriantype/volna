@@ -4,7 +4,7 @@ import { REMOTE_HTML } from './remoteHtml';
 import { APP_HTML } from './appHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-24-v5';
+const APP_BUILD_ID = '2026-12-24-v6';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -1291,8 +1291,12 @@ export default {
 
         let pendingCmd: unknown = null;
         let mobilePlayback: unknown = null;
-        const pres = await env.DB.prepare('SELECT pending_cmd_json, now_playing_json FROM user_presence WHERE user_id = ?')
-          .bind(user.id).first<{ pending_cmd_json?: string; now_playing_json?: string }>().catch(() => null);
+        let activeJamCode: string | null = null;
+        const pres = await env.DB.prepare('SELECT pending_cmd_json, now_playing_json, jam_code, last_seen_at FROM user_presence WHERE user_id = ?')
+          .bind(user.id).first<{ pending_cmd_json?: string; now_playing_json?: string; jam_code?: string; last_seen_at?: number }>().catch(() => null);
+        if (pres?.jam_code && now - Number(pres.last_seen_at || 0) < 300) {
+          activeJamCode = pres.jam_code;
+        }
         if (pres?.pending_cmd_json && clientType !== 'mobile') {
           try {
             pendingCmd = JSON.parse(pres.pending_cmd_json);
@@ -1322,7 +1326,7 @@ export default {
             .first<{ value?: string }>();
           if (annRow?.value) devAnnouncement = JSON.parse(annRow.value);
         } catch {}
-        return json({ user: publicUser(user, badgeMap), pending_remote_cmd: pendingCmd, mobile_playback: mobilePlayback, dev_announcement: devAnnouncement });
+        return json({ user: publicUser(user, badgeMap), pending_remote_cmd: pendingCmd, mobile_playback: mobilePlayback, dev_announcement: devAnnouncement, active_jam_code: activeJamCode });
       }
 
       if (path === '/me/link/email' && req.method === 'POST') {
@@ -2308,6 +2312,27 @@ export default {
           try { playback = JSON.parse(row.now_playing_json); } catch {}
         }
         return json({ playback });
+      }
+
+      if (path === '/me/jam' && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const body = (await req.json().catch(() => ({}))) as { code?: string | null };
+        const rawCode = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+        const cleanCode = /^[A-Z0-9]{4,12}$/.test(rawCode) ? rawCode : '';
+        await env.DB.prepare(
+          `INSERT INTO user_presence (user_id, username, last_seen_at, jam_code)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             username = excluded.username,
+             last_seen_at = excluded.last_seen_at,
+             jam_code = excluded.jam_code`
+        ).bind(user.id, user.username, now, cleanCode).run().catch(() => {});
+        await pushLiveHub(env, {
+          targetUserId: user.id,
+          event: { type: 'self_jam_sync', jamCode: cleanCode || null },
+        });
+        return json({ ok: true, jam_code: cleanCode || null });
       }
 
       if (path === '/me/remote/state' && req.method === 'GET') {
@@ -3522,7 +3547,18 @@ export default {
           }
         }
         const headers = new Headers(req.headers);
-        if (uid) headers.set('X-User-Id', uid);
+        if (uid) {
+          headers.set('X-User-Id', uid);
+          ctx.waitUntil(
+            env.DB.prepare(
+              `INSERT INTO user_presence (user_id, last_seen_at, jam_code)
+               VALUES (?, ?, ?)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 last_seen_at = excluded.last_seen_at,
+                 jam_code = excluded.jam_code`
+            ).bind(uid, now, code).run().catch(() => {})
+          );
+        }
         headers.set('X-Is-Creator', isCreator ? '1' : '0');
         const fwd = new Request(req.url, { headers, method: req.method });
         const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(code));
@@ -3868,6 +3904,14 @@ export class JamRoom {
               : null;
             meta.jamCode = cleanCode;
             this.broadcastLive({ type: 'presence', userId: meta.userId, online: true, jamCode: cleanCode }, server);
+            if ((msg as { syncSelf?: boolean }).syncSelf && meta.userId) {
+              const syncRaw = JSON.stringify({ type: 'self_jam_sync', jamCode: cleanCode });
+              for (const [otherWs, otherMeta] of this.liveSessions.entries()) {
+                if (otherWs !== server && otherMeta.userId === meta.userId) {
+                  try { otherWs.send(syncRaw); } catch {}
+                }
+              }
+            }
           }
         } catch {}
       });
@@ -3906,7 +3950,8 @@ export class JamRoom {
     const userId = (req.headers.get('X-User-Id') || '').trim();
     const isCreator = req.headers.get('X-Is-Creator') === '1';
     const memberId = crypto.randomUUID().slice(0, 8);
-    const isHost = this.sessions.size === 0;
+    const sameUserIsHost = !!userId && Array.from(this.sessions.values()).some((s) => s.userId === userId && s.isHost);
+    const isHost = this.sessions.size === 0 || sameUserIsHost;
     this.sessions.set(server, { id: memberId, userId, name, isHost, isCreator });
 
     server.send(JSON.stringify({ type: 'welcome', memberId, isHost, isCreator }));
@@ -3942,27 +3987,34 @@ export class JamRoom {
           return;
         }
         if (msg.type === 'kick' && msg.memberId && (meta.isHost || meta.isCreator)) {
-          for (const [targetWs, targetMeta] of this.sessions.entries()) {
+          let matchedTarget: { id: string; userId: string; name: string; isHost: boolean; isCreator: boolean } | null = null;
+          for (const [, targetMeta] of this.sessions.entries()) {
             if (targetMeta.id === msg.memberId) {
-              if (targetMeta.isCreator && !meta.isCreator) {
-                try { server.send(JSON.stringify({ type: 'system', text: 'Нельзя кикнуть Создателя 👑' })); } catch {}
-                return;
-              }
-              if (targetMeta.isHost && !meta.isCreator) {
-                return;
-              }
-              if (targetWs === server) return;
-              try { targetWs.send(JSON.stringify({ type: 'kicked', by: meta.name })); } catch {}
-              this.sessions.delete(targetWs);
-              try { targetWs.close(4001, 'Kicked'); } catch {}
-              if (targetMeta.isHost && this.sessions.size > 0) {
-                const next = this.sessions.values().next().value;
-                if (next) next.isHost = true;
-              }
-              this.broadcast({ type: 'members', members: this.memberList() });
-              return;
+              matchedTarget = targetMeta;
+              break;
             }
           }
+          if (!matchedTarget) return;
+          if (matchedTarget.isCreator && !meta.isCreator) {
+            try { server.send(JSON.stringify({ type: 'system', text: 'Нельзя кикнуть Создателя 👑' })); } catch {}
+            return;
+          }
+          if (matchedTarget.isHost && !meta.isCreator) return;
+          for (const [targetWs, targetMeta] of this.sessions.entries()) {
+            const sameTarget = matchedTarget.userId
+              ? targetMeta.userId === matchedTarget.userId
+              : targetMeta.id === matchedTarget.id;
+            if (!sameTarget || targetWs === server) continue;
+            try { targetWs.send(JSON.stringify({ type: 'kicked', by: meta.name })); } catch {}
+            this.sessions.delete(targetWs);
+            try { targetWs.close(4001, 'Kicked'); } catch {}
+          }
+          const stillHasHost = Array.from(this.sessions.values()).some((s) => s.isHost);
+          if (!stillHasHost && this.sessions.size > 0) {
+            const next = this.sessions.values().next().value;
+            if (next) next.isHost = true;
+          }
+          this.broadcast({ type: 'members', members: this.memberList() });
           return;
         }
         if (msg.type === 'chat') {
@@ -4058,7 +4110,8 @@ export class JamRoom {
     const leaving = this.sessions.get(ws);
     if (!leaving) return;
     this.sessions.delete(ws);
-    if (leaving.isHost && this.sessions.size > 0) {
+    const stillHasHost = Array.from(this.sessions.values()).some((s) => s.isHost);
+    if (!stillHasHost && this.sessions.size > 0) {
       const next = this.sessions.values().next().value;
       if (next) next.isHost = true;
     }
@@ -4066,12 +4119,19 @@ export class JamRoom {
   }
 
   private memberList() {
-    return Array.from(this.sessions.values()).map((s) => ({
-      id: s.id,
-      name: s.name,
-      isHost: s.isHost,
-      isCreator: s.isCreator,
-    }));
+    const byKey = new Map<string, { id: string; name: string; isHost: boolean; isCreator: boolean }>();
+    for (const s of this.sessions.values()) {
+      const key = s.userId ? `u:${s.userId}` : `s:${s.id}`;
+      const prev = byKey.get(key);
+      if (!prev) {
+        byKey.set(key, { id: s.id, name: s.name, isHost: s.isHost, isCreator: s.isCreator });
+      } else {
+        prev.name = s.name;
+        if (s.isHost) prev.isHost = true;
+        if (s.isCreator) prev.isCreator = true;
+      }
+    }
+    return Array.from(byKey.values());
   }
 
   private broadcast(payload: unknown, exclude?: WebSocket) {
