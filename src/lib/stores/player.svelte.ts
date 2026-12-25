@@ -1957,7 +1957,16 @@ class PlayerStore {
   }
 
   async shareTrack(track: Track) {
-    const url = this.getTrackShareUrl(track);
+    let url = this.getTrackShareUrl(track);
+    if (track.source === 'soundcloud' && (!track.share_url || url.includes('/search?q='))) {
+      try {
+        const resolved = await invoke<string>('resolve_track_share_url', { track });
+        if (resolved && resolved.startsWith('http') && !resolved.includes('/search?q=')) {
+          url = resolved;
+          track.share_url = resolved;
+        }
+      } catch {}
+    }
     try {
       await writeText(url);
     } catch {
