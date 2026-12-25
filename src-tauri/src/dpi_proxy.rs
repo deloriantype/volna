@@ -6,9 +6,12 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex as AsyncMutex;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::Message;
 
 const DNS_CACHE_TTL: Duration = Duration::from_secs(300);
 const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
@@ -414,6 +417,14 @@ impl DpiProxy {
 
         if method.eq_ignore_ascii_case("CONNECT") {
             let (host, port) = parse_host_port(target, 443)?;
+            if should_use_eu_relay(&host) && (port == 443 || port == 80) {
+                if let Ok(ws) = connect_eu_ws_relay(&host, port).await {
+                    client
+                        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                        .await?;
+                    return pump_tcp_ws(client, ws).await;
+                }
+            }
             let upstream = match self.connect_upstream(&host, port, cfg.use_doh).await {
                 Ok(s) => s,
                 Err(e) => {
@@ -639,6 +650,86 @@ async fn write_tcp_split(upstream: &mut TcpStream, data: &[u8], split_at: usize,
     }
     upstream.write_all(&data[idx..]).await?;
     upstream.flush().await?;
+    Ok(())
+}
+
+fn should_use_eu_relay(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    const SUFFIXES: &[&str] = &[
+        "spotify.com",
+        "scdn.co",
+        "spotifycdn.com",
+        "spoti.fi",
+        "spotify-everywhere.com",
+    ];
+    SUFFIXES
+        .iter()
+        .any(|s| h == *s || h.ends_with(&format!(".{s}")))
+}
+
+async fn connect_eu_ws_relay(
+    host: &str,
+    port: u16,
+) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>> {
+    let url = format!(
+        "wss://eu.volnamusic.online/relay/tcp?host={}&port={}",
+        host.trim().to_ascii_lowercase(),
+        port
+    );
+    let mut req = url.into_client_request()?;
+    req.headers_mut()
+        .insert("X-Volna-App", "desktop".parse().unwrap());
+    let (ws, _) = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio_tungstenite::connect_async(req),
+    )
+    .await
+    .map_err(|_| anyhow!("EU WS relay connect timeout"))??;
+    Ok(ws)
+}
+
+async fn pump_tcp_ws(
+    client: TcpStream,
+    ws: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+) -> Result<()> {
+    let _ = client.set_nodelay(true);
+    let (mut c_read, mut c_write) = tokio::io::split(client);
+    let (mut ws_write, mut ws_read) = ws.split();
+
+    let c2w = async {
+        let mut buf = vec![0u8; 32 * 1024];
+        loop {
+            let n = c_read.read(&mut buf).await?;
+            if n == 0 {
+                let _ = ws_write.send(Message::Close(None)).await;
+                break;
+            }
+            ws_write.send(Message::Binary(buf[..n].to_vec())).await?;
+        }
+        Ok::<(), anyhow::Error>(())
+    };
+
+    let w2c = async {
+        while let Some(msg) = ws_read.next().await {
+            match msg? {
+                Message::Binary(data) => {
+                    c_write.write_all(&data).await?;
+                }
+                Message::Text(txt) => {
+                    c_write.write_all(txt.as_bytes()).await?;
+                }
+                Message::Close(_) => break,
+                Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => {}
+            }
+        }
+        let _ = c_write.shutdown().await;
+        Ok::<(), anyhow::Error>(())
+    };
+
+    let _ = tokio::select! {
+        r = c2w => r,
+        r = w2c => r,
+    };
     Ok(())
 }
 

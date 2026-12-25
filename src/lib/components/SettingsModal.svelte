@@ -145,7 +145,7 @@
     authPaste = '';
     if (platform === 'yandex') await player.loginYandex(false);
     else if (platform === 'soundcloud') await player.loginSoundCloud(false);
-    else await player.loginSpotify(false);
+    else await player.loginSpotify(true);
   }
 
   async function submitBrowserAuth(platform: 'yandex' | 'soundcloud' | 'spotify') {

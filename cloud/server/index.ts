@@ -90,8 +90,41 @@ class ClientWsBridge {
   }
 }
 
-interface WsUpgradeData {
-  bridge: ClientWsBridge;
+type WsUpgradeData =
+  | {
+      kind?: 'worker';
+      bridge: ClientWsBridge;
+    }
+  | {
+      kind: 'tcp-relay';
+      host: string;
+      port: number;
+      tcp: import('bun').Socket<unknown> | null;
+      pending: Uint8Array[];
+    };
+
+const RELAY_ALLOWED_SUFFIXES = [
+  'spotify.com',
+  'scdn.co',
+  'spotifycdn.com',
+  'spoti.fi',
+  'spotify-everywhere.com',
+  'recaptcha.net',
+  'gstatic.com',
+  'google.com',
+  'googleapis.com',
+  'apple.com',
+  'facebook.com',
+  'fbcdn.net',
+  'soundcloud.com',
+  'sndcdn.com',
+];
+
+function isAllowedRelayHost(host: string): boolean {
+  if (!host || host.length > 253) return false;
+  if (!/^[a-z0-9.-]+$/.test(host)) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
+  return RELAY_ALLOWED_SUFFIXES.some((s) => host === s || host.endsWith('.' + s));
 }
 
 class WebSocketPairShim {
@@ -337,6 +370,22 @@ const server = Bun.serve<WsUpgradeData>({
         parsedUrl.host = fwdHost;
       }
     }
+    if (parsedUrl.pathname === '/relay/tcp') {
+      if (headers.get('X-Volna-App') !== 'desktop') {
+        return new NativeResponse('Forbidden', { status: 403 });
+      }
+      const host = (parsedUrl.searchParams.get('host') || '').trim().toLowerCase();
+      const portNum = Number(parsedUrl.searchParams.get('port') || '443');
+      if ((portNum !== 443 && portNum !== 80) || !isAllowedRelayHost(host)) {
+        return new NativeResponse('Forbidden target', { status: 403 });
+      }
+      const upgraded = srv.upgrade(req, {
+        data: { kind: 'tcp-relay', host, port: portNum, tcp: null, pending: [] },
+      });
+      if (upgraded) return undefined;
+      return new NativeResponse('WebSocket upgrade failed', { status: 400 });
+    }
+
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
     const wrappedReq = new Request(parsedUrl.toString(), {
       method: req.method,
@@ -348,7 +397,7 @@ const server = Bun.serve<WsUpgradeData>({
     const upgradeBridge = (res as PatchedResponse)[WS_UPGRADE_SYMBOL];
 
     if (upgradeBridge) {
-      const upgraded = srv.upgrade(req, { data: { bridge: upgradeBridge } });
+      const upgraded = srv.upgrade(req, { data: { kind: 'worker', bridge: upgradeBridge } });
       if (upgraded) return undefined;
       return new NativeResponse('WebSocket upgrade failed', { status: 400 });
     }
@@ -360,16 +409,68 @@ const server = Bun.serve<WsUpgradeData>({
     sendPings: true,
     maxPayloadLength: 1024 * 1024,
     open(ws) {
+      if (ws.data.kind === 'tcp-relay') {
+        const relay = ws.data;
+        Bun.connect({
+          hostname: relay.host,
+          port: relay.port,
+          socket: {
+            open(sock) {
+              relay.tcp = sock;
+              for (const chunk of relay.pending) {
+                try { sock.write(chunk); } catch {}
+              }
+              relay.pending = [];
+            },
+            data(_sock, data) {
+              try { ws.sendBinary(data); } catch {}
+            },
+            close() {
+              try { ws.close(); } catch {}
+            },
+            error() {
+              try { ws.close(); } catch {}
+            },
+          },
+        }).catch(() => {
+          try { ws.close(); } catch {}
+        });
+        return;
+      }
       ws.data.bridge.server.attach(ws);
     },
     message(ws, message) {
+      if (ws.data.kind === 'tcp-relay') {
+        const chunk =
+          typeof message === 'string'
+            ? new TextEncoder().encode(message)
+            : message instanceof Uint8Array
+              ? message
+              : new Uint8Array(message);
+        if (ws.data.tcp) {
+          try { ws.data.tcp.write(chunk); } catch {}
+        } else {
+          ws.data.pending.push(chunk);
+        }
+        return;
+      }
       const data = typeof message === 'string' ? message : new TextDecoder().decode(message);
       ws.data.bridge.server._emit('message', { data });
     },
     close(ws, code, reason) {
+      if (ws.data.kind === 'tcp-relay') {
+        try { ws.data.tcp?.end(); } catch {}
+        ws.data.tcp = null;
+        return;
+      }
       ws.data.bridge.server._emit('close', { code, reason });
     },
     error(ws) {
+      if (ws.data.kind === 'tcp-relay') {
+        try { ws.data.tcp?.end(); } catch {}
+        ws.data.tcp = null;
+        return;
+      }
       ws.data.bridge.server._emit('error', {});
     },
   },

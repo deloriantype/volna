@@ -211,6 +211,18 @@ fn effective_proxy(
     String::new()
 }
 
+fn spotify_effective_proxy(settings: &AppSettings, dpi: &dpi_proxy::DpiProxy) -> String {
+    let m = settings.spotify_proxy.trim();
+    if !m.is_empty() {
+        return m.to_string();
+    }
+    let fb = settings.soundcloud_proxy.trim();
+    if !fb.is_empty() {
+        return fb.to_string();
+    }
+    dpi.proxy_url()
+}
+
 fn pick_cover_client(state: &AppState, url: &str) -> reqwest::Client {
     let lower = url.to_ascii_lowercase();
     if lower.contains("sndcdn.com") || lower.contains("soundcloud.com") {
@@ -323,12 +335,7 @@ async fn save_settings(
         if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
             *state.sc_client.lock().unwrap() = new_sc;
         }
-        let sp_proxy = effective_proxy(
-            &settings.spotify_proxy,
-            &settings.soundcloud_proxy,
-            &settings,
-            &state.dpi_proxy,
-        );
+        let sp_proxy = spotify_effective_proxy(&settings, &state.dpi_proxy);
         if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
             *state.sp_client.lock().unwrap() = new_sp;
         }
@@ -5565,7 +5572,7 @@ async fn open_spotify_auth(
     state: State<'_, AppState>,
     use_popup: Option<bool>,
 ) -> Result<(), String> {
-    start_spotify_auth(&app, &state, false, use_popup != Some(true)).await
+    start_spotify_auth(&app, &state, false, use_popup == Some(false)).await
 }
 
 /// Opens the Spotify login window (or system browser when `use_browser` is true) and starts the local
@@ -5596,12 +5603,7 @@ async fn start_spotify_auth(
     }
 
     let s_snap = state.settings.lock().unwrap().clone();
-    let proxy_str = effective_proxy(
-        &s_snap.spotify_proxy,
-        &s_snap.soundcloud_proxy,
-        &s_snap,
-        &state.dpi_proxy,
-    );
+    let proxy_str = spotify_effective_proxy(&s_snap, &state.dpi_proxy);
 
     // Dedicated WebView2 profile for the Spotify login window. A webview launched with
     // different browser args (--proxy-server, injected by proxy_url) MUST have its own
@@ -7604,7 +7606,7 @@ async fn start_windivert_dpi(
     if let Ok(new_sc) = soundcloud::build_soundcloud_client("") {
         *state.sc_client.lock().unwrap() = new_sc;
     }
-    let sp_proxy = effective_proxy(&updated.spotify_proxy, "", &updated, &state.dpi_proxy);
+    let sp_proxy = spotify_effective_proxy(&updated, &state.dpi_proxy);
     if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
         *state.sp_client.lock().unwrap() = new_sp;
     }
@@ -7699,12 +7701,7 @@ async fn auto_select_dpi_strategy(state: State<'_, AppState>) -> Result<DpiAutoR
     if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
         *state.sc_client.lock().unwrap() = new_sc;
     }
-    let sp_proxy = effective_proxy(
-        &updated.spotify_proxy,
-        &updated.soundcloud_proxy,
-        &updated,
-        &state.dpi_proxy,
-    );
+    let sp_proxy = spotify_effective_proxy(&updated, &state.dpi_proxy);
     if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
         *state.sp_client.lock().unwrap() = new_sp;
     }
@@ -7731,12 +7728,7 @@ async fn toggle_dpi_bypass(
         if let Ok(new_sc) = soundcloud::build_soundcloud_client(&sc_proxy) {
             *state.sc_client.lock().unwrap() = new_sc;
         }
-        let sp_proxy = effective_proxy(
-            &updated.spotify_proxy,
-            &updated.soundcloud_proxy,
-            &updated,
-            &state.dpi_proxy,
-        );
+        let sp_proxy = spotify_effective_proxy(&updated, &state.dpi_proxy);
         if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
             *state.sp_client.lock().unwrap() = new_sp;
         }
@@ -7771,12 +7763,7 @@ async fn toggle_dpi_bypass(
     if let Some(ref c) = new_sc {
         *state.sc_client.lock().unwrap() = c.clone();
     }
-    let sp_proxy = effective_proxy(
-        &updated.spotify_proxy,
-        &updated.soundcloud_proxy,
-        &updated,
-        &state.dpi_proxy,
-    );
+    let sp_proxy = spotify_effective_proxy(&updated, &state.dpi_proxy);
     if let Ok(new_sp) = spotify::build_spotify_client(&sp_proxy, "") {
         *state.sp_client.lock().unwrap() = new_sp;
     }
@@ -8508,12 +8495,7 @@ pub fn run() {
             let sc_proxy = effective_proxy(&settings.soundcloud_proxy, "", &settings, &dpi_proxy);
             let sc_client = soundcloud::build_soundcloud_client(&sc_proxy)
                 .unwrap_or_else(|_| reqwest::Client::new());
-            let sp_proxy = effective_proxy(
-                &settings.spotify_proxy,
-                &settings.soundcloud_proxy,
-                &settings,
-                &dpi_proxy,
-            );
+            let sp_proxy = spotify_effective_proxy(&settings, &dpi_proxy);
             let sp_client = spotify::build_spotify_client(&sp_proxy, "")
                 .unwrap_or_else(|_| reqwest::Client::new());
             let fckcensor = Arc::new(FckCensorEngine::new(&db));
