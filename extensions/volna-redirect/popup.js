@@ -28,8 +28,7 @@ if (spBtn && spStatus) {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         navigator.clipboard.writeText(res.sp_dc).catch(() => {});
       }
-      let target = 'volna://auth/spotify?sp_dc=' + encodeURIComponent(res.sp_dc);
-      if (res.sp_t) target += '&sp_t=' + encodeURIComponent(res.sp_t);
+      const target = 'volna://auth/spotify?sp_dc=' + encodeURIComponent(res.sp_dc);
       try {
         api.tabs.create({ url: target });
       } catch (_) {

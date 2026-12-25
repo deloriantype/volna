@@ -98,8 +98,7 @@
       try {
         api.runtime.sendMessage({ action: 'grab_spotify_cookies' }, (res) => {
           if (res && res.ok && res.sp_dc) {
-            let target = 'volna://auth/spotify?sp_dc=' + encodeURIComponent(res.sp_dc);
-            if (res.sp_t) target += '&sp_t=' + encodeURIComponent(res.sp_t);
+            const target = 'volna://auth/spotify?sp_dc=' + encodeURIComponent(res.sp_dc);
             sendSpUrl(target);
           }
         });

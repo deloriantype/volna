@@ -4032,13 +4032,13 @@ async fn handle_auth_deep_link(app: &AppHandle, link: &str) -> Result<String, St
         "soundcloud" => complete_soundcloud_token(app, token, client_id, cookies).await,
         "spotify" => {
             let state = app.state::<AppState>();
-            if !sp_dc.is_empty() || !sp_t.is_empty() {
+            if !sp_dc.is_empty() {
                 let mut s = state.settings.lock().unwrap();
-                if !sp_dc.is_empty() {
-                    s.spotify_sp_dc = sp_dc.clone();
-                }
+                s.spotify_sp_dc = sp_dc.clone();
                 if !sp_t.is_empty() {
-                    s.spotify_web_cookies = format!("sp_t={sp_t}");
+                    s.spotify_web_cookies = format!("sp_dc={sp_dc}; sp_t={sp_t}");
+                } else {
+                    s.spotify_web_cookies.clear();
                 }
                 let _ = state.db.save_settings(&s);
             }
@@ -6376,7 +6376,7 @@ async fn refresh_web_token_via_cookie(state: &AppState) -> Result<String, String
                 Err(e) => return Err(e),
             }
         }
-        let cookie_header = if !s.spotify_web_cookies.trim().is_empty() {
+        let cookie_header = if s.spotify_web_cookies.contains("sp_dc=") {
             s.spotify_web_cookies.clone()
         } else {
             let mut h = format!("sp_dc={}", s.spotify_sp_dc.trim());
