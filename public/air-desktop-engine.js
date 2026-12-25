@@ -619,15 +619,72 @@ window.addEventListener?.('resize',closeHints)
 window.addEventListener?.('scroll',closeHints)
 
 
-// ── Volna Tauri Desktop Bridge ──
+// ── Volna Tauri Desktop Bridge (100% Live Data, Zero Demo Stubs) ──
+window.__airData = window.__airData || {
+  recent: [], chart: [], likesYm: [], likesSp: [], likesSc: [],
+  playlists: [], pinnedArtists: [], queue: [], jamMembers: [], user: null, currentTrack: null
+};
+window.__airSearchResults = window.__airSearchResults || { q: '', list: [] };
+window.__airLists = window.__airLists || {};
+
+function __airArtistStr(t){
+  if(!t) return '';
+  if(Array.isArray(t.artists) && t.artists.length) return t.artists.map(a=>a.name).filter(Boolean).join(', ');
+  return t.artist || 'Исполнитель';
+}
+function __airSrcShort(s){
+  const v = String(s||'').toLowerCase();
+  return v === 'yandex' ? 'ЯМ' : v === 'spotify' ? 'SP' : v === 'soundcloud' ? 'SC' : 'VLN';
+}
+function __airRenderTrackRows(list, ctxKey){
+  window.__airLists[ctxKey] = list || [];
+  if(!list || !list.length) return '<p class="muted">Здесь пока пусто</p>';
+  const curId = window.__airData.currentTrack?.id;
+  return list.map((t, i) => {
+    const cov = t.cover_url ? 'background-image:url("'+esc(t.cover_url)+'");background-size:cover;background-position:center' : art(i % 11);
+    const active = curId && curId === t.id;
+    return '<div class="row flex '+(active?'active':'')+'" data-real-ctx="'+ctxKey+'" data-real-idx="'+i+'">'
+      + '<button class="flex" style="flex:1;min-width:0;gap:10px;text-align:left" onclick="window.__volnaBridge?.playTrack(window.__airLists[\''+ctxKey+'\']['+i+'], window.__airLists[\''+ctxKey+'\'], '+i+')">'
+      + '<i style="'+cov+'"></i><span><b>'+esc(t.title||'Без названия')+'</b><small>'+esc(__airArtistStr(t))+'</small></span></button>'
+      + '<small>'+__airSrcShort(t.source)+'</small>'
+      + '</div>';
+  }).join('');
+}
+function __airRenderTrackTiles(list, ctxKey){
+  window.__airLists[ctxKey] = list || [];
+  if(!list || !list.length) return '<p class="muted">Здесь пока пусто</p>';
+  return '<div class="cards">' + list.map((t, i) => {
+    const cov = t.cover_url ? 'background-image:url("'+esc(t.cover_url)+'");background-size:cover;background-position:center' : art(i % 11);
+    return '<button class="tile" onclick="window.__volnaBridge?.playTrack(window.__airLists[\''+ctxKey+'\']['+i+'], window.__airLists[\''+ctxKey+'\'], '+i+')">'
+      + '<i style="'+cov+'"></i><span><b>'+esc(t.title||'Без названия')+'</b><small>'+esc(__airArtistStr(t))+'</small></span></button>';
+  }).join('') + '</div>';
+}
+
+window.__airSyncSearch = function(q, merged){
+  window.__airSearchResults = { q, list: merged || [] };
+  if(page === 1) render();
+};
+
 window.__airSyncState = function(st){
   if(!st) return;
+  const d = window.__airData;
+  if(Array.isArray(st.recent)) d.recent = st.recent;
+  if(Array.isArray(st.chart)) d.chart = st.chart;
+  if(Array.isArray(st.likesYm)) d.likesYm = st.likesYm;
+  if(Array.isArray(st.likesSp)) d.likesSp = st.likesSp;
+  if(Array.isArray(st.likesSc)) d.likesSc = st.likesSc;
+  if(Array.isArray(st.playlists)) d.playlists = st.playlists;
+  if(Array.isArray(st.pinnedArtists)) d.pinnedArtists = st.pinnedArtists;
+  if(Array.isArray(st.queue)) d.queue = st.queue;
+  if(Array.isArray(st.jamMembers)) d.jamMembers = st.jamMembers;
+  if(st.user !== undefined) d.user = st.user;
+  if(st.currentTrack !== undefined) d.currentTrack = st.currentTrack;
+
   if(Array.isArray(st.tracks) && st.tracks.length){
     window.__airRealTracks = st.tracks;
     tracks.length = 0; all.length = 0; liked.clear();
     st.tracks.forEach((t, i) => {
-      const artist = Array.isArray(t.artists)&&t.artists.length ? t.artists.map(a=>a.name).join(', ') : (t.artist||'Исполнитель');
-      tracks.push([t.title||'Трек', artist, Math.round((t.duration_ms||180000)/150), 120, 140, 220]);
+      tracks.push([t.title||'Трек', __airArtistStr(t), Math.round((t.duration_ms||180000)/150), 120, 140, 220]);
       all.push(i);
       if(t.__liked) liked.add(i);
     });
@@ -635,9 +692,37 @@ window.__airSyncState = function(st){
   }
   if(typeof st.curIdx === 'number' && st.curIdx >= 0 && st.curIdx < tracks.length) cur = st.curIdx;
   if(typeof st.playing === 'boolean') playing = st.playing;
+  if(typeof st.shuffle === 'boolean'){ random = st.shuffle; $('shuffle')?.classList.toggle('chosen', random); }
+  if(typeof st.repeat === 'string'){
+    repeatMode = st.repeat === 'all' ? 1 : st.repeat === 'one' ? 2 : 0;
+    loop = repeatMode === 2;
+    $('repeat')?.classList.toggle('chosen', !!repeatMode);
+    if($('repeat')) $('repeat').innerHTML = icon('repeat') + (loop ? '¹' : '');
+  }
   if(typeof st.sec === 'number') sec = st.sec;
   if(typeof st.dur === 'number' && st.dur > 0) window.__airDur = st.dur;
+
   baseUpdate();
+  const ct = d.currentTrack;
+  if(ct){
+    const cov = ct.cover_url ? 'background-image:url("'+esc(ct.cover_url)+'");background-size:cover;background-position:center' : art(cur);
+    const likedCur = !!ct.__liked;
+    $('like').innerHTML = icon('heart', likedCur);
+    $('like').style.color = likedCur ? '#fc3664' : '';
+    $('now').innerHTML = B('full', '<i style="'+cov+'"></i>') + '<div>'
+      + B('label', '<b>'+esc(ct.title||'Трек')+'</b><em class="badge">'+__airSrcShort(ct.source)+'</em>')
+      + B('artist:'+cur, '<small>'+esc(__airArtistStr(ct))+'</small>') + '</div>';
+    if($('showcase')){
+      $('showcase').innerHTML = '<strong class="'+((ct.title||'').length>12?'longTitle':'')+'">'+esc(ct.title||'Моя волна')+'</strong><div class="byline">'+B('artist:'+cur, esc(__airArtistStr(ct)))+'</div>';
+    }
+  }
+  // Jam avatars
+  if($('people')){
+    $('people').innerHTML = (d.jamMembers||[]).slice(0,4).map(m => {
+      const av = m.avatar_url ? 'background-image:url("'+esc(m.avatar_url)+'");background-size:cover' : 'background:#3b49df';
+      return '<i title="'+esc(m.name||'')+'" style="'+av+'"></i>';
+    }).join('');
+  }
   if(!st.skipRender) render();
 };
 
@@ -651,9 +736,89 @@ window.art = function(n){
 };
 window.duration = function(){
   if(window.__airDur > 0) return window.__airDur;
+  const ct = window.__airData?.currentTrack;
+  if(ct && ct.duration_ms) return ct.duration_ms / 1000;
   const list = window.__airRealTracks;
   if(Array.isArray(list) && list[cur] && list[cur].duration_ms) return list[cur].duration_ms / 1000;
   return 180;
+};
+
+// Override pinned artists, shelf, and main views with live data
+window.artistList = function(){
+  const list = window.__airData?.pinnedArtists || [];
+  if(!list.length){
+    $('artists').innerHTML = '<p class="muted" style="font-size:12px;padding:4px 6px">Нет закреплённых артистов</p>';
+    return;
+  }
+  $('artists').innerHTML = list.slice(0, 12).map((a, i) => {
+    const cov = a.cover_url ? 'background-image:url("'+esc(a.cover_url)+'");background-size:cover;background-position:center' : art(i % 11);
+    return '<div class="person"><button onclick="window.__volnaBridge?.startArtistWave(\''+esc(a.name).replace(/'/g,"\\'")+'\')" title="'+esc(a.name)+'"><i style="'+cov+'"></i><span>'+esc(a.name)+'<small>Волна по артисту</small></span></button></div>';
+  }).join('');
+};
+
+window.shelf = function(){
+  const pls = window.__airData?.playlists || [];
+  window.__airPlaylists = pls;
+  $('shelf').innerHTML = '<div class="sCaption">МОЯ ПОЛКА</div>' + (pls.slice(0, 12).map((p, i) => {
+    const cov = p.cover_url ? 'background-image:url("'+esc(p.cover_url)+'");background-size:cover;background-position:center' : art(i % 11);
+    const cnt = p.track_count ?? p.tracks?.length ?? 0;
+    return '<button onclick="window.__volnaBridge?.openPlaylist(window.__airPlaylists['+i+'])"><i style="'+cov+'"></i><span>'+esc(p.title||p.name||'Плейлист')+'<small>'+cnt+' треков</small></span></button>';
+  }).join('') || '<p class="muted" style="font-size:12px;padding:4px 8px">Плейлисты появятся после входа</p>');
+};
+
+window.render = function(){
+  const d = window.__airData;
+  $('hero').hidden = page !== 0;
+  $('back').disabled = !idx;
+  $('forward').disabled = idx === historyList.length - 1;
+  document.querySelectorAll('nav button').forEach(el => el.classList.toggle('active', el.dataset.page === pages[page]));
+
+  if(page === 0){
+    const rec = d.recent.length ? d.recent.slice(0, 6) : (window.__airRealTracks || []).slice(0, 6);
+    const ch = d.chart || [];
+    $('content').innerHTML = wrap(
+      '<div class="heading flex"><h2>Недавно слушали</h2><button class="push" onclick="window.__volnaBridge?.refreshAll()" title="Обновить">'+icon('refresh')+'</button></div>'
+      + __airRenderTrackTiles(rec, 'recent')
+      + H('Топ чарт')
+      + '<div class="chart">' + __airRenderTrackRows(ch.slice(0, 12), 'chart') + '</div>'
+    );
+  } else if(page === 1){
+    const q = $('query').value.trim();
+    const res = window.__airSearchResults?.list || [];
+    const filtered = searchType === 0 ? res : res.filter(t => String(t.source||'').toLowerCase() === ['','yandex','spotify','soundcloud'][searchType]);
+    $('content').innerHTML = wrap(
+      H('Поиск') + P('filter', ['Все', ...services], searchType)
+      + (!q ? H('Недавно прослушанные') + __airRenderTrackRows(d.recent.slice(0, 10), 'search_rec')
+            : (filtered.length ? H('Результаты: ' + esc(q)) + __airRenderTrackRows(filtered, 'search') : '<p class="muted">Ничего не найдено по запросу «'+esc(q)+'»</p>'))
+    );
+  } else if(page === 2){
+    const pls = d.playlists || [];
+    window.__airPlaylists = pls;
+    $('content').innerHTML = wrap(
+      H('Коллекция')
+      + grid(
+        panel('likes', 'Мне нравится', d.likesYm.length + ' · Яндекс Музыка', 'heart', '#fa417944')
+        + panel('sc', 'Лайки SoundCloud', d.likesSc.length + ' · SoundCloud', 'disc', '#ff641855')
+        + panel('spotify', 'Spotify Лайки', d.likesSp.length + ' · Spotify', 'layers', '#10cc6855')
+      )
+      + H('Плейлисты')
+      + (pls.length ? '<div class="grid3">' + pls.map((p, i) => {
+          const cov = p.cover_url ? 'background-image:url("'+esc(p.cover_url)+'");background-size:cover;background-position:center' : art(i % 11);
+          return '<button class="panel" onclick="window.__volnaBridge?.openPlaylist(window.__airPlaylists['+i+'])"><i style="'+cov+'"></i><b>'+esc(p.title||p.name||'Плейлист')+'</b><small>'+(p.track_count ?? p.tracks?.length ?? 0)+' треков</small></button>';
+        }).join('') + '</div>' : '<p class="muted">Плейлистов пока нет</p>')
+    );
+  } else if(page === 3){
+    $('content').innerHTML = wrap(H('Мне нравится · Яндекс Музыка') + __airRenderTrackRows(d.likesYm, 'likes_ym'));
+  } else if(page === 4){
+    $('content').innerHTML = wrap(H('Очередь воспроизведения') + __airRenderTrackRows(d.queue, 'queue'));
+  } else if(page === 7){
+    $('content').innerHTML = wrap(H('Spotify Лайки') + __airRenderTrackRows(d.likesSp, 'likes_sp'));
+  } else if(page === 8){
+    $('content').innerHTML = wrap(H('Лайки SoundCloud') + __airRenderTrackRows(d.likesSc, 'likes_sc'));
+  }
+  window.artistList();
+  window.shelf();
+  edition();
 };
 
 // Hook playback & navigation into real Tauri player store
@@ -669,6 +834,9 @@ $('play').onclick = $('listen').onclick = window.toggle;
 $('next').onclick = () => window.__volnaBridge?.next?.();
 $('prev').onclick = () => window.__volnaBridge?.prev?.();
 $('like').onclick = () => window.__volnaBridge?.like?.();
+$('dislike').onclick = () => window.__volnaBridge?.dislike?.();
+$('shuffle').onclick = () => window.__volnaBridge?.toggleShuffle?.();
+$('repeat').onclick = () => window.__volnaBridge?.cycleRepeat?.();
 $('seek').oninput = (e) => { window.__volnaBridge?.seek?.(+e.target.value); };
 $('volume').oninput = (e) => { volume(); window.__volnaBridge?.volume?.(+e.target.value / 100); };
 
@@ -677,20 +845,45 @@ window.action = function(a, n, j, target){
   const b = window.__volnaBridge;
   if(b){
     if(a==='flow'){ b.loadWave?.(true); return; }
+    if(a==='refresh'){ b.refreshAll?.(); return; }
     if(a==='settings' || a==='accounts' || a==='dpi'){ b.openSettings?.(); return; }
     if(a==='bug'){ b.openBug?.(); return; }
     if(a==='jam'){ b.openJam?.(); return; }
     if(a==='eq'){ b.openEq?.(); return; }
-    if(a==='full'){ b.openFullscreen?.(); return; }
+    if(a==='full' || a==='lyrics'){ b.openFullscreen?.(); return; }
+    if(a==='mini'){ b.openMini?.(); return; }
+    if(a==='queue'){ b.openQueue?.(); return; }
+    if(a==='alerts'){ b.openNotifs?.(); return; }
     if(a==='drain'){ b.openStage?.(); return; }
     if(a==='ach'){ b.openAchievements?.(); return; }
     if(a==='profile'){ b.openCommunity?.(); return; }
+    if(a==='sc'){ page = 8; render(); return; }
+    if(a==='artist'){
+      const ct = window.__airData?.currentTrack;
+      if(ct) b.startArtistWave?.(__airArtistStr(ct));
+      return;
+    }
   }
   return _origAction(a, n, j, target);
 };
 $('jam').onclick = () => window.__volnaBridge?.openJam?.();
 $('settings').onclick = () => window.__volnaBridge?.openSettings?.();
+$('queue').onclick = () => window.__volnaBridge?.openQueue?.();
 $('now').onclick = (e) => { e.stopPropagation(); window.__volnaBridge?.openFullscreen?.(); };
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-page]');
+  if(b){
+    const p = b.dataset.page;
+    if(p === 'Сообщество'){ e.stopImmediatePropagation(); window.__volnaBridge?.openCommunity?.(); return; }
+    if(p === 'Достижения'){ e.stopImmediatePropagation(); window.__volnaBridge?.openAchievements?.(); return; }
+  }
+  const m = e.target.closest('button[data-mode]');
+  if(m){
+    const moodMap = ['default', 'energetic', 'calm', 'happy', 'sad'];
+    window.__volnaBridge?.loadWave?.(true, moodMap[Number(m.dataset.mode || 0)] || 'default');
+  }
+}, true);
 
 let _airSearchTimer = null;
 $('query').oninput = () => {
