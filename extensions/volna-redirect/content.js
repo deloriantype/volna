@@ -77,19 +77,33 @@
     } catch (_) {}
     if (spAuth) {
       let spTimer = null;
-      const sendSpToken = (token) => {
+      let spSent = false;
+      const sendSpUrl = (target) => {
+        if (spSent) return;
+        spSent = true;
         if (spTimer) {
           clearInterval(spTimer);
           spTimer = null;
         }
         try { localStorage.removeItem('__volna_sp_auth_ts'); } catch (_) {}
-        const target = 'volna://auth/spotify?token=' + encodeURIComponent(token);
         if (api && api.storage?.local) {
           api.storage.local.get({ keepTab: false }, (cfg) => finishRedirect(target, cfg));
         } else {
           window.location.replace(target);
         }
       };
+      const sendSpToken = (token) => {
+        sendSpUrl('volna://auth/spotify?token=' + encodeURIComponent(token));
+      };
+      try {
+        api.runtime.sendMessage({ action: 'grab_spotify_cookies' }, (res) => {
+          if (res && res.ok && res.sp_dc) {
+            let target = 'volna://auth/spotify?sp_dc=' + encodeURIComponent(res.sp_dc);
+            if (res.sp_t) target += '&sp_t=' + encodeURIComponent(res.sp_t);
+            sendSpUrl(target);
+          }
+        });
+      } catch (_) {}
       const grabSpToken = () => {
         try {
           const el = document.getElementById('session');

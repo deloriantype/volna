@@ -42,6 +42,27 @@
       color: rgba(244,244,247,0.5);
       line-height: 1.4;
     }
+    .sp-btn {
+      width: 100%;
+      margin-top: 10px;
+      padding: 9px 12px;
+      border: none;
+      border-radius: 10px;
+      background: #1db954;
+      color: #08120c;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .sp-btn:hover { filter: brightness(1.08); }
+    .sp-status {
+      margin-top: 7px;
+      font-size: 11px;
+      line-height: 1.35;
+      color: #b8c2d8;
+      display: none;
+    }
+    .sp-status.show { display: block; }
   </style>
 </head>
 <body>
@@ -54,6 +75,8 @@
   <div class="row sub"><span>SoundCloud</span><input type="checkbox" id="soundcloud" /></div>
   <div class="sep"></div>
   <div class="row"><span>Не закрывать вкладку</span><input type="checkbox" id="keepTab" /></div>
+  <button type="button" class="sp-btn" id="sendSpotify">Подключить Spotify к Volna</button>
+  <div class="sp-status" id="spStatus"></div>
   <p class="note">С галочкой «Не закрывать вкладку» страница останется открытой после редиректа в Volna.</p>
   <script src="popup.js"></script>
 </body>

@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Volna Direct Redirect",
-  "version": "0.2.20",
+  "version": "0.2.21",
   "description": "Мгновенно перенаправляет ссылки Spotify, Яндекс Музыки и SoundCloud в приложение Volna и закрывает лишнюю вкладку.",
   "icons": {
     "32": "icons/32x32.png",
     "128": "icons/128x128.png"
   },
-  "permissions": ["storage"],
+  "permissions": ["storage", "cookies"],
+  "host_permissions": ["*://*.spotify.com/*"],
   "action": {
     "default_icon": {
       "32": "icons/32x32.png",
