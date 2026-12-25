@@ -7544,17 +7544,44 @@ struct UpdateCheckResult {
 }
 
 fn version_is_newer(latest: &str, current: &str) -> bool {
-    let parse = |s: &str| -> (u64, u64, u64) {
-        let clean = s.trim().trim_start_matches('v').split('-').next().unwrap_or("");
-        let mut parts = clean.split('.').map(|p| {
-            let digits: String = p.chars().take_while(|c| c.is_ascii_digit()).collect();
-            digits.parse::<u64>().unwrap_or(0)
-        });
-        (
-            parts.next().unwrap_or(0),
-            parts.next().unwrap_or(0),
-            parts.next().unwrap_or(0),
-        )
+    let parse = |s: &str| -> (u64, u64, u64, u8) {
+        let trimmed = s.trim().trim_start_matches('v').to_ascii_lowercase();
+        let (num_part, dash_suf) = match trimmed.split_once('-') {
+            Some((a, b)) => (a, b),
+            None => (trimmed.as_str(), ""),
+        };
+        let mut raw_parts = num_part.split('.');
+        let major = raw_parts
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse::<u64>()
+            .unwrap_or(0);
+        let minor = raw_parts
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse::<u64>()
+            .unwrap_or(0);
+        let patch_str = raw_parts.next().unwrap_or("");
+        let patch_digits: String = patch_str.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let patch = patch_digits.parse::<u64>().unwrap_or(0);
+        let inline_suf = &patch_str[patch_digits.len()..];
+        let suf_char = inline_suf
+            .chars()
+            .chain(dash_suf.chars())
+            .find(|c| c.is_ascii_alphabetic());
+        // Clean release without letter suffix (e.g. 0.4.3) is newest (100);
+        // 'a' = 1, 'b' = 2, 'c' = 3 ... so 0.4.3a < 0.4.3b < 0.4.3c < 0.4.3.
+        let suffix_rank = match suf_char {
+            None => 100,
+            Some(c) => ((c as u8) - b'a').saturating_add(1),
+        };
+        (major, minor, patch, suffix_rank)
     };
     parse(latest) > parse(current)
 }
