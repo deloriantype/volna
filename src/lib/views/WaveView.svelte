@@ -360,8 +360,16 @@
 
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
-      if (document.hidden || player.fullscreenOpen || player.stageOpen || hideVibeAnim || !canvasVisible) return;
-      const minStep = player.isPlaying ? 16 : 33;
+      if (
+        document.hidden ||
+        player.activeTab !== 'wave' ||
+        player.fullscreenOpen ||
+        player.stageOpen ||
+        hideVibeAnim ||
+        !canvasVisible
+      ) return;
+      const focused = typeof document !== 'undefined' && document.hasFocus();
+      const minStep = !focused ? 80 : player.isPlaying ? 16 : 66;
       if (now - lastDraw < minStep) return;
       if (waveCanvas) {
         if (cachedW <= 0) {

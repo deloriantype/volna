@@ -1070,8 +1070,9 @@
     let lastDurText = '';
 
     const frame = (ts: number) => {
-      raf = requestAnimationFrame(frame);
+      raf = 0;
       if (!player.stageOpen) return;
+      raf = requestAnimationFrame(frame);
 
       const lim = dw.fpsLimit ?? 'native';
       const minStep =
@@ -1397,7 +1398,15 @@
       }
     };
 
-    raf = requestAnimationFrame(frame);
+    $effect(() => {
+      if (player.stageOpen && raf === 0) {
+        raf = requestAnimationFrame(frame);
+      }
+    });
+
+    if (player.stageOpen) {
+      raf = requestAnimationFrame(frame);
+    }
 
     return () => {
       cancelAnimationFrame(raf);

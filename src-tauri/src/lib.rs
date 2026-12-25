@@ -761,7 +761,7 @@ async fn get_wave_tracks(
     let vk_cached = {
         let g = state.vk_liked_cache.lock().unwrap();
         g.as_ref().and_then(|(ts, tok, list)| {
-            if tok == &vk_tok && ts.elapsed() < std::time::Duration::from_secs(900) {
+            if tok == &vk_tok && ts.elapsed() < std::time::Duration::from_secs(1800) {
                 Some(list.clone())
             } else {
                 None
@@ -797,7 +797,10 @@ async fn get_wave_tracks(
         tokio::join!(ym_fut, sc_fut, sp_fut, yt_fut, vk_fut);
 
     if let Some(list) = new_vk_cache {
-        *state.vk_liked_cache.lock().unwrap() = Some((std::time::Instant::now(), settings.vk_token.clone(), list));
+        let mut g = state.vk_liked_cache.lock().unwrap();
+        if g.is_none() {
+            *g = Some((std::time::Instant::now(), settings.vk_token.clone(), list));
+        }
     }
 
     if let Some(cid) = new_sc_cid {
@@ -3723,29 +3726,48 @@ async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, S
     if tok.trim().is_empty() {
         return Ok(Vec::new());
     }
-    if let Some(cached) = {
+    let (fresh_cached, stale_cached): (Option<Vec<Track>>, Option<Vec<Track>>) = {
         let g = state.vk_liked_cache.lock().unwrap();
-        g.as_ref().and_then(|(ts, t, list)| {
-            if t == &tok && ts.elapsed() < std::time::Duration::from_secs(1800) {
-                Some(list.clone())
-            } else {
-                None
+        match g.as_ref() {
+            Some((ts, t, list)) if t == &tok => {
+                if ts.elapsed() < std::time::Duration::from_secs(1800) {
+                    (Some(list.clone()), None)
+                } else {
+                    (None, Some(list.clone()))
+                }
             }
-        })
-    } {
+            _ => (None, None),
+        }
+    };
+    if let Some(cached) = fresh_cached {
         return Ok(cached);
     }
-    let (used_tok, list) = match vkmusic::get_liked_tracks(&state.ym_client, &tok, 5000).await {
-        Ok(l) => (tok, l),
-        Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => {
-            let fresh = refresh_vk_token(&state).await?;
-            let l = vkmusic::get_liked_tracks(&state.ym_client, &fresh, 5000).await?;
-            (fresh, l)
-        }
-        Err(e) => return Err(e),
+    let res = match vkmusic::get_liked_tracks(&state.ym_client, &tok, 5000).await {
+        Ok(l) => Ok((tok, l)),
+        Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => match refresh_vk_token(&state).await {
+            Ok(fresh) => match vkmusic::get_liked_tracks(&state.ym_client, &fresh, 5000).await {
+                Ok(l) => Ok((fresh, l)),
+                Err(e2) => Err(e2),
+            },
+            Err(e_ref) => Err(e_ref),
+        },
+        Err(e) => Err(e),
     };
-    *state.vk_liked_cache.lock().unwrap() = Some((std::time::Instant::now(), used_tok, list.clone()));
-    Ok(list)
+    match res {
+        Ok((used_tok, list)) => {
+            *state.vk_liked_cache.lock().unwrap() =
+                Some((std::time::Instant::now(), used_tok, list.clone()));
+            Ok(list)
+        }
+        Err(e) => {
+            if let Some(stale) = stale_cached {
+                if !stale.is_empty() {
+                    return Ok(stale);
+                }
+            }
+            Err(e)
+        }
+    }
 }
 
 #[tauri::command]

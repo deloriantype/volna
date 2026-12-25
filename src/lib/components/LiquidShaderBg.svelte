@@ -242,6 +242,7 @@
       if (player.fullscreenOpen || player.stageOpen) return;
 
       const enabled = dw.enabled;
+      const focused = typeof document !== 'undefined' && document.hasFocus();
       const idleLow = !player.isPlaying && smoothBass < 0.004 && Math.abs(targetPx - curPx) < 0.1;
       const lim = dw.fpsLimit ?? 'native';
       let minStep =
@@ -250,8 +251,10 @@
         : lim === '120' ? 7.8
         : lim === '144' ? 6.4
         : 15.8;
-      if (!player.isPlaying || idleLow) {
-        minStep = Math.max(minStep, 33.0);
+      if (!focused) {
+        minStep = player.isPlaying ? Math.max(minStep, 80.0) : 250.0;
+      } else if (!player.isPlaying || idleLow) {
+        minStep = Math.max(minStep, 66.0);
       }
       if (minStep > 0 && now - lastDraw < minStep) return;
       const dt = Math.min(0.1, (now - (lastDraw || now)) / 1000 || 0.016);

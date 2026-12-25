@@ -124,7 +124,10 @@
       vkLoading = true;
       invoke<Track[]>('get_vk_liked_tracks')
         .then((list) => (vkTracks = list))
-        .catch(() => (vkTracks = []))
+        .catch((e) => {
+          player.showToast(`VK Музыка: ${e}`);
+          if (vkTracks.length === 0) vkTracks = [];
+        })
         .finally(() => (vkLoading = false));
     } else {
       selectedCustomPl = null;
