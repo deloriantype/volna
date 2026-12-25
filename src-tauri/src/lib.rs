@@ -8234,6 +8234,18 @@ fn export_browser_extension() -> Result<String, String> {
             .map_err(|e| format!("Не удалось записать {name}: {e}"))?;
     }
 
+    let icons_dir = dir.join("icons");
+    std::fs::create_dir_all(&icons_dir)
+        .map_err(|e| format!("Не удалось создать папку icons: {e}"))?;
+    let icons: [(&str, &[u8]); 2] = [
+        ("32x32.png", include_bytes!("../../extensions/volna-redirect/icons/32x32.png")),
+        ("128x128.png", include_bytes!("../../extensions/volna-redirect/icons/128x128.png")),
+    ];
+    for (name, bytes) in icons {
+        std::fs::write(icons_dir.join(name), bytes)
+            .map_err(|e| format!("Не удалось записать icons/{name}: {e}"))?;
+    }
+
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
