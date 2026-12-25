@@ -1,0 +1,418 @@
+import { ArtistChip } from "types.slint";
+import {
+    IconSearch, IconHome, IconLibrary, IconHeart, IconFlame,
+    IconSpotify, IconClock, IconShield, IconSettings
+} from "icons.slint";
+
+component NavItem inherits Rectangle {
+    in property <string> icon-kind;
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 10px;
+    background: active ? #ffffff18 : ta.has-hover ? #ffffff0d : transparent;
+    animate background { duration: 140ms; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Rectangle {
+            width: 18px; height: 18px;
+            y: (parent.height - self.height) / 2;
+            if root.icon-kind == "search": IconSearch {
+                width: 16px; height: 16px; x: 1px; y: 1px;
+                tint: root.active ? #ffffff : #ffffff9a;
+            }
+            if root.icon-kind == "home": IconHome {
+                width: 16px; height: 16px; x: 1px; y: 1px;
+                tint: root.active ? #ffffff : #ffffff9a;
+            }
+            if root.icon-kind == "library": IconLibrary {
+                width: 16px; height: 16px; x: 1px; y: 1px;
+                tint: root.active ? #ffffff : #ffffff9a;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.active ? #ffffff : #ffffffcc;
+            font-size: 13px;
+            font-weight: root.active ? 700 : 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component TileItem inherits Rectangle {
+    in property <string> icon-kind;
+    in property <color> badge-a;
+    in property <color> badge-b;
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 38px;
+    border-radius: 10px;
+    background: active ? #ffffff18 : ta.has-hover ? #ffffff0d : transparent;
+    animate background { duration: 140ms; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 10px;
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 7px;
+            background: @linear-gradient(135deg, root.badge-a 0%, root.badge-b 100%);
+            if root.icon-kind == "heart": IconHeart {
+                width: 13px; height: 13px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                filled: true;
+                tint: #ffffff;
+            }
+            if root.icon-kind == "flame": IconFlame {
+                width: 13px; height: 13px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: #ffffff;
+            }
+            if root.icon-kind == "spotify": IconSpotify {
+                width: 13px; height: 13px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                tint: #ffffff;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.active ? #ffffff : #ffffffcc;
+            font-size: 13px;
+            font-weight: root.active ? 700 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component PinGroup inherits VerticalLayout {
+    in property <string> title;
+    in property <color> dot-color;
+    in property <[ArtistChip]> artists: [];
+    in-out property <bool> expanded: false;
+    callback open-artist(string, string);
+
+    spacing: 3px;
+
+    Rectangle {
+        height: 30px;
+        border-radius: 9px;
+        background: gta.has-hover ? #ffffff12 : #ffffff08;
+        border-width: 1px;
+        border-color: #ffffff0e;
+        animate background { duration: 140ms; }
+
+        gta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.expanded = !root.expanded; }
+        }
+
+        HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 9px;
+            spacing: 7px;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3px;
+                background: root.dot-color;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.title;
+                color: #ffffffc8;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.artists.length + (root.expanded ? " ▴" : " ▾");
+                color: #ffffff66;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if root.expanded: VerticalLayout {
+        spacing: 1px;
+        for art in root.artists: Rectangle {
+            height: 26px;
+            border-radius: 7px;
+            background: ata.has-hover ? #ffffff10 : transparent;
+            animate background { duration: 140ms; }
+            ata := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.open-artist(art.source, art.id); }
+            }
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 8px;
+                spacing: 6px;
+                Text {
+                    text: art.name;
+                    color: #ffffffa8;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <string> active-tab;
+    in property <color> accent-a: #8a63b3;
+    in property <string> stats-today: "Сегодня: 0м";
+    in property <string> stats-total: "Всего: 0м";
+    in property <bool> dpi-enabled: true;
+    in property <string> account-label: "Гость";
+    in property <bool> ym-ok: false;
+    in property <bool> sc-ok: false;
+    in property <bool> sp-ok: false;
+    in property <[ArtistChip]> ym-pins: [];
+    in property <[ArtistChip]> sp-pins: [];
+    in property <[ArtistChip]> sc-pins: [];
+
+    callback navigate(string);
+    callback open-artist(string, string);
+    callback toggle-dpi();
+    callback open-settings();
+
+    width: 226px;
+    border-radius: 0px;
+    background: #0b0d14cc;
+
+    // 1px right divider
+    Rectangle {
+        x: parent.width - 1px;
+        y: 0;
+        width: 1px;
+        height: 100%;
+        background: #ffffff10;
+    }
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 13px;
+        padding-top: 14px;
+        padding-bottom: 12px;
+        spacing: 5px;
+
+        // Brand
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-bottom: 8px;
+            spacing: 10px;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 9px;
+                clip: true;
+                background: #ffffff12;
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: @image-url("../../src-tauri/icons/128x128.png");
+                    image-fit: ImageFit.cover;
+                }
+            }
+            Text {
+                text: "Volna";
+                color: #ffffff;
+                font-size: 19px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+        }
+
+        NavItem { icon-kind: "search"; label: "Поиск"; active: root.active-tab == "search"; clicked => { root.navigate("search"); } }
+        NavItem { icon-kind: "home"; label: "Главная"; active: root.active-tab == "wave"; clicked => { root.navigate("wave"); } }
+        NavItem { icon-kind: "library"; label: "Коллекция"; active: root.active-tab == "collection"; clicked => { root.navigate("collection"); } }
+
+        Rectangle { height: 6px; }
+
+        TileItem { icon-kind: "heart"; badge-a: #d946ef; badge-b: #ec4899; label: "Мне нравится"; active: root.active-tab == "liked_ym"; clicked => { root.navigate("liked_ym"); } }
+        TileItem { icon-kind: "flame"; badge-a: #f97316; badge-b: #ea580c; label: "SoundCloud Лайки"; active: root.active-tab == "liked_sc"; clicked => { root.navigate("liked_sc"); } }
+        TileItem { icon-kind: "spotify"; badge-a: #22c55e; badge-b: #16a34a; label: "Spotify Лайки"; active: root.active-tab == "liked_sp"; clicked => { root.navigate("liked_sp"); } }
+
+        Rectangle { height: 8px; }
+
+        Text {
+            text: "ЗАКРЕПЛЁННЫЕ АРТИСТЫ";
+            color: #ffffff60;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.8px;
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 4px;
+                if root.sp-pins.length > 0 || root.sp-ok: PinGroup {
+                    title: "Spotify";
+                    dot-color: #1db954;
+                    artists: root.sp-pins;
+                    open-artist(s, id) => { root.open-artist(s, id); }
+                }
+                if root.ym-pins.length > 0 || root.ym-ok: PinGroup {
+                    title: "Яндекс Музыка";
+                    dot-color: #ffdb4d;
+                    artists: root.ym-pins;
+                    open-artist(s, id) => { root.open-artist(s, id); }
+                }
+                if root.sc-pins.length > 0 || root.sc-ok: PinGroup {
+                    title: "SoundCloud";
+                    dot-color: #fb923c;
+                    artists: root.sc-pins;
+                    open-artist(s, id) => { root.open-artist(s, id); }
+                }
+            }
+        }
+
+        // Bottom status cards
+        Rectangle {
+            height: 46px;
+            border-radius: 11px;
+            background: #ffffff08;
+            border-width: 1px;
+            border-color: #ffffff10;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 9px;
+                IconClock {
+                    width: 15px; height: 15px;
+                    y: (parent.height - self.height) / 2;
+                    tint: #ffffff88;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text { text: root.stats-today; color: #ffffffcc; font-size: 11.5px; font-weight: 600; }
+                    Text { text: root.stats-total; color: #ffffff70; font-size: 11px; }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 36px;
+            border-radius: 11px;
+            background: dpi-ta.has-hover ? #ffffff12 : #ffffff08;
+            border-width: 1px;
+            border-color: #ffffff10;
+            animate background { duration: 140ms; }
+            dpi-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggle-dpi(); }
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                IconShield {
+                    width: 15px; height: 15px;
+                    y: (parent.height - self.height) / 2;
+                    tint: root.dpi-enabled ? #22c55e : #ffffff80;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Обход DPI";
+                    color: #ffffffd8;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 32px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    background: root.dpi-enabled ? #22c55e : #ffffff28;
+                    animate background { duration: 150ms; }
+                    Rectangle {
+                        width: 14px;
+                        height: 14px;
+                        y: 2px;
+                        x: root.dpi-enabled ? 16px : 2px;
+                        border-radius: 7px;
+                        background: #ffffff;
+                        animate x { duration: 150ms; easing: ease-out; }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 32px;
+            border-radius: 10px;
+            background: #ffffff08;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 6px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.account-label;
+                    color: #ffffffcc;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle { width: 7px; height: 7px; y: (parent.height - self.height)/2; border-radius: 3.5px; background: root.ym-ok ? #ffdb4d : #ffffff25; }
+                Rectangle { width: 7px; height: 7px; y: (parent.height - self.height)/2; border-radius: 3.5px; background: root.sc-ok ? #fb923c : #ffffff25; }
+                Rectangle { width: 7px; height: 7px; y: (parent.height - self.height)/2; border-radius: 3.5px; background: root.sp-ok ? #1db954 : #ffffff25; }
+            }
+        }
+
+        Rectangle {
+            height: 34px;
+            border-radius: 10px;
+            background: set-ta.has-hover ? #ffffff14 : transparent;
+            animate background { duration: 140ms; }
+            set-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.open-settings(); }
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                spacing: 8px;
+                IconSettings {
+                    width: 15px; height: 15px;
+                    y: (parent.height - self.height) / 2;
+                    tint: #ffffffa8;
+                }
+                Text { text: "Настройки и аддоны"; color: #ffffffcc; font-size: 12.5px; font-weight: 600; vertical-alignment: center; }
+            }
+        }
+    }
+}

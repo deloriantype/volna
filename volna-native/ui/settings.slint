@@ -1,0 +1,142 @@
+component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> desc;
+    in property <bool> checked;
+    callback toggled();
+
+    height: 54px;
+    border-radius: 12px;
+    background: #ffffff09;
+    border-width: 1px;
+    border-color: #ffffff14;
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.title; color: #ffffff; font-size: 13px; font-weight: 700; }
+            Text { text: root.desc; color: #ffffff78; font-size: 11px; overflow: elide; }
+        }
+        Rectangle {
+            width: 38px; height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 11px;
+            background: root.checked ? #22c55e : #ffffff28;
+            Rectangle {
+                width: 16px; height: 16px;
+                y: 3px;
+                x: root.checked ? 19px : 3px;
+                border-radius: 8px;
+                background: #ffffff;
+            }
+        }
+    }
+}
+
+export component SettingsOverlay inherits Rectangle {
+    in property <bool> fckcensor-enabled;
+    in property <bool> dpi-enabled;
+    in property <bool> rpc-enabled;
+    in property <bool> rpc-show-btn;
+    in property <bool> rpc-hide-pause;
+    in property <string> ym-account;
+    in property <string> sc-account;
+    in property <string> sp-account;
+
+    callback close();
+    callback toggle-fckcensor();
+    callback toggle-dpi();
+    callback toggle-rpc();
+    callback toggle-rpc-btn();
+    callback toggle-rpc-pause();
+
+    background: #00000090;
+    TouchArea { clicked => { root.close(); } }
+
+    Rectangle {
+        width: 560px;
+        height: 490px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 20px;
+        background: #141822f8;
+        border-width: 1px;
+        border-color: #ffffff24;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: #000000bb;
+
+        TouchArea { } // absorb inside clicks
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Настройки Volna Native";
+                    color: #ffffff;
+                    font-size: 19px;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 30px; height: 30px; border-radius: 15px;
+                    background: xta.has-hover ? #ffffff22 : #ffffff12;
+                    xta := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+                    Text { text: "✕"; color: #fff; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+
+            Text { text: "МОДУЛИ И СЕТЬ"; color: #ffffff66; font-size: 10.5px; font-weight: 700; }
+            ToggleRow {
+                title: "FckCensor";
+                desc: "Восстановление скрытых треков и альбомов Яндекс Музыки";
+                checked: root.fckcensor-enabled;
+                toggled => { root.toggle-fckcensor(); }
+            }
+            ToggleRow {
+                title: "Обход DPI (SoundCloud / Spotify / YouTube)";
+                desc: "Встроенный SNI/DoH прокси без стороннего VPN";
+                checked: root.dpi-enabled;
+                toggled => { root.toggle-dpi(); }
+            }
+
+            Text { text: "DISCORD RICH PRESENCE (ID: 1584795713475317862)"; color: #ffffff66; font-size: 10.5px; font-weight: 700; }
+            ToggleRow {
+                title: "Discord Rich Presence";
+                desc: "Показывать статус «Слушает Volna» в профиле Discord";
+                checked: root.rpc-enabled;
+                toggled => { root.toggle-rpc(); }
+            }
+            ToggleRow {
+                title: "Кнопка «Открыть трек»";
+                desc: "Ссылка на Яндекс Музыку, Spotify или SoundCloud";
+                checked: root.rpc-show-btn;
+                toggled => { root.toggle-rpc-btn(); }
+            }
+            ToggleRow {
+                title: "Скрывать на паузе";
+                desc: "Убирать активность Discord, когда трек на паузе";
+                checked: root.rpc-hide-pause;
+                toggled => { root.toggle-rpc-pause(); }
+            }
+
+            Text {
+                text: "Аккаунты (из общей БД): ЯМ: " + root.ym-account + " • SC: " + root.sc-account + " • SP: " + root.sp-account;
+                color: #ffffff80;
+                font-size: 11.5px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

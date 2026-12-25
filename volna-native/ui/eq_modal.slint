@@ -1,0 +1,237 @@
+export component EqModal inherits Rectangle {
+    in-out property <bool> eq-enabled: false;
+    in-out property <[float]> bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    in-out property <string> preset: "Flat";
+    in-out property <float> speed: 1.0;
+    in-out property <float> reverb-mix: 0.0;
+    in property <color> accent-a: #8a63b3;
+
+    callback close();
+    callback apply-eq(bool, [float], string, float, float);
+    callback set-preset(string);
+
+    background: #05070cb8;
+    TouchArea {}
+
+    Rectangle {
+        width: 580px;
+        height: 460px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 22px;
+        background: #141724f0;
+        border-width: 1px;
+        border-color: #ffffff22;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                height: 32px;
+                Text {
+                    text: "Эквалайзер и эффекты";
+                    color: #ffffff;
+                    font-size: 18px;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+
+                Rectangle {
+                    width: 68px; height: 28px;
+                    border-radius: 14px;
+                    background: root.eq-enabled ? root.accent-a : #ffffff18;
+                    eq-tog := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.eq-enabled = !root.eq-enabled;
+                            root.apply-eq(root.eq-enabled, root.bands, root.preset, root.speed, root.reverb-mix);
+                        }
+                    }
+                    Text {
+                        text: root.eq-enabled ? "ВКЛ" : "ВЫКЛ";
+                        color: #ffffff;
+                        font-size: 11px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle { width: 8px; }
+
+                Rectangle {
+                    width: 28px; height: 28px;
+                    border-radius: 14px;
+                    background: clta.has-hover ? #ffffff1c : #ffffff10;
+                    clta := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+                    Text { text: "✕"; color: #ffffffcc; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                height: 28px;
+                for p in ["Flat", "Bass Boost", "Vocal", "Electronic", "Rock", "Slowed + Reverb"]: Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 10px;
+                    background: root.preset == p ? root.accent-a : pta.has-hover ? #ffffff1c : #ffffff10;
+                    border-width: 1px;
+                    border-color: root.preset == p ? root.accent-a : #ffffff18;
+                    pta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.set-preset(p); }
+                    }
+                    Text {
+                        text: p;
+                        color: #ffffff;
+                        font-size: 11px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                vertical-stretch: 1;
+                for freq[idx] in ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]: VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    alignment: center;
+                    Text {
+                        text: (idx < root.bands.length ? Math.round(root.bands[idx]) : 0) + " dB";
+                        color: #ffffffaa;
+                        font-size: 10px;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle {
+                        width: 28px;
+                        height: 150px;
+                        x: (parent.width - self.width) / 2;
+                        border-radius: 8px;
+                        background: #ffffff0c;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+                        property <float> val: idx < root.bands.length ? root.bands[idx] : 0.0;
+                        property <float> norm: clamp((val + 12.0) / 24.0, 0.0, 1.0);
+
+                        Rectangle {
+                            width: 6px;
+                            height: parent.height - 16px;
+                            x: (parent.width - self.width) / 2;
+                            y: 8px;
+                            border-radius: 3px;
+                            background: #ffffff18;
+                        }
+                        Rectangle {
+                            width: 6px;
+                            height: (parent.height - 16px) * parent.norm;
+                            x: (parent.width - self.width) / 2;
+                            y: 8px + (parent.height - 16px) * (1.0 - parent.norm);
+                            border-radius: 3px;
+                            background: root.eq-enabled ? root.accent-a : #ffffff55;
+                        }
+                        Rectangle {
+                            width: 14px; height: 14px;
+                            border-radius: 7px;
+                            x: (parent.width - self.width) / 2;
+                            y: 8px + (parent.height - 16px) * (1.0 - parent.norm) - 7px;
+                            background: #ffffff;
+                        }
+                        bta := TouchArea {
+                            mouse-cursor: pointer;
+                            moved => {
+                                if (self.pressed) {
+                                    let rel = 1.0 - clamp((self.mouse-y - 8px) / (parent.height - 16px), 0.0, 1.0);
+                                    let db = Math.round((rel * 24.0 - 12.0) * 10.0) / 10.0;
+                                    root.bands[idx] = db;
+                                    root.preset = "Custom";
+                                    root.apply-eq(root.eq-enabled, root.bands, root.preset, root.speed, root.reverb-mix);
+                                }
+                            }
+                            clicked => {
+                                let rel = 1.0 - clamp((self.mouse-y - 8px) / (parent.height - 16px), 0.0, 1.0);
+                                let db = Math.round((rel * 24.0 - 12.0) * 10.0) / 10.0;
+                                root.bands[idx] = db;
+                                root.preset = "Custom";
+                                root.apply-eq(root.eq-enabled, root.bands, root.preset, root.speed, root.reverb-mix);
+                            }
+                        }
+                    }
+                    Text {
+                        text: freq;
+                        color: #ffffff80;
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: #ffffff14; }
+
+            HorizontalLayout {
+                spacing: 18px;
+                height: 44px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Text {
+                        text: "Скорость: " + Math.round(root.speed * 100.0) + "%";
+                        color: #ffffffcc;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    Rectangle {
+                        height: 8px; border-radius: 4px; background: #ffffff1a;
+                        property <float> snorm: clamp((root.speed - 0.70) / 0.65, 0.0, 1.0);
+                        Rectangle {
+                            width: parent.width * parent.snorm;
+                            height: 100%; border-radius: 4px; background: root.accent-a;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                let r = clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                root.speed = Math.round((0.70 + r * 0.65) * 100.0) / 100.0;
+                                root.apply-eq(root.eq-enabled, root.bands, root.preset, root.speed, root.reverb-mix);
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Text {
+                        text: "Reverb: " + Math.round(root.reverb-mix * 100.0) + "%";
+                        color: #ffffffcc;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    Rectangle {
+                        height: 8px; border-radius: 4px; background: #ffffff1a;
+                        property <float> rnorm: clamp(root.reverb-mix, 0.0, 1.0);
+                        Rectangle {
+                            width: parent.width * parent.rnorm;
+                            height: 100%; border-radius: 4px; background: root.accent-a;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.reverb-mix = Math.round(clamp(self.mouse-x / parent.width, 0.0, 1.0) * 100.0) / 100.0;
+                                root.apply-eq(root.eq-enabled, root.bands, root.preset, root.speed, root.reverb-mix);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

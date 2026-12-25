@@ -1,0 +1,402 @@
+import {
+    IconHeart, IconShuffle, IconPrev, IconPlay, IconPause, IconNext,
+    IconRepeat, IconRepeatOne, IconSliders, IconQueue, IconFullscreen,
+    IconVolume, IconRefresh, IconMusic
+} from "icons.slint";
+
+export component PlayerBar inherits Rectangle {
+    in property <string> title: "Ничего не играет";
+    in property <string> artist: "Выбери трек";
+    in property <string> source: "";
+    in property <image> cover;
+    in property <bool> has-cover: false;
+    in property <bool> liked: false;
+    in property <bool> shuffle: false;
+    in property <string> repeat-mode: "none";
+    in property <bool> is-playing: false;
+    in property <bool> is-loading: false;
+    in property <float> progress: 0.0;
+    in property <string> time-pos: "0:00";
+    in property <string> time-dur: "0:00";
+    in property <float> volume: 0.8;
+    in property <float> bass-pulse: 0.0;
+    in property <string> quality-label: "FLAC";
+    in property <color> accent-a: #8a63b3;
+    in property <color> accent-b: #50a0ff;
+
+    callback toggle-play();
+    callback prev-track();
+    callback next-track();
+    callback toggle-like();
+    callback toggle-shuffle();
+    callback toggle-repeat();
+    callback seek(float);
+    callback set-volume(float);
+    callback open-fullscreen();
+    callback open-eq();
+    callback toggle-queue();
+    callback switch-source();
+
+    height: 70px;
+    border-radius: 16px;
+    background: @linear-gradient(180deg, #191d2ae8 0%, #10131df2 100%);
+    border-width: 1px;
+    border-color: #ffffff1f;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #00000080;
+
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 5px;
+        padding-bottom: 6px;
+        spacing: 4px;
+
+        // Top progress bar
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: #ffffff1f;
+
+            prog-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    if (self.width > 0px) {
+                        root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                    }
+                }
+                moved => {
+                    if (self.pressed && self.width > 0px) {
+                        root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                    }
+                }
+            }
+
+            Rectangle {
+                x: 0;
+                y: 0;
+                height: parent.height;
+                width: parent.width * clamp(root.progress, 0.0, 1.0);
+                border-radius: 2px;
+                background: @linear-gradient(90deg, root.accent-a 0%, root.accent-b 100%);
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 10px;
+
+            // Left: Cover + title + tinted badge + artist
+            HorizontalLayout {
+                width: 280px;
+                spacing: 10px;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    clip: true;
+                    background: #ffffff12;
+                    if root.has-cover: Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.cover;
+                        image-fit: ImageFit.cover;
+                    }
+                    if !root.has-cover: IconMusic {
+                        width: 18px; height: 18px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #ffffff55;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.title;
+                            color: #ffffff;
+                            font-size: 13px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        if root.source != "": Rectangle {
+                            width: 28px;
+                            height: 16px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 5px;
+                            background: root.source == "YM" ? #ffdb4d1c : root.source == "SP" ? #1db9541c : #fb923c1c;
+                            border-width: 1px;
+                            border-color: root.source == "YM" ? #ffdb4d48 : root.source == "SP" ? #1db95448 : #fb923c48;
+                            Text {
+                                text: root.source;
+                                color: root.source == "YM" ? #ffdb4d : root.source == "SP" ? #1db954 : #fb923c;
+                                font-size: 9px;
+                                font-weight: 800;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.artist;
+                        color: #ffffff80;
+                        font-size: 11.5px;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // Center: Like + Shuffle + Prev + Play + Next + Repeat + Time
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+
+                    Rectangle {
+                        width: 28px; height: 28px; border-radius: 14px;
+                        background: lta.has-hover ? #ffffff18 : transparent;
+                        animate background { duration: 130ms; }
+                        lta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-like(); } }
+                        IconHeart {
+                            width: 15px; height: 15px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            filled: root.liked;
+                            tint: root.liked ? #ec4899 : #ffffffa8;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 28px; height: 28px; border-radius: 14px;
+                        background: sta.has-hover ? #ffffff18 : transparent;
+                        animate background { duration: 130ms; }
+                        sta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-shuffle(); } }
+                        IconShuffle {
+                            width: 14px; height: 14px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            tint: root.shuffle ? root.accent-a : #ffffff90;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 30px; height: 30px; border-radius: 15px;
+                        background: pta.has-hover ? #ffffff18 : transparent;
+                        animate background { duration: 130ms; }
+                        pta := TouchArea { mouse-cursor: pointer; clicked => { root.prev-track(); } }
+                        IconPrev {
+                            width: 15px; height: 15px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            tint: #ffffffd8;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 36px; height: 36px; border-radius: 18px;
+                        background: @linear-gradient(135deg, root.accent-a 0%, root.accent-b 100%);
+                        drop-shadow-blur: playta.has-hover ? 14px : 8px;
+                        drop-shadow-color: root.accent-a;
+                        playta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-play(); } }
+                        if root.is-loading: Text {
+                            text: "…";
+                            color: #ffffff;
+                            font-size: 14px; font-weight: 800;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        if !root.is-loading && root.is-playing: IconPause {
+                            width: 15px; height: 15px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            tint: #ffffff;
+                        }
+                        if !root.is-loading && !root.is-playing: IconPlay {
+                            width: 15px; height: 15px;
+                            x: (parent.width - self.width) / 2 + 1px;
+                            y: (parent.height - self.height) / 2;
+                            tint: #ffffff;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 30px; height: 30px; border-radius: 15px;
+                        background: nta.has-hover ? #ffffff18 : transparent;
+                        animate background { duration: 130ms; }
+                        nta := TouchArea { mouse-cursor: pointer; clicked => { root.next-track(); } }
+                        IconNext {
+                            width: 15px; height: 15px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            tint: #ffffffd8;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 28px; height: 28px; border-radius: 14px;
+                        background: root.repeat-mode == "one" ? #8a63b338 : rta.has-hover ? #ffffff18 : transparent;
+                        border-width: root.repeat-mode == "one" ? 1px : 0px;
+                        border-color: root.accent-a;
+                        animate background { duration: 130ms; }
+                        rta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-repeat(); } }
+                        if root.repeat-mode == "one": IconRepeatOne {
+                            width: 14px; height: 14px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            tint: #ffffff;
+                        }
+                        if root.repeat-mode != "one": IconRepeat {
+                            width: 14px; height: 14px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            tint: root.repeat-mode != "none" ? root.accent-a : #ffffff88;
+                        }
+                    }
+                }
+
+                Text {
+                    text: root.time-pos + " / " + root.time-dur;
+                    color: #ffffff68;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                }
+            }
+
+            // Right: Switch Source + Quality pill (EQ) + Fullscreen + Queue + Volume
+            HorizontalLayout {
+                width: 300px;
+                alignment: end;
+                spacing: 8px;
+
+                if root.source == "SP" || root.source == "SC": Rectangle {
+                    width: 28px; height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    background: swta.has-hover ? #ffffff18 : transparent;
+                    animate background { duration: 130ms; }
+                    swta := TouchArea { mouse-cursor: pointer; clicked => { root.switch-source(); } }
+                    IconRefresh {
+                        width: 14px; height: 14px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #ffffffc8;
+                    }
+                }
+
+                Rectangle {
+                    height: 24px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    background: eqta.has-hover ? #ffffff22 : #ffffff12;
+                    border-width: 1px;
+                    border-color: #ffffff1f;
+                    animate background { duration: 130ms; }
+                    eqta := TouchArea { mouse-cursor: pointer; clicked => { root.open-eq(); } }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 5px;
+                        IconSliders {
+                            width: 12px; height: 12px;
+                            y: (parent.height - self.height) / 2;
+                            tint: #ffffffd8;
+                        }
+                        Text {
+                            text: root.quality-label;
+                            color: #ffffffd8;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 28px; height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    background: fsta.has-hover ? #ffffff18 : transparent;
+                    animate background { duration: 130ms; }
+                    fsta := TouchArea { mouse-cursor: pointer; clicked => { root.open-fullscreen(); } }
+                    IconFullscreen {
+                        width: 14px; height: 14px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #ffffffc8;
+                    }
+                }
+
+                Rectangle {
+                    width: 28px; height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px;
+                    background: quta.has-hover ? #ffffff18 : transparent;
+                    animate background { duration: 130ms; }
+                    quta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-queue(); } }
+                    IconQueue {
+                        width: 14px; height: 14px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #ffffffc8;
+                    }
+                }
+
+                IconVolume {
+                    width: 15px; height: 15px;
+                    y: (parent.height - self.height) / 2;
+                    tint: #ffffffa8;
+                }
+
+                Rectangle {
+                    width: 88px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    background: transparent;
+                    vta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (self.width > 0px) {
+                                root.set-volume(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                            }
+                        }
+                        moved => {
+                            if (self.pressed && self.width > 0px) {
+                                root.set-volume(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                            }
+                        }
+                    }
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: #ffffff25;
+                        Rectangle {
+                            x: 0; y: 0; height: parent.height;
+                            width: parent.width * clamp(root.volume, 0.0, 1.0);
+                            border-radius: 2px;
+                            background: #ffffffd8;
+                        }
+                    }
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: #ffffff;
+                        y: (parent.height - self.height) / 2;
+                        x: clamp(root.volume, 0.0, 1.0) * (parent.width - self.width);
+                    }
+                }
+            }
+        }
+    }
+}

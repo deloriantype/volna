@@ -1,0 +1,63 @@
+export struct TrackItem {
+    index-label: string,
+    title: string,
+    artist: string,
+    album: string,
+    source: string,
+    duration: string,
+    cover: image,
+    has-cover: bool,
+    liked: bool,
+    available: bool,
+}
+
+export struct ArtistChip {
+    id: string,
+    name: string,
+    source: string,
+    cover: image,
+    has-cover: bool,
+}
+
+export struct AlbumCard {
+    id: string,
+    title: string,
+    subtitle: string,
+    cover: image,
+    has-cover: bool,
+}
+
+export struct PlaylistCard {
+    id: string,
+    title: string,
+    subtitle: string,
+    source: string,
+    cover: image,
+    has-cover: bool,
+}
+
+export struct LyricLineItem {
+    text: string,
+    time-ms: int,
+    active: bool,
+    near: bool,
+}
+
+export struct ArtistReleaseItem {
+    id: string,
+    source: string,
+    title: string,
+    artist: string,
+    meta: string,
+    cover: image,
+    has-cover: bool,
+    upcoming: bool,
+}
+
+export struct SimilarArtistItem {
+    id: string,
+    source: string,
+    name: string,
+    cover: image,
+    has-cover: bool,
+}

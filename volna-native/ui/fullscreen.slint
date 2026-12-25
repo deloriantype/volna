@@ -1,0 +1,269 @@
+import { LyricLineItem } from "types.slint";
+import { IconClose, IconPrev, IconPlay, IconPause, IconNext, IconHeart, IconMusic } from "icons.slint";
+
+export component FullscreenOverlay inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    in property <string> source;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <bool> is-playing;
+    in property <bool> liked;
+    in property <float> progress;
+    in property <string> time-pos;
+    in property <string> time-dur;
+    in property <float> volume;
+    in property <float> bass-pulse;
+    in property <color> accent-a: #8a63b3;
+    in property <color> accent-b: #50a0ff;
+    in property <[LyricLineItem]> lyrics: [];
+    in property <int> active-lyric-index: -1;
+
+    callback close();
+    callback toggle-play();
+    callback prev-track();
+    callback next-track();
+    callback toggle-like();
+    callback seek(float);
+    callback seek-ms(int);
+    callback set-volume(float);
+
+    background: #080a0f;
+
+    TouchArea { } // block clicks through
+
+    // Multi-layer ambient radial glows
+    Rectangle {
+        width: 100%; height: 100%;
+        background: @radial-gradient(circle, root.accent-a.with-alpha(0.32) 0%, transparent 65%);
+    }
+    Rectangle {
+        x: parent.width * 0.28;
+        y: parent.height * 0.14;
+        width: parent.width * 0.72;
+        height: parent.height * 0.78;
+        background: @radial-gradient(circle, root.accent-b.with-alpha(0.24) 0%, transparent 68%);
+    }
+
+    // Close button
+    Rectangle {
+        x: parent.width - 54px;
+        y: 20px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: cta.has-hover ? #ffffff28 : #ffffff14;
+        animate background { duration: 140ms; }
+        cta := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+        IconClose {
+            width: 15px; height: 15px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            tint: #ffffff;
+        }
+    }
+
+    HorizontalLayout {
+        padding: 48px;
+        spacing: 56px;
+
+        // Left column: Apple Music style lyrics
+        Flickable {
+            horizontal-stretch: 1;
+            content-y: root.active-lyric-index > 2 ? -(root.active-lyric-index - 2) * 62px : 0px;
+            animate content-y { duration: 320ms; easing: ease-out; }
+            VerticalLayout {
+                padding-top: 48px;
+                padding-bottom: 96px;
+                spacing: 14px;
+                if root.lyrics.length == 0: Text {
+                    text: "Текст песни не найден";
+                    color: #ffffff50;
+                    font-size: 22px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                for ln in root.lyrics: Rectangle {
+                    height: 48px;
+                    border-radius: 12px;
+                    background: lta.has-hover ? #ffffff10 : transparent;
+                    animate background { duration: 140ms; }
+                    lta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.seek-ms(ln.time-ms); }
+                    }
+                    Text {
+                        text: ln.text;
+                        color: ln.active ? #ffffff : ln.near ? #ffffff66 : #ffffff26;
+                        font-size: ln.active ? 28px : ln.near ? 22px : 20px;
+                        font-weight: ln.active ? 900 : 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        animate color { duration: 220ms; }
+                        animate font-size { duration: 220ms; }
+                    }
+                }
+            }
+        }
+
+        // Right column: Cover + metadata + progress + transport
+        VerticalLayout {
+            width: 360px;
+            alignment: center;
+            spacing: 18px;
+
+            Rectangle {
+                width: 296px;
+                height: 296px;
+                x: (parent.width - self.width) / 2;
+                border-radius: 18px;
+                clip: true;
+                background: #ffffff14;
+                drop-shadow-blur: 40px;
+                drop-shadow-color: #000000aa;
+                if root.has-cover: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.cover;
+                    image-fit: ImageFit.cover;
+                }
+                if !root.has-cover: IconMusic {
+                    width: 64px; height: 64px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    tint: #ffffff50;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 5px;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text {
+                        text: root.title;
+                        color: #ffffff;
+                        font-size: 21px;
+                        font-weight: 800;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                    if root.source != "": Rectangle {
+                        width: 30px; height: 17px; y: (parent.height - self.height) / 2;
+                        border-radius: 5px;
+                        background: root.source == "YM" ? #ffdb4d1c : root.source == "SP" ? #1db9541c : #fb923c1c;
+                        border-width: 1px;
+                        border-color: root.source == "YM" ? #ffdb4d48 : root.source == "SP" ? #1db95448 : #fb923c48;
+                        Text {
+                            text: root.source;
+                            color: root.source == "YM" ? #ffdb4d : root.source == "SP" ? #1db954 : #fb923c;
+                            font-size: 9.5px;
+                            font-weight: 800;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Text {
+                    text: root.artist;
+                    color: #ffffffa8;
+                    font-size: 14.5px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            // Progress
+            VerticalLayout {
+                spacing: 6px;
+                Rectangle {
+                    height: 5px; border-radius: 2.5px; background: #ffffff28;
+                    fprog := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (self.width > 0px) {
+                                root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                            }
+                        }
+                        moved => {
+                            if (self.pressed && self.width > 0px) {
+                                root.seek(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                            }
+                        }
+                    }
+                    Rectangle {
+                        x: 0; y: 0; height: parent.height;
+                        width: parent.width * clamp(root.progress, 0.0, 1.0);
+                        border-radius: 2.5px;
+                        background: #ffffff;
+                    }
+                }
+                HorizontalLayout {
+                    Text { text: root.time-pos; color: #ffffff80; font-size: 11px; horizontal-stretch: 1; }
+                    Text { text: root.time-dur; color: #ffffff80; font-size: 11px; }
+                }
+            }
+
+            // Transport
+            HorizontalLayout {
+                alignment: center;
+                spacing: 18px;
+                Rectangle {
+                    width: 42px; height: 42px; border-radius: 21px;
+                    background: fprev.has-hover ? #ffffff1e : transparent;
+                    animate background { duration: 130ms; }
+                    fprev := TouchArea { mouse-cursor: pointer; clicked => { root.prev-track(); } }
+                    IconPrev {
+                        width: 18px; height: 18px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #ffffff;
+                    }
+                }
+                Rectangle {
+                    width: 54px; height: 54px; border-radius: 27px;
+                    background: fplay.has-hover ? #ffffff : #ffffffeb;
+                    fplay := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-play(); } }
+                    if root.is-playing: IconPause {
+                        width: 20px; height: 20px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #0e1018;
+                    }
+                    if !root.is-playing: IconPlay {
+                        width: 20px; height: 20px;
+                        x: (parent.width - self.width) / 2 + 1px;
+                        y: (parent.height - self.height) / 2;
+                        tint: #0e1018;
+                    }
+                }
+                Rectangle {
+                    width: 42px; height: 42px; border-radius: 21px;
+                    background: fnext.has-hover ? #ffffff1e : transparent;
+                    animate background { duration: 130ms; }
+                    fnext := TouchArea { mouse-cursor: pointer; clicked => { root.next-track(); } }
+                    IconNext {
+                        width: 18px; height: 18px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        tint: #ffffff;
+                    }
+                }
+                Rectangle {
+                    width: 42px; height: 42px; border-radius: 21px;
+                    background: flike.has-hover ? #ffffff1e : transparent;
+                    animate background { duration: 130ms; }
+                    flike := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-like(); } }
+                    IconHeart {
+                        width: 18px; height: 18px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        filled: root.liked;
+                        tint: root.liked ? #ec4899 : #ffffffc8;
+                    }
+                }
+            }
+        }
+    }
+}
