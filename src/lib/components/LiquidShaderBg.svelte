@@ -232,6 +232,7 @@
     let raf = 0;
     let smoothBass = 0;
     let lastDraw = 0;
+    let lastIdleColorKey = '';
     let particlesWasDrawn = false;
     const start = performance.now();
 
@@ -243,17 +244,23 @@
 
       const enabled = dw.enabled;
       const focused = typeof document !== 'undefined' && document.hasFocus();
+      if (!focused) return;
+
       const idleLow = !player.isPlaying && smoothBass < 0.004 && Math.abs(targetPx - curPx) < 0.1;
+      const c = player.colors;
+      const colorKey = `${c.a[0]},${c.a[1]},${c.a[2]}|${c.b[0]},${c.b[1]},${c.b[2]}|${c.c[0]},${c.c[1]},${c.c[2]}|${enabled}|${isPersona}|${isLight}`;
+      if (idleLow && colorKey === lastIdleColorKey) {
+        return;
+      }
+
       const lim = dw.fpsLimit ?? 'native';
       let minStep =
         lim === '30' ? 32.0
         : lim === '60' ? 15.8
         : lim === '120' ? 7.8
         : lim === '144' ? 6.4
-        : 15.8;
-      if (!focused) {
-        minStep = player.isPlaying ? Math.max(minStep, 80.0) : 250.0;
-      } else if (!player.isPlaying || idleLow) {
+        : 41.0;
+      if (!player.isPlaying || idleLow) {
         minStep = Math.max(minStep, 66.0);
       }
       if (minStep > 0 && now - lastDraw < minStep) return;
@@ -266,13 +273,17 @@
 
       if (enabled && !isPersona && !isLight) {
         const t = (now - start) / 1000;
-        const c = player.colors;
         gl.uniform1f(uTime, t);
         gl.uniform1f(uBass, smoothBass);
         gl.uniform3f(uColA, c.a[0] / 255, c.a[1] / 255, c.a[2] / 255);
         gl.uniform3f(uColB, c.b[0] / 255, c.b[1] / 255, c.b[2] / 255);
         gl.uniform3f(uColC, c.c[0] / 255, c.c[1] / 255, c.c[2] / 255);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      if (idleLow) {
+        lastIdleColorKey = colorKey;
+      } else {
+        lastIdleColorKey = '';
       }
 
       if (coverWrapEl && wantAppBg) {

@@ -358,6 +358,7 @@
       : null;
     if (io && waveCanvas) io.observe(waveCanvas);
 
+    let idleDrawn = false;
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       if (
@@ -369,7 +370,14 @@
         !canvasVisible
       ) return;
       const focused = typeof document !== 'undefined' && document.hasFocus();
-      const minStep = !focused ? 80 : player.isPlaying ? 16 : 66;
+      if (!focused) return;
+      if (!player.isPlaying) {
+        if (idleDrawn) return;
+        idleDrawn = true;
+      } else {
+        idleDrawn = false;
+      }
+      const minStep = 42;
       if (now - lastDraw < minStep) return;
       if (waveCanvas) {
         if (cachedW <= 0) {
@@ -379,8 +387,8 @@
         }
         if (cachedW <= 0) return;
         lastDraw = now;
-        const targetW = Math.max(120, Math.floor(cachedW * 0.6));
-        const targetH = Math.max(60, Math.floor(cachedH * 0.6));
+        const targetW = Math.max(120, Math.floor(cachedW * 0.4));
+        const targetH = Math.max(60, Math.floor(cachedH * 0.4));
         if (waveCanvas.width !== targetW || waveCanvas.height !== targetH) {
           waveCanvas.width = targetW;
           waveCanvas.height = targetH;
@@ -839,7 +847,7 @@
       radial-gradient(ellipse at 68% 82%, rgba(var(--dw-b), 0.42), transparent 56%),
       radial-gradient(ellipse at 20% 22%, rgba(var(--dw-a), 0.32), transparent 58%),
       rgba(10, 11, 18, 0.42);
-    backdrop-filter: blur(22px);
+    backdrop-filter: blur(10px);
   }
 
   :global(html[data-air-theme="light"]) .air-hero {

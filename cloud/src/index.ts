@@ -866,7 +866,13 @@ function escHtml(s: string): string {
 async function getSupportTelegramIds(env: Env): Promise<string[]> {
   try {
     const rows = (await env.DB.prepare(
-      "SELECT DISTINCT telegram_id FROM users WHERE telegram_id IS NOT NULL AND telegram_id != '' AND (is_support = 1 OR custom_badges_json LIKE '%\"creator\"%' OR custom_badges_json LIKE '%\"support\"%')"
+      `SELECT DISTINCT telegram_id FROM users
+       WHERE telegram_id IS NOT NULL AND telegram_id != ''
+         AND COALESCE(banned, 0) = 0
+         AND (
+           custom_badges_json LIKE '%"creator"%'
+           OR (is_support = 1 AND custom_badges_json LIKE '%"support"%')
+         )`
     ).all<{ telegram_id: string }>()).results;
     return rows.map((r) => String(r.telegram_id)).filter(Boolean);
   } catch {

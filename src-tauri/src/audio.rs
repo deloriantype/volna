@@ -834,7 +834,7 @@ fn run_playback_thread(
         // Sending 60Hz broadcast events while hidden/minimized piles up ExecuteScript jobs
         // inside WebView2 on Windows 10 and leaks gigabytes of RAM.
         let playing_now = is_playing.load(Ordering::Relaxed);
-        if playing_now && last_emit.elapsed() >= Duration::from_millis(50) {
+        if playing_now && last_emit.elapsed() >= Duration::from_millis(66) {
             last_emit = Instant::now();
             let raw_pos_sec = played_frames.load(Ordering::Relaxed) as f64 / out_sr as f64;
             let cb_frames = last_cb_frames.load(Ordering::Relaxed);

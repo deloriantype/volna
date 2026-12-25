@@ -566,7 +566,7 @@
     background:
       radial-gradient(ellipse at 50% -40%, rgba(98, 117, 252, 0.22), transparent 60%),
       linear-gradient(115deg, rgba(28, 28, 32, 0.94), rgba(16, 16, 19, 0.96) 45%, rgba(24, 24, 27, 0.94));
-    backdrop-filter: blur(28px) saturate(1.85);
+    backdrop-filter: blur(10px);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.12),
       0 14px 38px rgba(0, 0, 0, 0.65),
@@ -654,8 +654,8 @@
     z-index: 9999;
     /* pure blur — no darkening tint, just frosted glass */
     background: transparent;
-    -webkit-backdrop-filter: blur(24px) saturate(1.4);
-    backdrop-filter: blur(24px) saturate(1.4);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.12);
     box-shadow:
       0 18px 44px -12px rgba(0, 0, 0, 0.78),

@@ -381,7 +381,7 @@
     gap: 14px;
     border: 1px solid var(--line);
     background: var(--bg-elevated);
-    backdrop-filter: blur(22px);
+    backdrop-filter: blur(10px);
     box-shadow: 0 24px 56px rgba(0, 0, 0, 0.55);
     color: var(--ink);
   }

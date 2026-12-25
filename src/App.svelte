@@ -1391,7 +1391,7 @@
     inset: 0;
     z-index: 999999;
     background: rgba(6, 8, 14, 0.96);
-    backdrop-filter: blur(22px);
+    backdrop-filter: blur(10px);
     display: flex;
     align-items: center;
     justify-content: center;
