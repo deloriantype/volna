@@ -1,24 +1,19 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Volna Air · Live</title>
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Volna">
-<meta name="theme-color" content="#101014">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" sizes="180x180" href="/app-icon.png">
-<link rel="icon" type="image/png" href="/app-icon.png">
-<script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-<style>
-#volnaAuthGate{position:fixed;inset:0;z-index:999;background:var(--bg,#101014);color:var(--ink,#fafafa);display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;overflow-y:auto}
-#volnaAuthGate.open{display:flex}
-.vag-card{width:min(400px,100%);background:var(--glass,rgba(255,255,255,.06));border:1px solid var(--line,rgba(255,255,255,.15));border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:11px;backdrop-filter:blur(24px)}
-.vag-btn{padding:12px 16px;border-radius:99px;border:1px solid var(--line,rgba(255,255,255,.18));background:var(--glass,rgba(255,255,255,.08));color:inherit;font-weight:700;cursor:pointer;text-align:center;text-decoration:none}
-.vag-btn.cta{background:var(--a,#708aff);border-color:var(--a,#708aff);color:#fff}
-.vag-inp{width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.18));background:rgba(255,255,255,.06);color:inherit;outline:none}
-.vag-toast{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:1000;background:var(--ink,#fff);color:var(--bg,#101014);padding:8px 16px;border-radius:99px;font-size:13px;font-weight:700;display:none;box-shadow:0 10px 28px rgba(0,0,0,.35)}
-.vag-toast.show{display:block}
-</style>
-<style>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>Volna Air · Live</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Volna" />
+  <meta name="theme-color" content="#101014" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/app-icon.png" />
+  <link rel="icon" type="image/png" href="/app-icon.png" />
+  <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <style>
 *{box-sizing:border-box}body{margin:0;--bg:#f6f5f4;--ink:#131316;--muted:#69696f;--line:#17172821;--a:#162cff;--glass:#ffffff75;--foot:clamp(78px,6.6vw,112px);background:var(--bg);color:var(--ink);font:500 clamp(14px,1.15vw,22px) 'Segoe UI',sans-serif;letter-spacing:-.03em}
 body.dark{--bg:#101014;--ink:#fafafa;--muted:#aaaab4;--line:#ffffff26;--glass:#ffffff09;--a:#708aff;color-scheme:dark}
 button,input,select{color:inherit;font:inherit;letter-spacing:inherit;background:none;border:none;padding:0}button{cursor:pointer;transition:.2s}button:hover{color:var(--a)}button:active{scale:.96}svg{width:1.32em;height:1.32em;flex:none;vertical-align:middle}button,.flex,header,footer,label{display:flex;align-items:center;gap:.8em}h1,h2,p{margin:0}h1,h2,b{font-weight:750}h1{font-size:3.24vw;letter-spacing:-.065em;line-height:1.15}h2{font-size:1.62em;letter-spacing:-.05em}small{display:block;color:var(--muted);font-size:.86em;margin-top:.14em}hr{border:none;border-top:1px solid var(--line);margin:1.25em .7em}
@@ -77,7 +72,7 @@ dialog{max-height:85vh;width:min(670px,94vw);padding:1.6em;scrollbar-width:thin}
 @media(max-width:900px){#extras,#jam .faces,#shuffle,#repeat{display:none}.hero>div:first-child{width:29vw}#fan{scale:.88}.chart{display:block}}
 @media all{aside{width:100%}main{margin:0}aside nav button:nth-child(n+6){display:none}header{gap:.35em;padding:0 12px}#find{flex:1}#jam{font-size:12px}.hero{height:calc(180px + 34vw);padding:18px}.hero>div:first-child{width:100%}.hero h1{font-size:7vw}#fan{scale:1.49;transform-origin:center bottom;right:20vw;bottom:2vw}#sources,.actions{font-size:12px}.grid3{grid-template-columns:1fr 1fr}.panel{padding:.85em}#now small,.record #like{display:none}footer{gap:2px}.sound button{min-width:24px}.row{font-size:13px}.row i{min-width:32px;width:32px}.pills{font-size:12px}#now b{max-width:16vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#now{gap:5px}}
 
-[style*="--original"]{background-image:url()}</style><style>body{--rail:clamp(222px,18vw,315px);--foot:114px;font-size:clamp(14px,1vw,18px)}
+</style><style>body{--rail:clamp(222px,18vw,315px);--foot:114px;font-size:clamp(14px,1vw,18px)}
 body.dark{--bg:#060607;--a:#a2b3ff}
 #looks{display:flex;position:fixed;left:50%;transform:translateX(-50%);top:12px;padding:4px;gap:3px;border:1px solid #83838c40;border-radius:30px;background:#141417f5;z-index:25;box-shadow:0 6px 26px #0002}
 #looks button{color:#aaaab1;border-radius:30px;font-size:13px;font-weight:600;white-space:nowrap;padding:8px 17px}
@@ -116,7 +111,7 @@ footer{bottom:12px;height:88px;grid-template-columns:1fr 1.3fr 1fr;border-radius
 @media(min-width:1001px) and (max-width:1100px){aside span,aside small{display:block}aside button{justify-content:start}aside .faces{display:flex}}
 @media all{[data-look="3"] #discZone{display:flex;position:absolute;right:13%;top:7%;bottom:7%;align-items:center}[data-look="3"] #discArt{width:24vw;aspect-ratio:1;border-radius:50%;border:5vw solid #121214;box-shadow:0 10px 24px #0007;outline:1px solid #fff4}[data-look="3"] #fan,#onAir{display:none}}
 @media all{[data-look="3"] #discZone{top:33%;right:33%}[data-look="3"] #discArt{width:30vw}}
-[style*="--album"]{background-image:url();background-repeat:no-repeat}</style><style>#fan,#discZone,#edition,.hero .eq,.hero h1{display:none!important}
+[style*="--album"]{background-image:url(data:image/png;base64,__B64__);background-repeat:no-repeat}</style><style>#fan,#discZone,#edition,.hero .eq,.hero h1{display:none!important}
 main:has(.isHome){display:block!important}
 body.dark{--a:color-mix(in srgb,var(--beam) 62%,white)}
 body[data-look] .hero{position:relative;margin:0 2.45vw 2vw;border-radius:22px;height:clamp(350px,32vw,650px);padding:0;min-height:0;background:radial-gradient(ellipse at 68% 55%,color-mix(in srgb,var(--beam) 45%,transparent),transparent 61%),linear-gradient(120deg,#0d0e15,#181820);box-shadow:inset 0 0 0 1px #ffffff12}
@@ -743,7 +738,36 @@ body #modal.prefs[open]{display:flex;flex-direction:column;height:85dvh;padding:
 @media(max-height:700px){#related{display:none}#modal.stage.full #stageBody{gap:4px}#modal.stage.full .miniDisc{width:min(70vw,37dvh)}}
 @media(max-height:510px){#modal.stage.full #stageBody{overflow:auto;grid-template-rows:45px 260px auto auto auto}}
 @media(max-width:365px){#sceneTabs button{font-size:11px;padding:8px 6px}}
-</style><body class="dark" data-skin="0" data-look="1" data-orbit="1">
+</style>
+  <style>
+/* Volna Real Auth Gate, Toast, Fullscreen DM & Mobile Polish */
+#authGate{position:fixed;inset:0;z-index:999;background:var(--bg,#101014);color:var(--ink,#fafafa);display:none;flex-direction:column;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));overflow-y:auto}
+#authGate.open{display:flex}
+.ag-card{width:min(400px,100%);background:var(--glass,rgba(255,255,255,.06));border:1px solid var(--line,rgba(255,255,255,.15));border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:11px;backdrop-filter:blur(24px)}
+.ag-btn{padding:12px 16px;border-radius:99px;border:1px solid var(--line,rgba(255,255,255,.18));background:var(--glass,rgba(255,255,255,.08));color:inherit;font-weight:700;cursor:pointer;text-align:center;text-decoration:none}
+.ag-btn.cta{background:var(--a,#708aff);border-color:var(--a,#708aff);color:#fff}
+.ag-inp{width:100%;padding:11px 14px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.18));background:rgba(255,255,255,.06);color:inherit;outline:none}
+#vToast{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:1005;background:var(--ink,#fff);color:var(--bg,#101014);padding:8px 16px;border-radius:99px;font-size:13px;font-weight:700;display:none;box-shadow:0 10px 28px rgba(0,0,0,.35);max-width:90vw;text-align:center}
+#vToast.show{display:block}
+#dmOverlay{position:fixed;inset:0;z-index:950;background:var(--bg,#101014);color:var(--ink,#fafafa);display:none;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:max(10px,env(safe-area-inset-bottom))}
+#dmOverlay.open{display:flex}
+.dm-top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.dm-feed{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.dm-msg{max-width:82%;padding:10px 13px;border-radius:16px;background:var(--glass);border:1px solid var(--line);font-size:14.5px;line-height:1.35;word-break:break-word}
+.dm-msg.mine{align-self:flex-end;background:var(--a);color:#fff;border-color:var(--a)}
+.dm-foot{display:flex;gap:8px;padding:10px 14px 4px;border-top:1px solid var(--line)}
+.dm-foot input{flex:1;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--glass);color:inherit}
+.v-av{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--glass);border:1px solid var(--line);display:grid;place-items:center;font-weight:800;font-size:13px;flex-shrink:0}
+.on-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block}
+.on-dot.on{background:#4ade80;box-shadow:0 0 8px #4ade80}
+.row-card{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:14px;background:var(--glass);border:1px solid var(--line);margin-bottom:7px;cursor:pointer}
+.row-card img{width:42px;height:42px;border-radius:10px;object-fit:cover;flex-shrink:0}
+.v-pill{padding:7px 13px;border-radius:99px;border:1px solid var(--line);background:var(--glass);color:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.v-pill.cta{background:var(--a);border-color:var(--a);color:#fff}
+</style>
+</head>
+<body class="dark" data-skin="0" data-look="1" data-orbit="1">
+
 <aside><button class="brand" data-page="Главная" aria-label="Volna"><svg viewBox="50 65 2070 500" aria-hidden="true"><defs><clipPath id="letters"><path clip-rule="evenodd" d="
 M87 244 Q72 211 137 213 C218 209 222 232 267 300 L326 399 Q355 435 384 397 L458 274 Q502 201 599 216 Q627 220 602 243 C538 303 490 465 424 501 C384 526 284 532 236 471 Z
 M540 382 C540 262 650 206 778 207 C930 201 1026 254 1026 357 C1026 482 916 518 784 518 C637 523 540 491 540 382 Z
@@ -758,1117 +782,895 @@ M1745 411 Q1745 366 1810 366 H1948 Q1969 366 1969 391 Q1969 454 1886 454 H1813 Q
 <div id="edition"></div><div id="content"></div></main>
 <footer><div class="record flex"><div id="now" class="flex"></div></div><div class="deck"><div class="controls flex"><button id="like" title="Нравится" aria-label="Нравится"></button><button id="shuffle" title="Перемешать"></button><button id="prev" title="Назад"></button><button class="round" id="play" title="Пуск / пауза"></button><button id="next" title="Далее"></button><button id="repeat" title="Повтор"></button><button id="dislike" title="Не нравится" aria-label="Не нравится"></button></div><div class="timeline flex"><span id="time"></span><div class="wave" id="wave"><input type="range" min="0" id="seek" aria-label="Перемотка"></div><span id="end"></span></div></div><div class="sound flex"><div id="extras" class="flex"></div><button id="flac" data-act="eq" title="Эквалайзер и качество звука">FLAC</button><button id="smallPlayer" data-act="mini" title="Мини-плеер"></button><button id="queue" title="Очередь"></button><button id="mute" title="Звук"></button><input id="volume" aria-label="Громкость" type="range" value="65"><output id="level"></output><button id="more" title="Дополнительно">•••</button></div></footer>
 <div id="hintBox" role="listbox" hidden></div><div id="undoBar" hidden></div><div id="tabs"></div><dialog id="modal"></dialog>
-<div id="vagToast" class="vag-toast"></div>
-<div id="volnaAuthGate">
-  <div class="vag-card">
+
+<div id="vToast"></div>
+<div id="dmOverlay">
+  <div class="dm-top"><button class="v-pill" id="dmBack">←</button><b id="dmTitle">Чат</b></div>
+  <div class="dm-feed" id="dmFeed"></div>
+  <div class="dm-foot"><input id="dmInp" placeholder="Сообщение..."><button class="v-pill cta" id="dmSendBtn">➤</button></div>
+</div>
+<div id="authGate">
+  <div class="ag-card">
     <div style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:4px">
-      <img src="/app-icon.png" alt="Volna" style="width:64px;height:64px;border-radius:18px">
+      <img src="/app-icon.png" alt="Volna" style="width:64px;height:64px;border-radius:18px" />
       <div style="font-size:26px;font-weight:800;letter-spacing:-.04em">Volna Air</div>
       <div style="font-size:13px;color:var(--muted)">Войди в Volna ID — Моя волна, Jam, ЛС и Remote</div>
     </div>
-    <button class="vag-btn cta" id="vagTgBtn">Войти через Telegram</button>
-    <div id="vagTgBox" style="display:none;font-size:12.5px;color:var(--muted);text-align:center"></div>
-    <button class="vag-btn" id="vagDcBtn">Войти через Discord</button>
+    <button class="ag-btn cta" id="agTgBtn">Войти через Telegram</button>
+    <div id="agTgBox" style="display:none;font-size:12.5px;color:var(--muted);text-align:center"></div>
+    <button class="ag-btn" id="agDcBtn">Войти через Discord</button>
     <div style="text-align:center;font-size:12px;color:var(--muted)">или по почте</div>
     <div style="display:flex;gap:8px">
-      <button class="vag-btn cta" id="vagModeLogin" style="flex:1">Вход</button>
-      <button class="vag-btn" id="vagModeReg" style="flex:1">Регистрация</button>
+      <button class="ag-btn cta" id="agModeLogin" style="flex:1">Вход</button>
+      <button class="ag-btn" id="agModeReg" style="flex:1">Регистрация</button>
     </div>
-    <input class="vag-inp" id="vagNick" placeholder="Никнейм" style="display:none">
-    <select class="vag-inp" id="vagGender" style="display:none"><option value="male">Мужской</option><option value="female">Женский</option></select>
-    <input class="vag-inp" id="vagEmail" type="email" placeholder="Email">
-    <input class="vag-inp" id="vagPass" type="password" placeholder="Пароль">
-    <div id="vagErr" style="color:#f87171;font-size:12.5px;display:none"></div>
-    <button class="vag-btn cta" id="vagSubmit">Продолжить</button>
+    <input class="ag-inp" id="agNick" placeholder="Никнейм" style="display:none" />
+    <select class="ag-inp" id="agGender" style="display:none"><option value="male">Мужской</option><option value="female">Женский</option></select>
+    <input class="ag-inp" id="agEmail" type="email" placeholder="Email" />
+    <input class="ag-inp" id="agPass" type="password" placeholder="Пароль" />
+    <div id="agErr" style="color:#f87171;font-size:12.5px;display:none"></div>
+    <button class="ag-btn cta" id="agSubmit">Продолжить</button>
   </div>
 </div>
-<script>const $=id=>document.getElementById(id),paths={
-person:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-1a8 6 0 0 1 16 0v1Z',
-community:'M15.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M5.5 20a6.5 5.5 0 0 1 13 0ZM5 6a3 3 0 0 0 0 6M19 6a3 3 0 0 1 0 6M5 14q-4 0-4 5h1.5M19 14q4 0 4 5h-1.5',
-shield:'M12 2l9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6Z M8 12l3 3 5-6',
-keys:'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 16h8',
-paint:'M12 2a10 10 0 1 0 0 20c4 0-2-7 4-7h2c7 0 4-13-6-13ZM7 10h.2M11 6h.2M16 8h.2M6 15h.2',
-home:'M3 21V10L12 3 21 10V21H15V14H9V21Z',search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',heart:'M12 21L3 12C-2 4 7 0 12 6C17 0 26 4 21 12Z',queue:'M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1',settings:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M12 1v3M12 20v3M1 12h3M20 12h3M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2',tune:'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M10 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',left:'M15 4l-8 8 8 8',right:'M9 4l8 8-8 8',close:'M5 5l14 14M19 5L5 19',play:'M6 4v16l14-8z',pause:'M6 4h4v16H6zM14 4h4v16h-4z',prev:'M19 5v14L7 12zM5 5v14',next:'M5 5v14l12-7zM19 5v14',shuffle:'M3 6h3c5 0 6 12 11 12h4l-3-3m3 3-3 3M3 18h3l3-3M14 9l3-3h4l-3-3m3 3-3 3',repeat:'M3 11V8q0-3 3-3h14l-3-3m3 3-3 3M21 13v3q0 3-3 3H4l3 3m-3-3 3-3',mute:'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 4q7 8 0 16',silent:'M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6'}
-const icon=(k,fill=false)=>'<svg viewBox="0 0 24 24" fill="'+(fill||['play','pause','next','prev'].includes(k)?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
-const tracks=[['Орбита','ЛУЧ',939,89,295,278],['Высота','Air',1254,149,154,193],['Цветы','Луна',1440,161,146,185],['Вдох','Lieu',643,165,110,174],['Бег','Kiro',788,146,109,192],['flowers','Lieu',307,468,175,146],['call me maybe','maiki',540,468,173,146],['Море','МЫ',770,467,172,147],['Ночь','Луна',1000,468,170,146],['Дом','ЛУЧ',1229,467,170,147],['Air','Kiro',1458,467,170,147],['ЛУЧ','',32,575,55,55],['Луна','',101,575,55,55],['Kiro','',170,575,55,55],['Премьера','',304,737,100,77],['Дежавю','',755,737,102,77],['Мой микс','',1205,738,103,76]]
-function art(n){let m=[0,1,2,3,4,-1,8,6,5,-1,7,-1,-1,-1,0,8,2][n];if(m>=0)return '--album:1;background-size:301% 301%;background-position:'+[.25,50,99.75][m%3]+'% '+[.25,50,99.75][Math.floor(m/3)]+'%';let [,,x,y,w,h]=tracks[n];return '--original:1;background-size:'+167200/w+'% '+94100/h+'%;background-position:'+100*x/(1672-w)+'% '+100*y/(941-h)+'%'}
-const pic=n=>'<i style="'+art(n)+'"></i>',info=n=>'<span><b>'+tracks[n][0]+'</b><small>'+tracks[n][1]+'</small></span>',btn=(a,k,t)=>'<button '+a+' title="'+t+'">'+icon(k)+'</button>'
-const pages=['Главная','Поиск','Коллекция','Мне нравится','Очередь'],all=Array.from({length:11},(_,i)=>i),modes=['Всё','Бодрая','Спокойная'],lists=[all,[4,1,6,0,8,10],[2,3,7,5,9]],services=['Яндекс Музыка','Spotify','SoundCloud']
-let cur=0,mode=0,order=all,playing=false,sec=0,loop=false,random=false,offset=0,service=-1,liked=new Set([2,7]),historyList=[0],idx=0,page=0,lastVol=65,local=false
-const audio=new Audio()
-$('nav').innerHTML=pages.map((p,i)=>'<button title="'+p+'" data-page="'+p+'">'+icon(['home','search','layers','heart','queue'][i])+'<span>'+p+'</span></button>').join('')
-$('artists').innerHTML=[11,12,13].map(n=>'<button title="'+tracks[n][0]+'" data-artist="'+n+'" style="'+art(n)+'"></button>').join('')
-$('people').innerHTML=[11,12,13].map(pic).join('')
-$('settings').innerHTML=icon('settings')+'<span>Настройки</span>'
-$('historyBtns').innerHTML=btn('id="back"','left','Назад')+btn('id="forward"','right','Вперёд')
-$('find').insertAdjacentHTML('afterbegin',icon('search'))
-for(let k of ['prev','next','queue','shuffle','repeat','mute'])$(k).innerHTML=icon(k)
+<script>
 
-let washIndex=0,painted='';const motion={items:new Map(),frame:0,last:0,current:-1,ms:1050,elapsed:0}
-const ease=x=>(x=Math.max(0,Math.min(1,x)),x*x*(3-2*x))
-function sample(item,u){
- const s={...item,v:null}
-  const a=s.from,b=s.goal
- const p=s.lead?ease((u-.17)/.83):s.retire?ease(u/.82):ease((u-.05)/.93)
- const arc=Math.sin(Math.PI*p)
- s.v=a.map((v,i)=>v+(b[i]-v)*p)
- if(s.lead){
- const split=ease(u/.31)*(1-ease((u-.31)/.55))
- s.v[0]+=s.side*split*s.spread
- s.v[1]+=s.side*(split*14-arc*12)
- s.v[2]+=arc*.105
- s.v[3]-=arc*14+split*3
- s.v[5]+=s.side*arc*5
- }else if(s.retire){
- const slip=ease(u/.33)*(1-ease((u-.33)/.49))
- s.v[0]-=s.side*slip*27
- s.v[1]-=s.side*slip*22
- s.v[2]-=slip*.105
- s.v[3]+=slip*5
- s.v[5]-=s.side*slip*4
- }else if(!s.out){s.v[3]-=arc*2.7}
+const API = location.origin;
+const APP_VER = '2026-12-25-v15';
+const TOKEN_KEY = 'volna_mobile_jwt';
+const $ = id => document.getElementById(id);
 
- return s.v
-}
-function pose(v){
- const [x,r,size,y,alpha,tilt]=v
- return {transform:'translate3d('+x+'%,'+y+'%,0) perspective(1350px) rotateY('+r+'deg) rotateZ('+tilt+'deg) scale('+size+')',opacity:alpha}
-}
-function drawCase(s){Object.assign(s.el.style,pose(s.v),{zIndex:s.z})}
-function launch(instant){
- const id=++motion.serial
- motion.frame=instant?0:id
- function layers(){for(const s of motion.items.values()){s.z=s.out?0:50-Math.abs(s.d)*10;s.el.style.zIndex=s.z}}
- if(instant){layers();return}
- motion.layer=setTimeout(layers,motion.ms*.33)
- for(const [key,s] of motion.items){
- const frames=Array.from({length:41},(_,i)=>pose(sample(s,i/40)))
- Object.assign(s.el.style,pose(s.goal))
- let anim=s.el.animate(frames,{duration:motion.ms,easing:'linear',fill:'backwards'})
- s.anim=anim
- anim.onfinish=()=>{
- if(s.anim!==anim)return
- s.anim=null;s.v=s.goal.slice()
- if(s.out){s.el.remove();motion.items.delete(key)}
- if(motion.frame===id)motion.frame=0
- }
- }
-}
-motion.serial=0
-function fan(){
- const ds=order.length>=5?[-2,-1,0,1,2]:order.length===4?[-1,0,1,2]:order.length===3?[-1,0,1]:order.length===2?[0,1]:[0]
- const ids=ds.map(d=>order[(order.indexOf(cur)+d+order.length)%order.length])
- const instant=!window.Element?.prototype.animate||!motion.ms||page!==0
- const signature=ids.join('/')+'@'+cur
- if(motion.signature===signature&&!instant){$('moods').innerHTML=moodKeys();return}
- motion.signature=signature
- const old=motion.current, incoming=motion.items.get(cur)
- const side=Math.sign(incoming?.v[0]||incoming?.d||1)
- const interrupted=!!motion.frame;clearTimeout(motion.layer);for(const s of motion.items.values()){if(s.anim){const p=s.anim.effect.getComputedTiming().progress;if(p!=null)s.v=sample(s,p);s.anim.cancel();s.anim=null}}
- for(const [n,s] of motion.items){
- s.from=s.v.slice();s.lead=s.retire=false;s.side=side
- if(!ids.includes(n)){
- s.out=true;s.el.style.pointerEvents='none';s.el.tabIndex=-1
- const sign=Math.sign(s.v[0])||-side
- s.goal=[sign*137,sign*67,.55,10,0,sign*7]
- if(instant){s.el.remove();motion.items.delete(n)}
- }}
- ids.forEach((n,j)=>{
- const d=ds[j],k=Math.abs(d)
- let s=motion.items.get(n)
- const goal=[d*(k===1?58:48),Math.sign(d)*(k===1?39:45),[1,.87,.76][k],[0,2,4][k],1,0]
- if(!s){
- const el=document.createElement('button');el.className='case';el.id='case'+n;el.dataset.song=n;el.title=tracks[n][0];el.innerHTML=pic(n)+'<em></em>';$('fan').append(el)
- const dir=Math.sign(d)||side
- s={el,v:[d?dir*132:dir*67,dir*59,.65,9,0,dir*6],z:0}
- s.from=s.v.slice();motion.items.set(n,s)
- }
- s.out=false;s.d=d;s.goal=goal;s.side=side;s.lead=!d;s.retire=n===old&&old!==cur
- s.spread=interrupted?7:Math.max(0,83-Math.abs(s.v[0]))
- s.el.style.pointerEvents='';s.el.tabIndex=0;s.el.dataset.slot=d
- if(instant){s.v=goal.slice();s.z=50-10*k}
- drawCase(s)
- })
- motion.current=cur;motion.elapsed=0;motion.last=0
- launch(instant)
- 
- $('moods').innerHTML=moodKeys()
+const paths = {
+  play:'M8 5.5v13l10-6.5z',
+  pause:'M7 5h3.5v14H7zm6.5 0H17v14h-3.5z',
+  prev:'M6 5h2v14H6zm12 0L9 12l9 7z',
+  next:'M16 5h2v14h-2zM6 5l9 7-9 7z',
+  heart:'M12 20.5S4.5 15 4.5 9.6A4.2 4.2 0 0 1 12 6.8a4.2 4.2 0 0 1 7.5 2.8C19.5 15 12 20.5 12 20.5z',
+  shuffle:'M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
+  repeat:'M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3',
+  mute:'M11 5L6 9H2v6h4l5 4zm4 4a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12',
+  silent:'M11 5L6 9H2v6h4l5 4zm11 4l-6 6m0-6l6 6',
+  search:'M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15zm5.5-2l5 5',
+  home:'M3 11l9-8 9 8v9H15v-6H9v6H3z',
+  layers:'M12 3l9 4.5-9 4.5-9-4.5zm0 9l9 4.5-9 4.5-9-4.5',
+  community:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m13 10v-2a4 4 0 0 0-3-3.87m-4-12a4 4 0 0 1 0 7.75',
+  tune:'M4 6h16M8 6v-2m0 4v2M4 12h16M16 12v-2m0 4v2M4 18h16M10 18v-2m0 4v2',
+  queue:'M4 6h16M4 12h16M4 18h10',
+  close:'M6 6l12 12M18 6L6 18',
+  left:'M15 6l-6 6 6 6',
+  right:'M9 6l6 6-6 6',
+  down:'M6 9l6 6 6-6',
+  phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 19h4',
+  signal:'M3 10v4M7.5 6v12M12 2v20M16.5 6v12M21 10v4',
+  broadcast:'M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M7 7q-5 5 0 10M17 7q5 5 0 10',
+  settings:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  plus:'M12 5v14M5 12h14',
+  more:'M6 12h.01M12 12h.01M18 12h.01'
+};
+const icon = (n, f) => `<svg viewBox="0 0 24 24" width="1em" height="1em" fill="${f?'currentColor':'none'}" stroke="${f?'none':'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[n]||paths.play}"/></svg>`;
+const esc = s => String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = s => { s = Math.max(0, Math.floor(s||0)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); };
+function toast(m){ const el=$('vToast'); el.textContent=m; el.classList.add('show'); clearTimeout(window.__vt); window.__vt=setTimeout(()=>el.classList.remove('show'),2600); }
+
+// State
+let token = localStorage.getItem(TOKEN_KEY) || '';
+let me = null, authMode = 'login', tgPollTimer = null;
+let page = 0; // 0=home, 1=search, 2=likes/collection, 3=friends, 4=remote
+let chartTracks = [], myLikes = [], searchResults = [], playlists = [], curQueue = [], curIdx = -1, curTrack = null;
+let friends = [], incomingReqs = [], onlineMap = {}, dmUnread = {}, activeDm = null;
+let jamWs = null, jamPing = null, jamCode = '', jamMembers = [], jamQueue = [], jamChat = [], applyingJamRemote = false;
+let liveWs = null, livePing = null, remoteTimer = null, hlsInst = null, playSeq = 0, lastPushAt = 0;
+let currentMood = 'wave', likesPlat = 'yandex', searchPlat = 'soundcloud', fsScene = 0, curLyrics = null, lastLyrIdx = -1;
+let eqEnabled = false, eqBands = [0,0,0,0,0], speed = 1, audioCtx = null, eqFilters = [], eqWired = false;
+const audio = new Audio();
+audio.crossOrigin = 'anonymous';
+audio.setAttribute('playsinline', '');
+audio.setAttribute('webkit-playsinline', '');
+
+const modal = $('modal');
+const VIBE_Q = { wave:'', energetic:'hyperpop electronic fast beat', calm:'ambient lo-fi chill', happy:'upbeat dance pop', sad:'sad rap melancholic cloud', phonk:'drift phonk' };
+
+async function api(path, opts={}){
+  const headers = {'Content-Type':'application/json', ...(opts.headers||{})};
+  if(token) headers['Authorization'] = 'Bearer ' + token;
+  const r = await fetch(API + path, {...opts, headers});
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
 }
 
-function rows(ids){return ids.map(n=>'<button class="row '+(cur===n?'active':'')+'" data-song="'+n+'">'+pic(n)+info(n)+'<span class="push">'+icon(cur===n&&playing?'pause':'play')+'</span></button>').join('')||'<p>Здесь пока пусто</p>'}
-function tiles(ids){return '<div class="cards">'+ids.map(n=>'<button class="tile" data-song="'+n+'">'+pic(n)+info(n)+'</button>').join('')+'</div>'}
-function mix(i){return Array.from({length:6},(_,j)=>(i*4+j*3+(service+1)*2)%11)}
-function baseRender(){
-$('hero').hidden=page!==0
-document.querySelectorAll('nav button').forEach((el,i)=>el.classList.toggle('active',i===page))
-$('back').disabled=!idx;$('forward').disabled=idx===historyList.length-1
-let q=$('query').value.toLowerCase().trim(),ids=page===3?[...liked]:page===1?all.filter(n=>tracks[n].slice(0,2).join(' ').toLowerCase().includes(q)):all
-let s='<section><div class="heading flex"><h2>'+(page?pages[page]:'Недавно слушали')+'</h2>'
-if(page)s+='</div>'+(page===4?rows(order):ids.length?tiles(ids):page===1?'Ничего не найдено':'Нажми на сердце в плеере, чтобы добавить трек.')
-else s+=btn('class="push" data-shift="-1"','left','Предыдущие')+btn('data-shift="1"','right','Следующие')+'</div>'+tiles(Array.from({length:6},(_,i)=>(i+5+offset)%11))+'<div class="heading flex"><h2>Для вас</h2><div class="services flex">'+services.map((v,i)=>'<button class="'+(service===i?'chosen':'')+'" data-service="'+i+'"><i class="dot" style="background:'+['#ffb400','#13bd61','#ff5400'][i]+'"></i>'+v+'</button>').join('')+'</div></div><div class="mixes">'+[0,1,2].map(i=>'<button class="mix" data-mix="'+i+'">'+pic(14+(i+service+1)%3)+'<span><b>'+tracks[14+i][0]+'</b><small>'+tracks[mix(i)[0]][1]+' и другие</small></span><span class="push">'+icon('right')+'</span></button>').join('')+'</div>'
-$('content').innerHTML=s+'</section>'
-}
-function go(p,save=true){if($('tabs'))document.body.dataset.view=p;closeHints();if(p!==1)kind=0;if(save&&p!==page){historyList.splice(++idx,Infinity,p)}page=p;if(p!==1)$('query').value='';render();if(p===1){$('query').focus();closeHints()}window.scrollTo(0,0)}
-function duration(){return local?audio.duration:222-cur*5}
-function fmt(t){return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')}
-function progress(){syncClock();if($('remoteTime'))$('remoteTime').textContent=fmt(sec)+' / '+fmt(duration());$('wave').style.setProperty('--pos',(100*sec/duration())+'%');$('seek').max=duration();$('seek').value=sec;$('time').textContent=fmt(sec);$('end').textContent=fmt(duration());}
-function baseUpdate(){
-document.body.classList.toggle('playing',playing)
-$('play').innerHTML=icon(playing?'pause':'play');$('listen').innerHTML=$('play').innerHTML;$('listen').title=playing?'Пауза':'Слушать';$('listen').setAttribute?.('aria-label',$('listen').title)
-$('like').innerHTML=icon('heart',liked.has(cur));$('like').style.color=liked.has(cur)?'#fc3664':'';$('like').disabled=local;$('like').setAttribute?.('aria-pressed',String(liked.has(cur)));$('dislike').disabled=local;$('dislike').innerHTML=icon('down',hiddenSongs.has(cur));$('dislike').setAttribute?.('aria-pressed',String(hiddenSongs.has(cur)))
-fan();progress();if(page===4||page===3)render()
-}
-function song(n){audio.pause();local=false;if(!order.includes(n)){mode=0;order=all}cur=n;sec=0;playing=true;update()}
-function step(d){let ids=order.filter(n=>!hiddenSongs.has(n));if(!ids.length)return;let i=ids.indexOf(cur);song(ids[(i+(random&&ids.length>1?1+Math.floor(Math.random()*(ids.length-1)):d)+ids.length)%ids.length])}
-function toggle(){playing=!playing;if(local){if(playing)audio.play().catch(()=>{playing=false;update()});else audio.pause()}update()}
-$('play').onclick=$('listen').onclick=toggle;$('next').onclick=()=>step(1);$('prev').onclick=()=>step(-1)
-$('repeat').onclick=()=>{$('repeat').classList.toggle('chosen',loop=!loop);audio.loop=loop}
-$('shuffle').onclick=()=>$('shuffle').classList.toggle('chosen',random=!random)
-$('like').onclick=()=>{hiddenSongs.delete(cur);liked.has(cur)?liked.delete(cur):liked.add(cur);update()}
-$('seek').oninput=e=>{sec=+e.target.value;if(local)audio.currentTime=sec;progress()}
-function volume(){$('level').textContent=$('volume').value+'%';$('volume').style.setProperty('--level',$('volume').value+'%');audio.volume=$('volume').value/100;$('mute').innerHTML=icon(audio.volume?'mute':'silent');if($('popLevel')){$('popLevel').value=$('volume').value;$('popSpeaker').innerHTML=$('mute').innerHTML}}
-$('volume').oninput=volume;$('mute').onclick=()=>{if(audio.volume){lastVol=$('volume').value;$('volume').value=0}else $('volume').value=lastVol;volume()}
-$('query').oninput=()=>{if(page!==1)go(1);else render()}
-$('back').onclick=()=>go(historyList[--idx],false);$('forward').onclick=()=>go(historyList[++idx],false)
-const modal=$('modal')
-function popup(title,body){closeHints();dismiss();if(modal.open)modal.close();modal.style && (modal.style.cssText='');modal.className="";modal.innerHTML='<div class="flex heading"><h2>'+title+'</h2>'+btn('class="push" id="close"','close','Закрыть')+'</div>'+body;$('close').onclick=()=>modal.close();modal.showModal()}
-$('queue').onclick=()=>popup('Очередь',rows(order.slice(order.indexOf(cur)).concat(order.slice(0,order.indexOf(cur)))))
-$('now').onclick=()=>go(0)
-$('jam').onclick=()=>popup('Volna Jam','<p>Демо совместной очереди. Участники не подключены.</p>'+rows(order.slice(0,5)))
-$('settings').onclick=()=>{
-popup('Настройки','<div class="flex setting">Оформление<select id="theme"><option>Светлое</option><option>Тёмное</option></select></div><p>Демо-треки показывают работу плеера без звука. Для прослушивания выбери свой аудиофайл.</p><input type="file" id="file" accept="audio/*"><p id="error"></p>')
-$('theme').selectedIndex=+document.body.classList.contains('dark')
-$('theme').onchange=e=>document.body.classList.toggle('dark',!!e.target.selectedIndex)
-$('file').onchange=e=>{let f=e.target.files[0];if(!f)return;playing=false;local=false;update();if(audio.src)URL.revokeObjectURL(audio.src);audio.onerror=()=>{if($('error'))$('error').textContent='Не удалось открыть файл'};audio.onloadedmetadata=()=>{if(!Number.isFinite(audio.duration))return;local=true;sec=0;modal.close();toggle()};audio.src=URL.createObjectURL(f)}
-}
-document.addEventListener('click',e=>{
-let el=e.target.closest('button');if(!el)return;let d=el.dataset
-if(d.page)go(pages.indexOf(d.page))
-if(d.artist)artist(tracks[d.artist][0])
-if(d.song){modal.close();+d.song===cur&&!local?toggle():song(+d.song)}
-if(d.mode){mode=+d.mode;flow();$('moods').innerHTML=moodKeys()}
-if(d.shift){offset=(offset+11+Number(d.shift))%11;render()}
-if(d.service){service=service===+d.service?-1:+d.service;render()}
-if(d.mix)collection(tracks[14+Number(d.mix)][0],mix(+d.mix))
-})
-document.onkeydown=e=>{if(modal.open||e.target.matches('input,select')||e.altKey||e.ctrlKey)return;if(e.code==='Space'&&!e.target.closest('button')){e.preventDefault();toggle()}if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)}
-setInterval(()=>{if(!playing)return;if(local)sec=audio.currentTime;else if(++sec>=duration()){if(loop)sec=0;else if(!repeatMode&&order.indexOf(cur)===order.length-1){sec=0;playing=false;update()}else step(1)}progress()},1000)
-audio.onended=()=>{playing=false;sec=0;audio.currentTime=0;update()}
-Object.assign(paths,{users:'M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2q0-5 8-5t8 5v2M17 4q6 3 0 7M20 15q3 1 3 6',cup:'M6 3h12v5q0 7-6 7T6 8zM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v6m-5 0h10',bell:'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 3 4 0',mini:'M2 4h20v16H2zM12 12h7v5h-7z',lyrics:'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',disc:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M5 12q0-6 7-7',plus:'M4 12h16M12 4v16',refresh:'M20 10a8 8 0 1 0-1 7M20 4v6h-6',flag:'M5 22V3h14l-3 5 3 6H5'})
-let repeatMode=0,sourceSet=new Set([0,1,2]),sourceOverride={},showSource=true,tab=0,group=0,searchType=0,played=[],friends=new Set(),pins=[11,12,13],saved=[],spotify=new Set([1,6]),sc=new Set([3]),jam=[],messages=[],room='',badges=new Set(),mods=new Set(),quality=0,speed=0,gains=Array(10).fill(0),ctx,filters=[],keys=['Space','ArrowLeft','ArrowRight'],capture=-1,activePreset=0,mins=0,hiddenSongs=new Set(),demoAccounts=new Set([0]),currentList=[],currentTitle='',recentQueries=[]
-const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const B=(a,t,c='')=>'<button class="'+c+'" data-act="'+a+'">'+t+'</button>',I=(a,k,title)=>btn('data-act="'+a+'"',k,title),P=(a,items,v)=>'<div class="pills">'+items.map((t,i)=>B(a+':'+i,t,i===v?'chosen':'')).join('')+'</div>',H=t=>'<h2 class="group">'+t+'</h2>',wrap=t=>'<section>'+t+'</section>',grid=t=>'<div class="grid3">'+t+'</div>',panel=(a,t,sub,img,tone='#375cff66')=>B(a,(typeof img==='number'?pic(img):icon(img))+'<b>'+esc(t)+'</b><small>'+esc(sub)+'</small>','panel').replace('class="panel"','class="panel" style="--tone:'+tone+'"'),field=(t,v)=>'<div class="setting flex">'+t+v+'</div>',check=(a,t,v)=>field(t,'<input type="checkbox" data-act="'+a+'" '+(v?'checked':'')+'>'),src=n=>sourceOverride[n]??n%3,short=['ЯМ','SP','SC']
-pages.push('Сообщество','Достижения','Spotify Лайки')
-modes[0]='Моя волна';modes.push('Весёлая','Грустная');lists.push([6,1,5,10,0,4],[8,3,7,9,2,0])
-$('nav').innerHTML=[1,0,2,5,6,3,7].map(i=>'<button title="'+pages[i]+'" data-page="'+pages[i]+'">'+icon(['home','search','layers','heart','queue','community','cup','disc'][i])+'<span>'+pages[i]+'</span></button>').join('')
-$('settings').innerHTML=icon('settings')+'<span>Настройки</span>'
-$('account').innerHTML='<small id="stats"></small>'+B('profile',icon('person')+'<span>Профиль Volna ID</span>')+'<div class="flex">'+I('accounts','disc','Аккаунты и сеть')+I('dpi','tune','Обход DPI')+I('bug','flag','Сообщить о проблеме')+'</div>'
-$('historyBtns').insertAdjacentHTML('beforeend',I('refresh','refresh','Обновить'))
-$('jam').insertAdjacentHTML('afterend',I('alerts','bell','Уведомления')+I('settings','settings','Настройки'))
-$('extras').innerHTML=I('eq','tune','Эквалайзер и качество звука')+I('mini','mini','Мини-плеер')+I('lyrics','lyrics','Текст песни')+I('drain','disc','Сцена DrainWave')
-$('shake').innerHTML=icon('refresh');$('wavePrev').innerHTML=icon('prev');$('waveNext').innerHTML=icon('next')
-function pinned(){artistList()}
-function moodKeys(){return modes.map((m,i)=>'<button data-mode="'+i+'" aria-pressed="'+(mode===i)+'" class="'+(mode===i?'chosen':'')+'">'+(i?m:'Всё')+'</button>').join('')}
-function sources(){$('sources').innerHTML=[0,2,1].map(n=>B('source:'+n,'<i class="dot" style="background:'+['#ffb900','#1ed760','#ff5500'][n]+'"></i>'+['ЯМ','Spotify','SC'][n],sourceSet.has(n)?'chosen':'')).join('')}
-function flow(shuffle=false){let a=[...new Set([...lists[mode],...all])].filter(n=>sourceSet.has(src(n))&&!hiddenSongs.has(n));if(!a.length)return popup('Моя волна','Выбери другую площадку или верни скрытые треки в настройках.');if(!mode&&sourceSet.size===3&&!hiddenSongs.size)a=[...all];if(shuffle){a.sort(()=>Math.random()-.5);if(a.length>1&&a[0]===cur)a.push(a.shift())};order=a;song(a[0])}
-function list(ids){return ids.map(n=>'<div class="row flex">'+B('song:'+n,pic(n)+info(n))+'<small>'+short[src(n)]+'</small>'+btn('data-act="heart:'+n+'" style="color:'+(liked.has(n)?'#fc577b':'inherit')+'"','heart','Мне нравится')+I('add:'+n,'plus','В плейлист или Jam')+B('options:'+n,'•••')+'</div>').join('')||'<p class="muted">Здесь пока нет треков</p>'}
-function collection(title,ids){currentList=[...ids];currentTitle=title;popup(esc(title),(ids.length?'<div class="pills">'+B('start',icon('play')+'Слушать')+B('mixup',icon('shuffle')+'Перемешать')+B('save','К себе')+'</div>':'')+list(ids))}
-function previousArtist(t){let n=tracks.findIndex((a,i)=>i>=11&&a[0]===t);popup(t,(n<0?'':B('pin:'+n,pins.includes(n)?'Открепить':'Закрепить','pill'))+H('Популярные треки')+list(all.filter(i=>tracks[i][1]===t)))}
-function library(){return H('Коллекция')+waveCard('Волна по коллекции','libraryFlow',14)+grid(panel('likes','Мне нравится',liked.size+' · Яндекс Музыка','heart','#fa417944')+panel('sc','Лайки SoundCloud',sc.size+' · SoundCloud','disc','#ff641855')+panel('spotify','Spotify Лайки',spotify.size+' · Spotify','layers','#10cc6855'))+H('Смешанные плейлисты')+grid(panel('new','Создать','ЯМ + SC + SP','plus')+saved.map((p,i)=>panel('saved:'+i,p.name,p.ids.length+' треков',p.ids[0]??14)).join(''))+H('Плейлисты Яндекс Музыки')+mixCards(0)+H('Плейлисты Spotify')+mixCards(1)}
-function mixCards(n){return grid([0,1,2].map((x,i)=>panel('collection:'+(n*3+i),tracks[14+(i+n)%3][0],services[n%3],14+(i+n)%3)).join(''))}
-const cats=['Все','Мемные','Jam и Сообщество','Прослушивание','Площадки','Коллекция','Визуал'],awards=['На повторе','Вместе громче','Первая волна','Три источника','Коллекционер','В центре сцены']
-function community(){return H('Сообщество')+P('community',['Популярные','Для тебя','Новые','Топ','Люди'],tab)+(tab<3?mixCards(tab):[11,12,13].map((n,i)=>'<div class="row flex">'+B('person:'+n,(tab===3?'#'+(i+1):'')+pic(n)+tracks[n][0])+B('friend:'+n,friends.has(n)?'Заявка отправлена':'Добавить в друзья','pill')+'</div>').join(''))}
-function achievements(){return H('Достижения')+field('Витрина · '+([...badges].map(i=>awards[i]).join('  ·  ')||'Выбери бейдж'),B('clearBadges','Скрыть все','pill'))+P('category',cats,group)+grid(awards.map((a,i)=>!group||group===i+1?panel('badge:'+i,a,badges.has(i)?'На витрине ✓':cats[i+1],'cup',badges.has(i)?'#ffc24777':'#7b77ff44'):'').join(''))}
-function previousSearch(){let q=$('query').value.toLowerCase().trim(),ids=all.filter(n=>tracks[n].slice(0,2).join(' ').toLowerCase().includes(q)&&(searchType===0||src(n)===searchType-1));return H('Поиск')+P('filter',['Все',...services],searchType)+(!q?H('История поиска')+'<div class="pills">'+recentQueries.map((t,i)=>B('query:'+i,esc(t))).join('')+B('clear','Очистить')+'</div>'+H('Недавно прослушанные')+list(played.length?played:ids.slice(0,5)):!ids.length?'Ничего не найдено':H('Исполнители')+'<div class="pills">'+[...new Set(ids.map(n=>tracks[n][1]))].map(t=>B('artist:'+tracks.findIndex(a=>a[1]===t),t)).join('')+'</div>'+H('Треки')+list(ids)+H('Альбомы')+grid(ids.map(n=>panel('album:'+n,tracks[n][0],tracks[n][1],n)).join('')))}
-function render(){
-if(page===0){baseRender();$('content').insertAdjacentHTML('beforeend',discover());$('content').insertAdjacentHTML('beforeend',wrap(H('Новые релизы')+'<div class="cards">'+[4,3,1,2,0,7].map(n=>B('album:'+n,pic(n)+info(n),'tile')).join('')+'</div>'+H('Чарт Яндекс Музыки')+'<div class="chart">'+list(all.slice(0,10))+'</div>'))}
-else{$('hero').hidden=true;$('back').disabled=!idx;$('forward').disabled=idx===historyList.length-1;$('content').innerHTML=wrap(page===1?search():page===2?library():page===5?community():page===6?achievements():H(pages[page])+list(page===3?[...liked]:page===7?[...spotify]:order))}
-document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===pages[page]))
-}
-function update(){baseUpdate();if($('remoteBody'))remoteBody();if(playing&&!local)played=[cur,...played.filter(n=>n!==cur)];$('now').innerHTML=B('full',pic(cur))+'<div>'+B('label','<b>'+(local?'Мой файл':tracks[cur][0])+'</b>'+(showSource&&!local?'<em class="badge">'+short[src(cur)]+'</em>':''))+B(local?'file':'artist:'+cur,'<small>'+(local?'С компьютера':tracks[cur][1])+'</small>')+'</div>';sources();if($('stageBody'))stageBody()}
-function stageBody(){let a=$('stageBody');if(['mini','full'].includes(a.dataset.kind))return smallView();a.innerHTML='<div class="flex" style="justify-content:center;flex-direction:'+(a.dataset.kind==='mini'?'row':'column')+'"><i class="heroArt" style="'+art(cur)+'"></i>'+(local?'Мой файл':info(cur))+'</div><div class="controls flex">'+I('prev','prev','Назад')+I('toggle',playing?'pause':'play','Пуск / пауза')+I('next','next','Далее')+I('queue','queue','Очередь')+'</div>'}
-function stage(k){expanded=false;popup(k==='mini'?'Мини-плеер':k==='drain'?'DrainWave':k==='zen'?'Zen':'Сейчас играет','<div id="stageBody" data-kind="'+k+'"></div>');modal.className=k==='mini'?'mini':'stage '+k;stageBody();if(k==='mini'){modal.close();modal.show();moveMini()}}
-function drawer(t,s){popup(t,s);modal.className='drawer'}
-function menu(n){let a=['Скачать трек','Скачать обложку','Копировать название','Поделиться ссылкой','Другой источник аудио','Полноэкранный плеер','Zen режим','Не нравится','Открыть альбом','В смешанный плейлист','В очередь Jam'];drawer('Дополнительно',a.map((t,i)=>B('item:'+n+':'+i,t,'row')).join('')+P('tool',['EQ','Мини','Текст','DrainWave','Очередь'],-1))}
-const presets=['Ровный','Bass Boost','Вокал','Электроника','Рок','Lo-Fi','Ночной'],values=[[0,0,0,0,0,0,0,0,0,0],[7,6,4,2,0,0,1,2,2,1],[-3,-2,-1,1,3,5,5,3,1,0],[6,5,2,0,-2,0,2,4,5,6],[5,4,2,0,-1,0,2,4,4,3],[3,4,2,1,0,-1,-3,-5,-7,-9],[-4,-2,0,2,3,3,2,1,-1,-3]],freq=[32,64,125,250,500,1000,2000,4000,8000,16000]
-let kind=0,enabled=true,rate=1,echo=0,wet
-function search(){
- const norm=t=>t.toLowerCase().replaceAll('ё','е').trim(),q=norm($('query').value)
- const hit=t=>norm(t).includes(q),on=n=>!searchType||src(n)===searchType-1
- const songs=all.filter(n=>on(n)&&hit(tracks[n].slice(0,2).join(' ')))
- const artists=[...new Set(all.filter(on).map(n=>tracks[n][1]))].filter(hit)
- const playlists=[14,15,16].map((n,i)=>({name:tracks[n][0],ids:mix(i),id:'collection:'+i,cover:n})).concat(saved.map((p,i)=>({...p,id:'saved:'+i,cover:p.ids[0]??14}))).filter(p=>hit(p.name)&&(!searchType||p.ids.some(on)))
- let top=H('Поиск')+P('kind',['Всё','Треки','Артисты','Альбомы','Плейлисты'],kind)+P('filter',['Все',...services],searchType)
- let out=''
- if(!kind&&!q)out+=H('Недавнее')+'<div class="pills">'+recentQueries.map((t,i)=>B('query:'+i,esc(t))).join('')+(recentQueries.length?B('clear','Очистить'):'')+'</div>'+list((played.length?played:all).filter(on).slice(0,4))
- if((!kind||kind===1)&&songs.length&&(kind||q))out+=H('Треки')+list(songs)
- if((!kind||kind===2)&&artists.length)out+=H('Артисты')+grid(artists.map(t=>{let n=tracks.findIndex(a=>a[1]===t),portrait=tracks.findIndex((a,i)=>i>=11&&i<14&&a[0]===t);return panel('artist:'+n,t,'Артист',portrait>=0?portrait:n)}).join(''))
- if((!kind||kind===3)&&songs.length)out+=H('Альбомы')+grid(songs.map(n=>panel('album:'+n,tracks[n][0],tracks[n][1],n)).join(''))
- if((!kind||kind===4)&&playlists.length)out+=H('Плейлисты')+grid(playlists.map(p=>panel(p.id,p.name,p.ids.length+' треков',p.cover)).join(''))
- return top+'<div aria-live="polite">'+(out||'<p class="muted">Ничего не найдено. Попробуй другую площадку или категорию.</p>')+'</div>'
-}
-function qualityLabel(){$('flac').innerHTML=icon('tune')+['FLAC','320','192'][quality]}
-qualityLabel();$('smallPlayer').innerHTML=icon('mini')
-function sound(){
- if(!ctx&&window.AudioContext){
- ctx=new AudioContext();let a=ctx.createMediaElementSource(audio)
- filters=freq.map(f=>{let b=ctx.createBiquadFilter();b.type='peaking';b.frequency.value=f;a.connect(b);a=b;return b})
- a.connect(ctx.destination);wet=ctx.createGain();let delay=ctx.createDelay(),feedback=ctx.createGain();feedback.gain.value=.32;delay.delayTime.value=.135
- a.connect(delay);delay.connect(feedback);feedback.connect(delay);delay.connect(wet);wet.connect(ctx.destination)
- }
- if(ctx){ctx.resume();wet.gain.setTargetAtTime(echo*.6,ctx.currentTime,.02)}
- filters.forEach((f,i)=>f.gain.setTargetAtTime(enabled?gains[i]:0,ctx.currentTime,.02))
- audio.preservesPitch=false;audio.playbackRate=rate
-}
-function chart(){
- const points=gains.map((v,i)=>[12+64*i,42-(enabled?v:0)*2.8])
- return '<svg viewBox="0 0 600 84" preserveAspectRatio="none"><defs><linearGradient id="fadeEq" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path d="M0 42H600" stroke="currentColor" opacity=".3" stroke-dasharray="4 5"/><path d="M12 84L'+points.join(' ')+'L588 84Z" fill="url(#fadeEq)"/><polyline points="'+points.join(' ')+'" fill="none" stroke="currentColor" stroke-width="2"/>'+points.map(p=>'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3.5" fill="currentColor"/>').join('')+'</svg>'
-}
-function eq(){
- const bands=freq.map((f,i)=>'<div><output id="g'+i+'">'+gains[i]+'</output><input type="range" min="-12" max="12" value="'+gains[i]+'" data-band="'+i+'" aria-label="'+f+' Гц" '+(enabled?'':'disabled')+'><small>'+(f>=1000?f/1000+'K':f)+'</small></div>').join('')
- const body='<div class="eqHead"><div><small>Профиль звука</small><strong id="shapeName">'+(presets[activePreset]||'Вручную')+'</strong></div>'+B('preset:0',icon('refresh')+'Сброс','push resetEq')+'<button role="switch" aria-label="Эквалайзер" aria-checked="'+enabled+'" data-act="eqPower"><i class="toggle"></i></button></div>'+P('preset',presets,activePreset)+'<div class="consoleEQ"><div id="curve">'+chart()+'</div><div class="bands">'+bands+'</div></div><div class="lowerEq"><div><b>Качество потока</b>'+P('quality',['FLAC','320 кбит/с','192 кбит/с'],quality)+'<small>Выбор качества в макете</small></div><div><b>Эффекты</b>'+P('speed',['Обычный','Slowed','Deep','Nightcore'],speed)+'<div class="fxRow">Скорость<input id="rate" type="range" min=".5" max="1.5" step=".01" value="'+rate+'"><output id="rateVal">'+rate.toFixed(2)+'×</output>Эхо<input id="echo" type="range" min="0" max="1" step=".01" value="'+echo+'"><output id="echoVal">'+Math.round(echo*100)+'%</output></div></div></div>'
- if(modal.open&&modal.className==='studioEq')$('eqBody').innerHTML=body
- else{popup('Эквалайзер','<div id="eqBody">'+body+'</div>');modal.className='studioEq'}
-}
-
-modal.oninput=e=>{
- const x=e.target,i=x.dataset.band
- if(i!==undefined){gains[i]=+x.value;$('g'+i).textContent=x.value;activePreset=-1;$('shapeName').textContent='Вручную';$('curve').innerHTML=chart();document.querySelectorAll('[data-act^="preset:"]').forEach(b=>b.classList.remove('chosen'));sound()}
- if(x.id==='rate'||x.id==='echo'){rate=+$('rate').value;echo=+$('echo').value;$('rateVal').textContent=rate.toFixed(2)+'×';$('echoVal').textContent=Math.round(echo*100)+'%';speed=-1;document.querySelectorAll('[data-act^="speed:"]').forEach(b=>b.classList.remove('chosen'));sound()}
-}
-function syncClock(){if($('lines'))followLine();if(!modal.open||!['mini','stage full'].includes(modal.className)||!$('miniSeek'))return
- $('miniSeek').max=duration();$('miniSeek').value=sec;$('miniTime').textContent=fmt(sec);$('miniEnd').textContent=fmt(duration())
-}
-function originalView(){
- const root=$('stageBody'),mini=root.dataset.kind==='mini'
- const title=local?'Мой файл':tracks[cur][0],artistName=local?'С компьютера':tracks[cur][1]
- const key=(local?'local':cur)+'-'+mini
- if(root.dataset.track!==key){
- root.dataset.track=key
- root.innerHTML='<div class="recordScene"><div class="miniDisc"><div class="miniCase">'+pic(cur)+'</div><div class="miniCD">'+pic(cur)+'</div></div><div class="miniTitle"><b>'+esc(title)+'</b><small>'+esc(artistName)+'</small></div></div><div class="transport"><div class="miniLine"><span id="miniTime"></span><input type="range" min="0" step="0.1" id="miniSeek" aria-label="Перемотка"><span id="miniEnd"></span></div><div class="miniBtns">'+I(mini?'full':'mini','mini',mini?'Развернуть':'Мини-плеер')+'<button data-act="miniLike" id="popHeart" title="Нравится"></button>'+I('prev','prev','Предыдущий трек')+'<button id="popPlay" data-act="toggle" title="Пуск / пауза"></button>'+I('next','next','Следующий трек')+I('queue','queue','Очередь')+'<div class="popAudio"><button id="popSpeaker" title="Звук"></button><div class="levelFly"><input type="range" min="0" max="100" id="popLevel" aria-label="Громкость"></div></div></div></div>'
- $('miniSeek').oninput=e=>$('seek').oninput(e)
- $('popSpeaker').onclick=()=>$('mute').onclick()
- $('popLevel').oninput=e=>{$('volume').value=e.target.value;volume()}
- }
- $('popHeart').innerHTML=icon('heart',liked.has(cur));$('popHeart').disabled=local;$('popHeart').style.color=liked.has(cur)?'#fc3664':''; $('popPlay').innerHTML=icon(playing?'pause':'play')
- $('popLevel').value=$('volume').value
- $('popSpeaker').innerHTML=icon(audio.volume?'mute':'silent')
- syncClock()
-}
-
-function moveMini(){
- const grip=modal.querySelector?.('.heading');if(!grip)return
- syncClock()
- grip.onpointerdown=e=>{
- if(e.target.closest('button'))return
- const r=modal.getBoundingClientRect();const dx=e.clientX-r.left,dy=e.clientY-r.top
- grip.setPointerCapture(e.pointerId)
- grip.onpointermove=v=>{modal.style.margin='0';modal.style.inset=Math.max(0,Math.min(innerHeight-r.height,v.clientY-dy))+'px auto auto '+Math.max(0,Math.min(innerWidth-r.width,v.clientX-dx))+'px'}
- grip.onlostpointercapture=()=>grip.onpointermove=null
- }
-}
-
-let skin=0;paths.down='M7 3v11H3V3h4zm0 10 5 7q2 3 3-1l-1-5h5q3 0 2-4l-2-5q-.5-2-3-2H7';const groupNames=['Оформление','Оформление','Сервисы и сеть','Горячие клавиши','О приложении','Медиатека','Звук и плеер','Приватность']
-const groupIcons=['paint','paint','shield','keys','disc','layers','tune','person']
-function syncNetwork(){
- for(const id of ['dpiSwitch','networkPref'])$(id)?.setAttribute?.('aria-checked',String(network))
- if($('netState'))$('netState').textContent=network?'Включён в макете':'Выключен'
-}
-function settings(n=1){
- n=n||1;capture=-1
- const dark=document.body.classList.contains('dark')
- const entry=(title,desc,control)=>'<div class="prefRow"><div><b>'+title+'</b>'+(desc?'<small>'+desc+'</small>':'')+'</div>'+control+'</div>'
- const group=(title,rows)=>'<h3>'+title+'</h3><div class="prefBlock">'+rows+'</div>'
- const toggle=(i,title,detail)=>entry(title,detail,'<button role="switch" aria-label="'+title+'" aria-checked="'+mods.has(i)+'" data-act="mod:'+i+'"><i class="toggle"></i></button>')
- const link=(a,label)=>B(a,label+icon('right'),'prefLink')
- const tab=i=>B('settings:'+i,icon(groupIcons[i])+groupNames[i],i===n?'currentPref':'')
- const menu='<h2>Настройки</h2><div class="prefTabs"><small>Интерфейс</small>'+[1,6,5].map(tab).join('')+'<small>Подключение</small>'+[2,7].map(tab).join('')+'<small>Управление</small>'+[3,4].map(tab).join('')+'</div><div class="build">volna　/　0.3.2b</div>'
- const themes=['Обсидиан','Жемчуг','Сосны','Плёнка'].map((t,i)=>B('theme:'+i,'<span class="preview">'+pic([4,3,7,10][i])+pic([0,2,1,8][i])+pic([1,5,3,4][i])+'</span><b>'+t+'</b><em></em>','themeCard theme'+i+(skin===i?' picked':''))).join('')
- const colors=['#637fff','#ac82fc','#25bd9a','#fb6391'].map((c,i)=>'<button data-act="color:'+i+'" title="'+['Кобальт','Лаванда','Мята','Роза'][i]+'" style="background:'+c+'" class="'+(accent===i?'picked':'')+'"></button>').join('')
- let body=''
- if(n===1)body='<div class="themes">'+themes+'</div>'+group('Цвет и движение',entry('Акцент',accent===-1?'Из текущей обложки':['Кобальт','Лаванда','Мята','Роза'][accent],'<div class="swatches"><button data-act="autoColor" title="Из обложки" class="auto '+(accent===-1?'picked':'')+'"></button>'+colors+'</div>')+entry('Переходы','',P('speedUI',['Кино','Медленно','Выкл.'],paceIndex)))+group('Детали',toggle(0,'Подсветка плеера','Мягкое свечение в цвет обложки')+toggle(4,'Просторный текст','Увеличить расстояние между буквами'))
- if(n===2)body=group('Музыкальные сервисы',services.map((t,i)=>entry('<i class="serviceDot" style="background:'+['#ffb900','#1ed760','#ff5500'][i]+'"></i>'+t,demoAccounts.has(i)?'Подключено в макете':'Нет подключения',B('connect:'+i,demoAccounts.has(i)?'Отключить':'Подключить','prefLink'))).join(''))+group('Сеть',entry('Обход DPI','<span id="netState">'+(network?'Включён в макете':'Выключен')+'</span>','<button id="networkPref" aria-label="Обход DPI" role="switch" data-act="network" aria-checked="'+network+'"><i class="toggle"></i></button>'))+'<p>Переключатель связан с боковой панелью. Сетевые настройки компьютера остаются прежними.</p>'
- if(n===3)body=group('Воспроизведение',keys.map((k,i)=>entry(['Пуск и пауза','Предыдущий трек','Следующий трек'][i],'',B('key:'+i,({Space:'Пробел',ArrowLeft:'←',ArrowRight:'→'})[k]||esc(k),'keycap'))).join(''))+'<p>Нажми на клавишу и введи другую. Esc отменяет назначение. Сочетания действуют только в этом окне.</p>'+B('resetKeys','Вернуть по умолчанию','prefLink')
- if(n===4)body='<div class="aboutMark">volna <sup>06А</sup><small>Дизайн-макет · v0.3.2b</small></div>'+group('Поддержка',entry('Обновления','Демонстрационный режим',link('version','Проверить'))+entry('Сообщить о проблеме','',link('bug','Открыть')))
- if(n===5)body=group('Каталог',toggle(2,'Доступность релизов','Показывать скрытые треки и альбомы')+toggle(3,'Фильтр ИИ','Скрывать музыку, созданную ИИ')+entry('Скрытые треки','В списке · '+hiddenSongs.size,B('resetHidden','Вернуть все','prefLink')))+group('Работа с треками',toggle(6,'Сохранение обложек','Показывать действие в меню трека')+toggle(7,'Быстрое копирование','Копировать название и исполнителя'))
- if(n===6)body=group('Воспроизведение',entry('Эквалайзер',presets[activePreset]||'Вручную',link('eq','Настроить'))+entry('Локальный файл','Выбрать трек с компьютера',link('file','Выбрать')))+group('Информация о треке',toggle(1,'Инспектор трека','Показывать сведения о записи')+toggle(8,'Короткие названия','Скрывать дополнительные пометки'))
- if(n===7)body=group('Активность',toggle(5,'Время прослушивания','Показывать статистику в боковой панели')+toggle(9,'Статус в Discord','Показывать текущий трек друзьям'))+group('Профиль',entry('Volna ID','Демонстрационная учётная запись',link('profile','Открыть')))
- const pane='<div class="prefTitle">'+icon(groupIcons[n])+'<h2>'+groupNames[n]+'</h2></div>'+body+'<small class="note">Изменения сохраняются до перезагрузки макета.</small>'
- const same=modal.open&&modal.className==='prefs'&&$('prefBody')
- if(!same){popup('Настройки','<div class="prefNav" id="prefNav"></div><div id="prefBody"></div>');modal.className='prefs'}
- const bodyEl=$('prefBody'),keep=bodyEl.dataset.group===String(n)
- let y=keep?bodyEl.scrollTop:0
- $('prefNav').innerHTML=menu;bodyEl.innerHTML=pane;bodyEl.dataset.group=n;bodyEl.scrollTop=y
- if(!keep&&motion.ms&&bodyEl.animate)bodyEl.animate([{opacity:.25,transform:'translateX(10px)'},{opacity:1,transform:'none'}],{duration:245,easing:'ease-out'})
-}
-
-
-let accent=-1,network=false,guest=false
-const filePicker=$('settings').onclick
-$('settings').onclick=()=>settings()
-$('now').onclick=null
-$('queue').onclick=()=>drawer('Очередь · '+order.length,list(order.slice(order.indexOf(cur)).concat(order.slice(0,order.indexOf(cur)))))
-$('more').onclick=()=>menu(cur)
-$('repeat').onclick=()=>{repeatMode=(repeatMode+1)%3;loop=repeatMode===2;audio.loop=!!repeatMode;$('repeat').classList.toggle('chosen',!!repeatMode);$('repeat').title=['Повтор выключен','Повтор списка','Повтор трека'][repeatMode];$('repeat').innerHTML=icon('repeat')+(loop?'¹':'')}
-$('query').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){recentQueries=[...new Set([e.target.value.trim(),...recentQueries])].slice(0,8);render()}}
-function jamView(n=0){drawer('Volna Jam','<small>Демо-комната на этом устройстве</small>'+(room?field('Код комнаты',esc(room))+P('jamtab',['Очередь','Чат','Участники'],n)+(n===0?list(jam)+B('emptyJam','Очистить очередь','row')+B('jamAdd:'+cur,'+ Текущий трек','row'):n===1?messages.map(m=>'<p>'+esc(m)+'</p>').join('')+'<input id="msg" placeholder="Сообщение">'+B('msg','Добавить в чат','row'):'<p>Вы · Хост</p>'+check('guest','Гости могут управлять плеером',guest)+B('invite','Позвать друзей','row'))+B('leave','Покинуть Jam','row'):B('create','Создать Jam','row')+'<input id="code" maxlength="12" placeholder="Код комнаты">'+B('join','Войти по коду','row')))}
-$('jam').onclick=()=>jamView()
-function notice(t){popup(t,'<p>Это предпросмотр интерфейса. Подключение к сервисам и отправка данных отключены.</p>')}
-function playSet(ids){if(!ids.length)return;modal.close();order=[...new Set(ids)];song(order[0])}
-function action(a,n=0,j=0,target){if(a==='remote'){remotePanel();return}if(a==='miniLike'){$('like').onclick();return}
-switch(a){
-case 'flow':if(motion.ms)$('shake').querySelector?.('svg')?.animate?.([{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:630,easing:'ease-out'});flow(true);break
-case 'source':if(sourceSet.has(n)){if(sourceSet.size===1)return;sourceSet.delete(n)}else sourceSet.add(n);sources();flow();break
-case 'refresh':offset=(offset+1)%11;render();break
-case 'search':go(1);break
-case 'alerts':drawer('Уведомления','<p>Новых уведомлений нет</p>');break
-case 'profile':popup('Профиль · Volna ID','<p>Демо-профиль · '+liked.size+' понравившихся треков</p>'+B('ach','Мои бейджи','row')+B('accounts','Аккаунты и сеть','row')+B('jamtab','Volna Jam','row'));break
-case 'bug':popup('Сообщить о проблеме','<textarea rows="5" placeholder="Что произошло?"></textarea><p>Черновик макета. Отправка отключена.</p>');break
-case 'accounts':case 'dpi':settings(2);break
-case 'connect':toggleSet(demoAccounts,n);settings(2);break
-case 'network':network=!network;syncNetwork();break
-case 'speedUI':paceIndex=n; motion.ms=[1050,1550,0][n];$('pace').textContent=['Кино · 1×','Медленно','Без движения'][n];document.body.classList.toggle('quiet',!motion.ms);if(!motion.ms)fan();settings(1);break
-case 'autoColor':accent=-1;document.body.style.removeProperty('--a');settings(1);break
-case 'version':notice('Проверка обновлений');break
-case 'mod':toggleSet(mods,n);document.body.classList.toggle('glow',mods.has(0));document.body.classList.toggle('wide',mods.has(4));stats();if(target?.setAttribute)target.setAttribute('aria-checked',mods.has(n));document.body.classList.toggle('showStats',mods.has(5));break
-case 'resetHidden':hiddenSongs.clear();settings(5);break
-case 'theme':switchSkin(n,target);break
-case 'color':accent=n;document.body.style.setProperty('--a',['#637fff','#ac82fc','#25bd9a','#fb6391'][n]);settings(1);break
-case 'settings':settings(n);break
-case 'key':capture=n;target.textContent='Нажми клавишу';break
-case 'resetKeys':keys=['Space','ArrowLeft','ArrowRight'];settings(3);break
-case 'file':filePicker();{let input=$('file'),error=$('error');input.onchange=wrapPicker(input.onchange);popup('Аудиофайл','<p>Выбери файл с компьютера для прослушивания. Он останется на устройстве.</p>');modal.append(input,error)}break
-case 'eq':eq();break
-case 'kind':kind=n;closeHints();render();break
-case 'eqPower':enabled=!enabled;sound();eq();break
-case 'preset':activePreset=n;gains=[...values[n]];sound();eq();break
-case 'quality':quality=n;qualityLabel();eq();break
-case 'speed':speed=n;rate=[1,.85,.78,1.2][n];echo=[0,.42,.58,.08][n];sound();eq();break
-case 'full':case 'mini':case 'drain':stage(a);break
-case 'toggle':toggle();break
-case 'prev':step(-1);break
-case 'next':step(1);break
-case 'queue':$('queue').onclick();break
-case 'lyrics':scene=1;stage('full');break
-case 'label':showSource=!showSource;update();break
-case 'tool':action(['eq','mini','lyrics','drain','queue'][n]);break
-case 'query':$('query').value=recentQueries[n];render();break
-case 'filter':searchType=n;render();break
-case 'clear':recentQueries=[];render();break
-case 'artist':artist(tracks[n][1]);break
-case 'pin':toggleArray(pins,n);pinned();artist(tracks[n][0]);break
-case 'album':collection(tracks[n][0]+' · '+tracks[n][1],all.filter(i=>tracks[i][1]===tracks[n][1]));break
-case 'song':modal.close();if(n===cur&&!local)toggle();else song(n);break
-case 'heart':hiddenSongs.delete(n);toggleSet(liked,n);update();if(page===2)render();target.style.color=liked.has(n)?'#fc577b':'inherit';break
-case 'options':miniMenu(n,target);break
-case 'item':
-if([0,1,3].includes(j))notice(['Скачать трек','Скачать обложку','','Поделиться ссылкой'][j])
-if(j===2){let t=tracks[n].slice(0,2).join(' — ');navigator.clipboard?.writeText(t).then(()=>target.textContent='Скопировано').catch(()=>popup('Название',t))}
-if(j===4)popup('Другой источник аудио',services.map((s,i)=>B('setsrc:'+n+':'+i,s+(src(n)===i?' ✓':''),'row')).join(''))
-if(j===5||j===6){if(n!==cur)song(n);stage(j===6?'zen':'full')}
-if(j===7){modal.close();rejectTrack(n)}
-if(j===8)action('album',n);if(j===9)action('add',n);if(j===10)action('jamAdd',n);break
-case 'setsrc':sourceOverride[n]=j;modal.close();update();break
-case 'ach':modal.close();go(6);break
-case 'likes':go(3);break
-case 'spotify':go(7);break
-case 'sc':collection('Лайки SoundCloud',[...sc]);break
-case 'collection':collection(tracks[14+(n%3+Math.floor(n/3))%3][0],all.slice(n,n+5));break
-case 'new':popup('Новый плейлист','<input id="pl" maxlength="45" placeholder="Название">'+B('make:'+n+':'+j,'Создать','row'));break
-case 'make':if($('pl').value.trim()){saved.push({name:$('pl').value.trim(),ids:j?[n]:[]});modal.close();go(2)}break
-case 'add':popup('Добавить трек',saved.map((p,i)=>B('insert:'+n+':'+i,esc(p.name),'row')).join('')+B('new:'+n+':1','+ Новый плейлист','row')+B('jamAdd:'+n,'+ Jam','row'));break
-case 'insert':if(!saved[j].ids.includes(n))saved[j].ids.push(n);modal.close();render();break
-case 'saved':collection(saved[n].name,saved[n].ids);break
-case 'start':playSet(currentList);break
-case 'mixup':playSet([...currentList].sort(()=>Math.random()-.5));break
-case 'save':saved.push({name:currentTitle,ids:[...currentList]});modal.close();go(2);break
-case 'community':tab=n;render();break
-case 'friend':toggleSet(friends,n);render();break
-case 'person':popup(tracks[n][0],B('dm','Написать в ЛС','pill')+H('Лайкнутые треки')+list(all.slice(n-11,n-7)));break
-case 'dm':popup('Личное сообщение','<textarea placeholder="Черновик"></textarea><small>Без отправки</small>');break
-case 'category':group=n;render();break
-case 'badge':toggleSet(badges,n);render();break
-case 'clearBadges':badges.clear();render();break
-case 'create':room='VOLNA';jamView();break
-case 'join':room=$('code').value.trim();jamView();break
-case 'jamtab':jamView(n);break
-case 'jamAdd':room=room||'VOLNA';jam.push(n);jamView();break
-case 'emptyJam':jam=[];jamView();break
-case 'msg':if($('msg').value.trim())messages.push($('msg').value.trim());jamView(1);break
-case 'guest':guest=!guest;break
-case 'invite':notice('Позвать друзей');break
-case 'leave':room='';messages=[];jam=[];modal.close();break
-}}
-function wrapPicker(fn){return e=>{sound();fn(e);audio.addEventListener('loadedmetadata',sound,{once:true})}}
-function toggleSet(s,n){if(s.has(n))s.delete(n);else s.add(n)}
-function toggleArray(s,n){if(s.includes(n))s.splice(s.indexOf(n),1);else s.push(n)}
-document.addEventListener('click',e=>{let b=e.target.closest('[data-act]');if(!b)return;let [a,n,j]=b.dataset.act.split(':');action(a,Number(n||0),Number(j||0),b)})
-document.onkeydown=e=>{if(e.target.matches('input,textarea,select')||e.repeat)return;if(capture>=0&&modal.open){e.preventDefault();if(e.code!=='Escape'&&!keys.includes(e.code))keys[capture]=e.code;settings(3);return}if(e.ctrlKey&&e.shiftKey&&e.code==='KeyB'){e.preventDefault();stage('drain');return}if(modal.open||e.altKey||e.ctrlKey||e.metaKey)return;let n=keys.indexOf(e.code);if(n>=0){e.preventDefault();action(['toggle','prev','next'][n])}}
-modal.onclose=()=>{if(!modal.open)capture=-1}
-function stats(){$('stats').textContent=mods.has(5)?'Сегодня · '+fmt(mins):''}
-setInterval(()=>{if(playing){mins++;stats()}},1000)
-let scene=0,expanded=false,lastLine=-1
-const verse=['Город растворяется в стекле','Мысли оставляют белый след','Ты меня услышишь на волне','Даже если выключится свет','Ветер раздвигает облака','Ночь меняет цвет у фонарей','До рассвета три коротких шага','И ещё один — навстречу ей']
-function followLine(){
- const box=$('lines');if(!box)return
- const n=Math.floor(sec/5),line=n%verse.length
- if(line===lastLine)return
- lastLine=line
- box.innerHTML=[-2,-1,0,1,2].map(d=>'<button data-line="'+Math.max(0,n+d)+'" class="verse v'+Math.abs(d)+'">'+(n+d<0?'':verse[(line+d+verse.length)%verse.length])+'</button>').join('')
-}
-function waveCard(t,a,n){return B(a,pic(n)+'<span><small>МОЯ ВОЛНА</small><b>'+esc(t)+'</b></span>'+icon('play'),'waveCard')}
-function discover(){
- return wrap(H('Что послушать')+'<div class="stylesRow">'+[11,12,13].map((n,i)=>B('artist:'+tracks.findIndex(t=>t[1]===tracks[n][0]),pic(n)+'<span><small>В стиле</small>'+tracks[n][0]+'</span>')).join('')+'</div>'+waveCard('По любимым трекам','libraryFlow',15)+H('Плейлисты сообщества')+mixCards(1))
-}
-function artist(t){
- let n=tracks.findIndex((a,i)=>i>=11&&a[0]===t),ids=all.filter(i=>tracks[i][1]===t)
- if(!ids.length)return previousArtist(t)
- popup('Артист','<div class="artistPoster">'+pic(n<0?ids[0]:n)+'<h2>'+esc(t)+'</h2></div><div class="pills">'+B('perform:'+ids[0],icon('play')+'Слушать')+(n<0?'':B('pin:'+n,pins.includes(n)?'Открепить':'Закрепить'))+'</div>'+H('Популярные треки')+list(ids)+waveCard('По артисту · '+t,'artistFlow:'+ids[0],ids[0]))
- modal.className='artistPage'
-}
-function smallView(){
- originalView()
- let root=$('stageBody')
- if(root.dataset.kind!=='full')return
- if(!$('lines')){
- root.insertAdjacentHTML('afterbegin','<div id="ambient">'+pic(cur)+'</div><div id="liveTop">'+I('collapse','left','Свернуть')+'<span>Моя волна</span>'+I('queue','queue','Очередь')+'</div><div id="lines"></div>')
- root.insertAdjacentHTML('beforeend','<div id="sceneTabs"></div><div id="related">'+waveCard('По треку · '+tracks[cur][0],'trackFlow:'+cur,cur)+'</div>')
- lastLine=-1
- }
- showScene()
-}
-function showScene(){
- if(!$('stageBody'))return
- $('stageBody').dataset.scene=scene
- $('stageBody').dataset.expand=expanded?'yes':'no'
- $('sceneTabs').innerHTML=P('scene',['Диск','Текст','Атмосфера'],scene)+(scene===1?B('expand',expanded?'Свернуть':'На весь экран','pill'):'')
- followLine()
-}
-const liveAction=action
-action=function(a,n=0,...rest){
- if(a==='scene'){scene=n;expanded=false;showScene();return}
- if(a==='expand'){expanded=!expanded;showScene();return}
- if(a==='collapse'){modal.close();return}
- if(a==='perform'){playSet(all.filter(i=>tracks[i][1]===tracks[n][1]));stage('full');return}
- if(['artistFlow','trackFlow','libraryFlow'].includes(a)){
- let seed=a==='libraryFlow'?[...liked]:a==='trackFlow'?[n]:all.filter(i=>tracks[i][1]===tracks[n][1])
- const picks=[...new Set([...seed,...all.filter(i=>seed.some(j=>src(i)===src(j))),...all])].filter(i=>!hiddenSongs.has(i))
- if(picks.length){playSet(picks);stage('full')}return
- }
- liveAction(a,n,...rest)
-}
-document.addEventListener('click',e=>{
- let target=e.target.closest('[data-line]')
- if(target){sec=Math.min(duration()-1,+target.dataset.line*5);if(local)audio.currentTime=sec;progress()}
-})
-
-pinned();volume();render();update()
-
-const oldRender=render,oldUpdate=update
-let look=1
-function shelf(){
-$('shelf').innerHTML='<div class="sCaption">МОЯ ПОЛКА '+I('new','plus','Создать плейлист')+'</div>'+saved.map((p,i)=>B('saved:'+i,pic(p.ids[0]??14)+'<span>'+esc(p.name)+'<small>'+p.ids.length+' треков</small></span>')).join('')+[14,15,16].map((n,i)=>B('collection:'+i,pic(n)+'<span>'+tracks[n][0]+'<small>'+services[i]+'</small></span>')).join('')
-}
-function edition(){
-$('edition').hidden=page!==0
-$('edition').innerHTML=page?'':look===3?'<div class="heading flex"><h2>Следом</h2>'+I('queue','queue','Вся очередь')+'</div>'+list(order.slice(order.indexOf(cur)+1).concat(order.slice(0,order.indexOf(cur))).slice(0,6)):''
-$('discArt').style.cssText=art(cur)
-$('onAir').innerHTML=local?'Мой файл':info(cur)
-$('hero').classList.toggle('isHome',page===0)
-}
-$('hero').insertAdjacentHTML('beforeend','<div id="discZone"><button id="discArt" data-act="toggle" title="Пуск / пауза"></button><button id="onAir" data-act="full"></button></div>')
-$('historyBtns').insertAdjacentHTML('afterend','<div id="quick">'+B('home','Главная')+B('library','Коллекция')+B('friends','Сообщество')+'</div>')
-$('account').insertAdjacentHTML('beforebegin','<div id="dock"><button id="dpiSwitch" data-act="network" role="switch" aria-checked="false" title="Обход DPI · демонстрация">'+icon('shield')+'<span>Обход DPI</span><i class="toggle"></i></button><div id="sideLinks">'+I('profile','person','Профиль')+I('ach','cup','Достижения')+I('settings','settings','Настройки')+'</div></div>')
-$('more').onclick=()=>{menu(cur);modal.insertAdjacentHTML('beforeend',B('profile','Volna ID','row')+B('settings','Настройки','row')+B('friends','Сообщество','row')+B('ach','Достижения','row')+B('spotify','Spotify Лайки','row')+B('bug','Сообщить о проблеме','row'))}
-render=function(){oldRender();shelf();edition()}
-update=function(){oldUpdate();edition()}
-const origAction=action
-action=function(a,...rest){if(['home','library','friends'].includes(a)){modal.close();go({home:0,library:2,friends:5}[a]);return}origAction(a,...rest)}
-document.querySelectorAll('#looks button').forEach(b=>b.onclick=()=>{document.body.dataset.orbit=b.dataset.lookid;if(page)go(0)})
-const action2=action
-action=function(a,n,...rest){if(a==='mood'){mode=n;modal.close();flow();return}if(a==='flow')modal.close();action2(a,n,...rest)}
-render();edition()
-$('more').onclick=()=>{menu(cur);modal.insertAdjacentHTML('beforeend',B('profile','Volna ID','row')+B('settings','Настройки','row')+B('alerts','Уведомления','row')+B('friends','Сообщество','row')+B('ach','Достижения','row')+B('spotify','Spotify Лайки','row')+B('bug','Сообщить о проблеме','row'))}
-const firstEdition=edition
-let previous=''
-edition=function(){
-
-if(page)return
-let state=[cur,look,local,src(cur),order.join()].join('-')
-if(state===previous)return
-previous=state
-let palette=['#334aff','#a3cc3b','#b184ff','#9296aa','#fa442a','#dfad54','#548eff','#36cabb','#e15a76','#a2a292','#ff7138']
-wash(palette[cur])
-let name=local?'Мой файл':tracks[cur][0]
-$('showcase').innerHTML='<strong class="'+(name.length>8?'longTitle':'')+'">'+esc(name)+'</strong><div class="byline">'+(local?'С компьютера':B('artist:'+cur,esc(tracks[cur][1])))+'</div>'
-}
-let orbitSwipe=null
-$('fan').onpointerdown=e=>{orbitSwipe=e.clientX}
-$('fan').onpointerup=e=>{
-if(orbitSwipe===null)return
-let delta=e.clientX-orbitSwipe;orbitSwipe=null
-if(Math.abs(delta)<40)return
-step(delta<0?1:-1)
-const block=e=>{e.preventDefault();e.stopPropagation()}
-$('fan').addEventListener('click',block,{once:true,capture:true})
-setTimeout(()=>$('fan').removeEventListener('click',block,true),350)
-}
-$('fan').onpointercancel=()=>orbitSwipe=null
-edition()
-
-
-let paceIndex=0
-$('pace').onclick=()=>{
- paceIndex=(paceIndex+1)%3
- motion.ms=[1050,1550,0][paceIndex]
- $('pace').textContent=['Кино · 1×','Медленно','Без движения'][paceIndex]
- document.body.classList.toggle('quiet',!motion.ms)
- if(!motion.ms)fan()
-}
-
-function wash(color){
- if(painted===color)return
- painted=color
- document.body.style.setProperty('--beam',color)
- washIndex=1-washIndex
- const f=$('fog'+washIndex)
- f.style.background='radial-gradient(ellipse at 68% 78%,'+color+'74,transparent 58%)'
- f.style.opacity='var(--power)';$('fog'+(1-washIndex)).style.opacity=0
-}
-function artistList(){
- $('artists').innerHTML=pins.map(n=>{
- const name=tracks[n][0],songs=all.filter(i=>tracks[i][1]===name)
- return '<div class="person"><button data-artist="'+n+'" title="'+name+'">'+pic(n)+'<span>'+name+'<small>'+songs.length+' в коллекции</small></span></button>'+I('song:'+songs[0],'play','Слушать · '+name)+'</div>'
- }).join('')||B('search','Найти артиста')
-}
-var floatMenu
-function dismiss(){
- if(!floatMenu)return
- const old=floatMenu;floatMenu=null;old.style.pointerEvents='none'
- if(motion.ms&&old.animate)old.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(5px) scale(.96)'}],{duration:135,fill:'forwards'}).onfinish=()=>old.remove()
- else old.remove()
-}
-function miniMenu(n,anchor){
- if(floatMenu?.anchor===anchor){dismiss();return}
- dismiss()
- let box=document.createElement('div')
- floatMenu=box;box.anchor=anchor;box.className='popover'
- box.innerHTML=(anchor===$('more')?B('eq',icon('tune')+'Эквалайзер')+B('mini',icon('mini')+'Мини-плеер')+B('full',icon('disc')+'На весь экран')+B('lyrics',icon('lyrics')+'Текст песни')+'<hr>':'')+B('artist:'+n,icon('users')+'К артисту')+B('album:'+n,icon('layers')+'К альбому')+B('add:'+n,icon('plus')+'В плейлист')+B('jamAdd:'+n,icon('queue')+'В Jam')+(anchor!==$('more')?B('item:'+n+':7',icon('close')+'Не нравится'):'')
- ;(modal.open?modal:document.body).append(box)
- if(box.showPopover){box.popover='manual';box.showPopover()}
- const r=anchor.getBoundingClientRect(),width=box.offsetWidth,height=box.offsetHeight,up=r.top>height+14
- box.style.left=Math.max(8,Math.min(innerWidth-width-8,r.right-width))+'px'
- box.style.top=Math.max(8,Math.min(innerHeight-height-8,up?r.top-height-9:r.bottom+9))+'px'
- box.style.transformOrigin=up?'bottom right':'top right'
- if(motion.ms)box.animate([{opacity:0,transform:'translateY('+(up?9:-9)+'px) scale(.89)'},{opacity:1,transform:'none'}],{duration:235,easing:'cubic-bezier(.15,.83,.3,1)'})
- box.onclick=()=>queueMicrotask(dismiss)
-}
-$('more').onclick=()=>miniMenu(cur,$('more'))
-document.addEventListener('pointerdown',e=>{if(floatMenu&&!floatMenu.contains(e.target)&&!floatMenu.anchor.contains(e.target))dismiss()},true)
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&floatMenu){e.preventDefault();e.stopImmediatePropagation();dismiss()}},true)
-window.addEventListener?.('resize',dismiss)
-document.addEventListener('scroll',e=>{if(floatMenu&&e.target!==floatMenu)dismiss()},true)
-let activeWipe,undoTimer,undoState,hints=[],cursor=-1
-function switchSkin(n,target){
- if(n===skin)return
- const rect=target?.getBoundingClientRect?.()
- const apply=()=>{skin=n;document.body.dataset.skin=n;document.body.classList.toggle('dark',n!==1);settings(1)}
- activeWipe?.skipTransition?.()
- if(!motion.ms||!document.startViewTransition){
- apply()
- if(motion.ms&&modal.animate)modal.animate([{opacity:.55},{opacity:1}],{duration:310})
- return
- }
- const x=rect?rect.left+rect.width/2:innerWidth/2,y=rect?rect.top+rect.height/2:innerHeight/2
- document.documentElement.style.setProperty('--origin',x+'px '+y+'px')
- activeWipe=document.startViewTransition(apply)
- activeWipe.ready.catch(()=>{})
-}
-function rejectTrack(n){
- if(local&&n===cur)return
- if(hiddenSongs.has(n)){hiddenSongs.delete(n);update();return}
- clearTimeout(undoTimer)
- const snapshot={n,order:[...order],liked:liked.has(n),mode}
- undoState=snapshot
- hiddenSongs.add(n);liked.delete(n)
- const left=order.filter(i=>!hiddenSongs.has(i))
- if(n===cur){
- const after=order.slice(order.indexOf(n)+1).find(i=>!hiddenSongs.has(i))
- if(left.length){order=left;song(after??left[0])}
- else{playing=false;update()}
- }else{if(left.length)order=left;update()}
- $('undoBar').innerHTML='<span>«'+esc(tracks[n][0])+'» скрыт из волны</span><button id="undo">Отменить</button>'
- $('undoBar').hidden=false
- $('undo').onclick=()=>{clearTimeout(undoTimer);hiddenSongs.delete(n);if(snapshot.liked)liked.add(n);if(mode===snapshot.mode&&snapshot.order.includes(cur))order=snapshot.order;update();$('undoBar').hidden=true}
- undoTimer=setTimeout(()=>{$('undoBar').hidden=true},4800)
-}
-$('dislike').onclick=()=>rejectTrack(cur)
-function closeHints(){
- $('hintBox').hidden=true;$('query').setAttribute?.('aria-expanded','false');$('query').removeAttribute?.('aria-activedescendant')
-}
-function remember(q){if(q)recentQueries=[...new Set([q,...recentQueries])].slice(0,8)}
-function matches(q){
- const norm=s=>s.toLowerCase().replaceAll('ё','е').trim()
- const term=norm(q)
- if(!term)return [...recentQueries.slice(0,3).map(t=>({type:'history',text:t})),...(played.length?played:[0,7,8]).slice(0,3).map(n=>({type:'track',n}))]
- let rank=s=>norm(s).startsWith(term)?0:1
- let artists=[...new Set(all.map(n=>tracks[n][1]))].filter(t=>norm(t).includes(term)).slice(0,2).map(text=>({type:'artist',text,n:all.find(n=>tracks[n][1]===text)}))
- let songs=all.filter(n=>norm(tracks[n].slice(0,2).join(' ')).includes(term)).sort((a,b)=>rank(tracks[a][0])-rank(tracks[b][0])).slice(0,4).map(n=>({type:'track',n}))
- let mixes=[14,15,16].filter(n=>norm(tracks[n][0]).includes(term)).map(n=>({type:'mix',n}))
- return [...songs,...artists,...mixes].slice(0,6)
-}
-function showHints(){
- const q=$('query').value.trim(),box=$('hintBox'),r=$('find').getBoundingClientRect()
- hints=matches(q);cursor=-1
- const options=hints.map(({type,n,text},i)=>{
- let content=type==='history'?icon('search')+esc(text):pic(n)+(type==='track'?info(n):'<span><b>'+esc(text||tracks[n][0])+'</b><small>'+(type==='artist'?'Исполнитель':'Подборка')+'</small></span>')
- return '<button type="button" tabindex="-1" role="option" aria-selected="false" id="hint'+i+'" data-hint="'+i+'">'+content+'<span class="push">'+icon(type==='track'?'play':'right')+'</span></button>'
- }).join('')
- box.innerHTML='<small>'+(q?'Быстрый поиск':'Недавнее')+'</small>'+options+(q?'<button data-hint="-1">'+icon('search')+'Все результаты</button>':'')
- box.style.left=Math.max(8,Math.min(innerWidth-Math.min(440,innerWidth-16)-8,r.left))+'px'
- box.style.top=r.bottom+8+'px';box.hidden=false
- $('query').setAttribute('aria-expanded','true')
-}
-function pick(i){
- const item=hints[i],q=$('query').value.trim()
- closeHints()
- if(!item||item.type==='history'){let term=item?.text||q;remember(term);$('query').value=term;go(1);closeHints();return}
- remember(q||item.text||tracks[item.n][0]);$('query').blur()
- if(item.type==='artist')artist(item.text)
- else if(item.type==='mix')collection(tracks[item.n][0],mix(item.n-14))
- else song(item.n)
-}
-$('query').oninput=()=>{closeHints();if(page!==1)go(1);else{$('content').innerHTML=wrap(search());window.scrollTo(0,0)}}; $('query').onfocus=()=>{if(page===1)showHints()};$('query').onclick=()=>{if(page!==1)showHints()}
-$('query').onkeydown=e=>{
- if(e.isComposing)return
- if(e.key==='Escape'){closeHints();$('query').blur();return}
- if(e.key==='Enter'){e.preventDefault();if(!$('hintBox').hidden&&cursor>=0)pick(cursor);else{remember($('query').value.trim());closeHints();go(1)}return}
- if(!['ArrowDown','ArrowUp'].includes(e.key))return
- e.preventDefault();if($('hintBox').hidden)showHints()
- if(!hints.length)return
- cursor=cursor<0?(e.key==='ArrowDown'?0:hints.length-1):(cursor+(e.key==='ArrowDown'?1:-1)+hints.length)%hints.length
- hints.forEach((v,i)=>$('hint'+i).setAttribute('aria-selected',String(i===cursor)))
- $('query').setAttribute('aria-activedescendant','hint'+cursor);$('hint'+cursor).scrollIntoView({block:'nearest'})
-}
-$('hintBox').onmousedown=e=>e.preventDefault()
-$('hintBox').onclick=e=>{let b=e.target.closest('[data-hint]');if(b)pick(+b.dataset.hint)}
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#find,#hintBox'))closeHints()})
-document.addEventListener('focusin',e=>{if(!e.target.closest('#find,#hintBox'))closeHints()})
-window.addEventListener?.('resize',closeHints)
-window.addEventListener?.('scroll',closeHints)
-paths.phone='M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 19h4'
-paths.signal='M3 10v4M7.5 6v12M12 2v20M16.5 6v12M21 10v4'
-paths.broadcast='M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M7 7q-5 5 0 10M17 7q5 5 0 10M4 4q-8 8 0 16M20 4q8 8 0 16'
-$('libraryBtn').innerHTML=icon('layers')
-$('tabs').innerHTML=['Волна','Поиск','Jam','Друзья','Remote'].map((t,i)=>'<button data-mobile="'+i+'">'+icon(['signal','search','broadcast','community','phone'][i])+'<span>'+t+'</span></button>').join('')
-document.body.dataset.view=0
-$('tabs').onclick=e=>{
- const b=e.target.closest('[data-mobile]');if(!b)return
- if(modal.open)modal.close();closeHints()
- switch(+b.dataset.mobile){
- case 0:go(0);break
- case 1:go(1);break
- case 2:jamView();break
- case 3:tab=4;go(5);break
- case 4:remotePanel();break
- }
-}
-function remotePanel(){drawer('Remote','<div id="remoteBody"></div>');remoteBody()}
-function remoteBody(){
- $('remoteBody').innerHTML='<small>Демо-пульт · Этот макет</small><div class="remoteCover">'+pic(cur)+'</div><div class="remoteInfo">'+(local?'Мой файл':info(cur))+'</div><div id="remoteTime">'+fmt(sec)+' / '+fmt(duration())+'</div><div class="remoteKeys">'+I('prev','prev','Назад')+I('toggle',playing?'pause':'play','Пуск / пауза')+I('next','next','Далее')+'</div><div class="flex">'+icon('mute')+'<input id="phoneLevel" type="range" aria-label="Громкость" value="'+$('volume').value+'"></div><p>Пульт управляет плеером на этой странице. Подключение к компьютеру не выполняется.</p>'
- $('phoneLevel').oninput=e=>{$('volume').value=e.target.value;volume()}
-}
-$('now').onclick=e=>{e.stopPropagation();stage('full')}
-$('more').onclick=()=>{drawer('Плеер',B('eq',icon('tune')+'Эквалайзер · '+['FLAC','320','192'][quality],'row')+B('queue',icon('queue')+'Очередь','row')+B('artist:'+cur,icon('person')+'К артисту','row')+B('add:'+cur,icon('plus')+'В плейлист','row')+B('lyrics',icon('lyrics')+'Текст песни','row')+B('drain',icon('disc')+'DrainWave','row')+B('profile',icon('person')+'Профиль','row'))}
-let finger
-modal.addEventListener?.('touchstart',e=>{
- if(e.target.closest('input,button')||modal.scrollTop>0)return
- finger=e.touches[0]
-},{passive:true})
-modal.addEventListener?.('touchend',e=>{
- if(!finger)return
- const dx=e.changedTouches[0].clientX-finger.clientX,dy=e.changedTouches[0].clientY-finger.clientY;finger=null
- if(dy>90&&dy>Math.abs(dx)&&!modal.scrollTop)modal.close()
- else if(modal.className==='stage full'&&Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy))step(dx<0?1:-1)
-},{passive:true})
-
-// ── Volna Cloud Real API Bridge (1-to-1 ЯИчКОООLive Engine) ──
-(function(){
-  const API = location.origin;
-  const APP_VER = '2026-12-25-v14';
-  const TOKEN_KEY = 'volna_mobile_jwt';
-  let token = localStorage.getItem(TOKEN_KEY) || '';
-  let me = null, authMode = 'login', tgPollTimer = null;
-  let liveWs = null, livePing = null, jamWs = null, jamPing = null, jamCode = '', jamMembers = [], jamChat = [], jamQueue = [];
-  let applyingJamRemote = false, hlsInst = null, playSeq = 0, lastPushAt = 0;
-  let realTracks = [], realPlaylists = [], friendsList = [], dmMessages = [], activeDmUser = null;
-  let remoteTimer = null, currentLyrics = null, lastLyricIdx = -1;
-
-  function vToast(m){
-    const el = $('vagToast'); if(!el) return;
-    el.textContent = m; el.classList.add('show');
-    clearTimeout(window.__vt); window.__vt = setTimeout(()=>el.classList.remove('show'), 2600);
-  }
-  async function api(path, opts={}){
-    const headers = {'Content-Type':'application/json', ...(opts.headers||{})};
-    if(token) headers['Authorization'] = 'Bearer ' + token;
-    const r = await fetch(API + path, {...opts, headers});
-    const d = await r.json().catch(()=>({}));
-    if(!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-    return d;
-  }
-
-  // Auto-update check
-  (async function checkUpd(){
-    try{
-      const r = await fetch(API + '/app-version?t=' + Date.now(), {cache:'no-store'});
-      const d = await r.json().catch(()=>null);
-      if(d && d.v && d.v !== APP_VER && sessionStorage.getItem('volna_reloaded_v') !== d.v){
-        sessionStorage.setItem('volna_reloaded_v', d.v);
-        if('caches' in window){ try{ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }catch{} }
-        location.replace('/app?v=' + encodeURIComponent(d.v));
-      }
-    }catch{}
-  })();
-  if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
-
-  // Override art(n) to use real track cover_url
-  const origArt = window.art;
-  window.art = function(n){
-    const rt = realTracks[n];
-    if(rt && rt.cover_url){
-      return 'background-image:url("' + rt.cover_url.replace(/"/g,'') + '");background-size:cover;background-position:center';
+// Auto-update check
+(async function checkUpd(){
+  try{
+    const r = await fetch(API + '/app-version?t=' + Date.now(), {cache:'no-store'});
+    const d = await r.json().catch(()=>null);
+    if(d && d.v && d.v !== APP_VER && sessionStorage.getItem('volna_reloaded_v') !== d.v){
+      sessionStorage.setItem('volna_reloaded_v', d.v);
+      if('caches' in window){ try{ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }catch{} }
+      location.replace('/app?v=' + encodeURIComponent(d.v));
     }
-    return origArt ? origArt(n) : 'background:linear-gradient(135deg,#23316d,#101014)';
-  };
-  window.duration = function(){
-    const rt = realTracks[cur];
-    if(Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
-    if(rt && rt.duration_ms) return rt.duration_ms / 1000;
-    return 180;
-  };
+  }catch{}
+})();
+if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
-  function syncTracksIntoEngine(list, likesList){
-    if(!Array.isArray(list) || !list.length) return;
-    realTracks = list.slice(0, 60);
-    tracks.length = 0;
-    all.length = 0;
-    liked.clear();
-    realTracks.forEach((t, i) => {
-      const artist = Array.isArray(t.artists) && t.artists.length ? t.artists.map(a=>a.name).join(', ') : (t.artist || 'Исполнитель');
-      tracks.push([t.title || 'Трек', artist, Math.round((t.duration_ms||180000)/150), 120, 140, 220]);
-      all.push(i);
-      if(t.__liked) liked.add(i);
-    });
-    if(Array.isArray(likesList)){
-      likesList.slice(0, 30).forEach(lt => {
-        const idx = realTracks.findIndex(x => x.id === lt.id && x.source === lt.source);
-        if(idx >= 0) liked.add(idx);
-        else {
-          const i = realTracks.length;
-          realTracks.push({...lt, __liked:true});
-          const artist = Array.isArray(lt.artists) && lt.artists.length ? lt.artists.map(a=>a.name).join(', ') : (lt.artist || 'Исполнитель');
-          tracks.push([lt.title || 'Трек', artist, Math.round((lt.duration_ms||180000)/150), 120, 140, 220]);
-          all.push(i);
-          liked.add(i);
-        }
-      });
-    }
-    order = [...all];
-    if(cur >= tracks.length) cur = 0;
-    baseUpdate();
-    render();
-  }
+// Theme & Orbit
+function applyTheme(){
+  const dark = localStorage.getItem('volna_air_theme') !== 'light';
+  document.body.classList.toggle('dark', dark);
+  document.body.dataset.orbit = localStorage.getItem('volna_air_orbit') || '1';
+}
+applyTheme();
 
-  // Real audio playback + HLS + MediaSession + Lyrics
-  audio.crossOrigin = 'anonymous';
-  audio.setAttribute('playsinline', '');
-  audio.setAttribute('webkit-playsinline', '');
-
-  async function resolveAndPlay(n, fromJam){
-    const t = realTracks[n];
-    if(!t) return;
-    const seq = ++playSeq;
-    cur = n; sec = 0; playing = true; local = true;
-    update();
-    const artist = Array.isArray(t.artists) && t.artists.length ? t.artists.map(a=>a.name).join(', ') : (t.artist || '');
-    const q = (artist + ' ' + (t.title || '')).trim();
-    if('mediaSession' in navigator){
-      try{
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: t.title || 'Volna', artist, album: 'Volna',
-          artwork: t.cover_url ? [{src:t.cover_url, sizes:'512x512', type:'image/jpeg'}] : [{src:'/app-icon.png', sizes:'192x192', type:'image/png'}]
-        });
-        navigator.mediaSession.setActionHandler('play', ()=>{ audio.play().catch(()=>{}); playing=true; update(); });
-        navigator.mediaSession.setActionHandler('pause', ()=>{ audio.pause(); playing=false; update(); });
-        navigator.mediaSession.setActionHandler('previoustrack', ()=>step(-1));
-        navigator.mediaSession.setActionHandler('nexttrack', ()=>step(1));
-      }catch{}
-    }
-    loadRealLyrics(t, artist);
-    if(hlsInst){ try{hlsInst.destroy()}catch{} hlsInst=null; }
-    try{
-      const res = await api(`/music/resolve?id=${encodeURIComponent(t.id||'')}&source=${encodeURIComponent(t.source||'')}&q=${encodeURIComponent(q)}&sources=soundcloud`);
-      if(seq !== playSeq) return;
-      const streamUrl = res.url.startsWith('http') ? res.url : (API + res.url);
-      if(res.type === 'hls'){
-        if(audio.canPlayType('application/vnd.apple.mpegurl')){ audio.src = streamUrl; audio.load(); }
-        else if(window.Hls && Hls.isSupported()){ hlsInst = new Hls(); hlsInst.loadSource(streamUrl); hlsInst.attachMedia(audio); }
-        else { audio.src = streamUrl; }
-      }else{
-        audio.src = streamUrl; audio.load();
-      }
-      await audio.play().catch(()=>vToast('Нажми ▶ для воспроизведения'));
-      playing = !audio.paused;
-      update();
-      pushPlayback(true);
-      if(!fromJam && jamCode && jamWs?.readyState === 1){
-        jamWs.send(JSON.stringify({type:'sync_state', track:t, isPlaying:true, positionSec:0}));
-      }
-    }catch(e){
-      if(seq !== playSeq) return;
-      vToast(e?.message || 'Трек недоступен');
-      playing = false; update();
-    }
-  }
-
-  window.song = function(n){ resolveAndPlay(n, false); };
-  window.toggle = function(){
-    if(!audio.src){ resolveAndPlay(cur, false); return; }
-    if(audio.paused){ audio.play().catch(()=>{}); playing = true; }
-    else { audio.pause(); playing = false; }
-    update();
-    pushPlayback(true);
-    if(jamCode && jamWs?.readyState === 1 && realTracks[cur]){
-      jamWs.send(JSON.stringify({type:'sync_state', track:realTracks[cur], isPlaying:playing, positionSec:audio.currentTime||0}));
-    }
-  };
-  $('play').onclick = $('listen').onclick = window.toggle;
-
-  audio.addEventListener('timeupdate', ()=>{
-    sec = audio.currentTime || 0;
-    progress();
-    syncRealLyricLine(sec * 1000);
-    pushPlayback(false);
-  });
-  audio.addEventListener('ended', ()=>{ if(!jamCode) step(1); });
-
-  function pushPlayback(force){
-    const t = realTracks[cur];
-    if(!token || !t) return;
-    const now = Date.now();
-    if(!force && now - lastPushAt < 30000) return;
-    lastPushAt = now;
-    api('/me/playback', {method:'POST', body:JSON.stringify({
-      device:'mobile', isPlaying:!audio.paused, positionSec:audio.currentTime||0,
-      durationSec:window.duration(), track:t
-    })}).catch(()=>{});
-  }
-
-  async function loadRealLyrics(t, artist){
-    currentLyrics = null; lastLyricIdx = -1;
-    try{
-      const dur = Math.round((t.duration_ms||0)/1000);
-      const d = await api(`/music/lyrics?title=${encodeURIComponent(t.title||'')}&artist=${encodeURIComponent(artist)}&duration=${dur}`);
-      if(d.synced && Array.isArray(d.lines) && d.lines.length){
-        currentLyrics = d.lines;
-      }else if(d.plain){
-        currentLyrics = d.plain.split('\n').filter(Boolean).map((tx,i)=>({time_ms:i*4000, text:tx}));
-      }
-      renderRealLyrics();
-    }catch{}
-  }
-  function renderRealLyrics(){
-    const el = $('lines'); if(!el) return;
-    if(!currentLyrics){ el.innerHTML = '<button>Текст не найден</button>'; return; }
-    el.innerHTML = currentLyrics.map((l,i)=>`<button data-lidx="${i}" onclick="document.querySelector('audio').currentTime=${(l.time_ms/1000).toFixed(2)}">${esc(l.text)}</button>`).join('');
-  }
-  function syncRealLyricLine(ms){
-    if(!currentLyrics || !$('lines')) return;
-    let idx = -1;
-    for(let i=0;i<currentLyrics.length;i++){ if(currentLyrics[i].time_ms <= ms + 250) idx = i; else break; }
-    if(idx === lastLyricIdx) return;
-    lastLyricIdx = idx;
-    const btns = $('lines').querySelectorAll('button');
-    btns.forEach((b,i)=>{ b.className = i===idx ? 'v0' : Math.abs(i-idx)>2 ? 'v2' : ''; });
-    if(idx >= 0 && btns[idx]) btns[idx].scrollIntoView({block:'center', behavior:'smooth'});
-  }
-
-  // Real Search
-  let searchTimer = null;
-  $('query').oninput = () => {
+// Populate Header, Sidebar, Footer & Mobile Tabs
+function initShell(){
+  $('historyBtns').innerHTML = `<button id="back" title="Назад">${icon('left')}</button><button id="forward" title="Вперёд">${icon('right')}</button>`;
+  $('back').onclick = () => history.back();
+  $('forward').onclick = () => history.forward();
+  $('libraryBtn').innerHTML = icon('layers');
+  $('libraryBtn').onclick = () => go(2);
+  const qEl = $('query');
+  let sT = null;
+  qEl.oninput = () => {
     if(page !== 1) go(1);
-    clearTimeout(searchTimer);
-    const q = $('query').value.trim();
+    clearTimeout(sT);
+    const q = qEl.value.trim();
     if(!q) return;
-    searchTimer = setTimeout(async ()=>{
-      try{
-        const d = await api('/music/search?q=' + encodeURIComponent(q) + '&sources=soundcloud');
-        if(Array.isArray(d.tracks) && d.tracks.length){
-          syncTracksIntoEngine(d.tracks, []);
-          render();
-        }
-      }catch{}
-    }, 360);
+    sT = setTimeout(() => doSearch(q), 340);
   };
+  qEl.onkeydown = e => { if(e.key==='Enter' && qEl.value.trim()) doSearch(qEl.value.trim()); };
 
-  // Real Jam + Remote + Profile overrides via action hook
-  const origRemoteBody = window.remoteBody;
-  window.remoteBody = async function(){
-    const el = $('remoteBody'); if(!el) return;
-    if(!token){ if(origRemoteBody) origRemoteBody(); return; }
-    try{
-      const d = await api('/me/remote/state');
-      const st = d.state;
-      el.innerHTML = `<small>${d.online ? '🟢 ПК онлайн (' + esc(d.username||me?.username||'') + ')' : '⚫ ПК не в сети'}</small>` +
-        (st?.track?.title ? `<div class="remoteCover" style="background-image:url('${esc(st.track.cover_url||'')}');background-size:cover;border-radius:14px"></div><div class="remoteInfo"><b>${esc(st.track.title)}</b><small>${esc(st.track.artist||'')}</small></div>` : `<div class="remoteInfo"><b>Нет активного трека</b><small>Открой Volna на ПК под тем же Volna ID</small></div>`) +
-        `<div class="remoteKeys"><button data-rem="prev">${icon('prev')}</button><button class="chosen" data-rem="toggle_play">${icon(st?.isPlaying?'pause':'play')}</button><button data-rem="next">${icon('next')}</button></div>` +
-        `<div style="display:flex;gap:8px;justify-content:center;margin-top:8px"><button class="pill" data-rem="like">♥ Лайк</button><button class="pill" data-rem="dislike">👎 Дизлайк</button><button class="pill" data-rem="mute">🔇 Mute</button></div>`;
-      el.querySelectorAll('[data-rem]').forEach(b=>b.onclick=async ()=>{
-        await api('/me/remote/cmd', {method:'POST', body:JSON.stringify({action:b.dataset.rem})}).catch(e=>vToast(e.message));
-        setTimeout(window.remoteBody, 300);
-      });
-    }catch(e){ el.innerHTML = `<p>${esc(e.message)}</p>`; }
-  };
-
-  window.jamView = function(n=0){
-    const html = !jamCode
-      ? `<small>Совместное прослушивание ПК ↔ телефон</small><button class="pill" id="vJamCreate">Создать комнату</button><div style="display:flex;gap:8px;margin-top:8px"><input id="vJamCodeInp" placeholder="Код комнаты"><button class="pill" id="vJamJoin">Войти</button></div>`
-      : `<small>Комната <b>${esc(jamCode)}</b> · ${jamMembers.length} уч.</small><div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${jamMembers.map(m=>`<span class="pill">${m.isHost?'👑 ':''}${esc(m.name)}</span>`).join('')}</div>` +
-        `<div style="max-height:200px;overflow:auto;margin:8px 0">${jamChat.map(m=>`<p><b>${esc(m.name)}:</b> ${esc(m.text)}</p>`).join('')||'<small>Чат пуст</small>'}</div>` +
-        `<div style="display:flex;gap:8px"><input id="vJamMsg" placeholder="Сообщение..."><button class="pill" id="vJamSend">➤</button></div>` +
-        `<button class="pill" id="vJamLeave" style="margin-top:10px;color:#f87171">Выйти из Jam</button>`;
-    drawer('Volna Jam', html);
-    if($('vJamCreate')) $('vJamCreate').onclick = async ()=>{ const d=await api('/jam/create',{method:'POST',body:'{}'}); if(d.code) joinRealJam(d.code); };
-    if($('vJamJoin')) $('vJamJoin').onclick = ()=> joinRealJam($('vJamCodeInp').value);
-    if($('vJamSend')) $('vJamSend').onclick = ()=>{ const txt=$('vJamMsg').value.trim(); if(txt && jamWs?.readyState===1){ jamWs.send(JSON.stringify({type:'chat',text:txt})); $('vJamMsg').value=''; } };
-    if($('vJamLeave')) $('vJamLeave').onclick = ()=> leaveRealJam();
-  };
-
-  function joinRealJam(code){
-    code = String(code||'').trim().toUpperCase(); if(!code) return;
-    leaveRealJam(true); jamCode = code;
-    const proto = location.protocol==='https:'?'wss:':'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/jam/${encodeURIComponent(code)}/ws?name=${encodeURIComponent(me?.username||'Mobile')}&token=${encodeURIComponent(token)}`);
-    jamWs = ws;
-    ws.onopen = ()=>{
-      clearInterval(jamPing); jamPing = setInterval(()=>{ if(ws.readyState===1) ws.send(JSON.stringify({type:'ping',t:Date.now()})); }, 15000);
-      if(liveWs?.readyState===1) liveWs.send(JSON.stringify({type:'jam_status', jamCode:code, syncSelf:true}));
-      api('/me/jam', {method:'POST', body:JSON.stringify({code})}).catch(()=>{});
-      window.jamView();
-    };
-    ws.onmessage = (ev)=>{
-      try{
-        const m = JSON.parse(ev.data);
-        if(m.members){ jamMembers = m.members; if(modal.open) window.jamView(); }
-        if(m.type==='chat_history' && Array.isArray(m.messages)){ jamChat = m.messages; if(modal.open) window.jamView(); }
-        if(m.type==='chat' && m.message){ jamChat = [...jamChat.slice(-49), m.message]; if(modal.open) window.jamView(); }
-        if(m.type==='state' && m.track){
-          const idx = realTracks.findIndex(x=>x.id===m.track.id);
-          if(idx>=0) resolveAndPlay(idx, true);
-          else { realTracks.unshift(m.track); syncTracksIntoEngine(realTracks, []); resolveAndPlay(0, true); }
-        }
-      }catch{}
-    };
-  }
-  function leaveRealJam(silent){
-    jamCode = ''; if(jamWs){ try{jamWs.close()}catch{} jamWs=null; } clearInterval(jamPing);
-    if(!silent){ api('/me/jam',{method:'POST',body:JSON.stringify({code:null})}).catch(()=>{}); if(modal.open) modal.close(); }
+  // Build aside nav
+  const aside = document.querySelector('aside');
+  if(aside && !aside.querySelector('nav')){
+    const nav = document.createElement('nav');
+    nav.innerHTML = [
+      ['Главная', 0, 'home'],
+      ['Поиск', 1, 'search'],
+      ['Лайки и коллекции', 2, 'heart'],
+      ['Друзья и ЛС', 3, 'community'],
+      ['Remote ПК', 4, 'phone'],
+    ].map(([lbl, idx, ic]) => `<button data-p="${idx}">${icon(ic)}<span>${lbl}</span></button>`).join('') +
+    `<button id="asideJamBtn">${icon('broadcast')}<span>Volna Jam</span></button>` +
+    `<button id="asideSettingsBtn">${icon('settings')}<span>Настройки</span></button>`;
+    aside.appendChild(nav);
+    nav.querySelectorAll('[data-p]').forEach(b => b.onclick = () => go(+b.dataset.p));
+    $('asideJamBtn').onclick = () => openJamModal();
+    $('asideSettingsBtn').onclick = () => openSettingsModal();
   }
 
-  // Real Profile & Bug Report & Logout
-  const origAction = window.action;
-  window.action = function(a, n, j, target){
-    if(a === 'profile'){
-      popup('Профиль · ' + esc(me?.username||'Volna ID'),
-        `<p>Volna ID · ${Math.floor((me?.total_seconds||0)/3600)}ч прослушано · ${liked.size} лайков</p>` +
-        `<div style="display:flex;flex-direction:column;gap:8px">` +
-        `<button class="pill" id="vBugBtn">🐛 Сообщить о проблеме</button>` +
-        `<button class="pill" id="vLogoutBtn" style="color:#f87171">Выйти из аккаунта</button>` +
-        `</div>`
-      );
-      $('vBugBtn').onclick = ()=> window.action('bug');
-      $('vLogoutBtn').onclick = ()=> { localStorage.removeItem(TOKEN_KEY); token=''; me=null; modal.close(); $('volnaAuthGate').classList.add('open'); };
+  // Mobile bottom tabs (exact ЯИчКОООLive #tabs)
+  $('tabs').innerHTML = [
+    ['Волна', 0, 'signal'],
+    ['Поиск', 1, 'search'],
+    ['Jam', 'jam', 'broadcast'],
+    ['Друзья', 3, 'community'],
+    ['Remote', 4, 'phone'],
+  ].map(([lbl, act, ic]) => `<button data-mobile="${act}">${icon(ic)}<span>${lbl}</span></button>`).join('');
+  $('tabs').onclick = e => {
+    const b = e.target.closest('[data-mobile]'); if(!b) return;
+    if(modal.open) modal.close();
+    const act = b.dataset.mobile;
+    if(act === 'jam') openJamModal();
+    else go(+act);
+  };
+
+  // Footer deck buttons
+  $('like').innerHTML = icon('heart');
+  $('shuffle').innerHTML = icon('shuffle');
+  $('prev').innerHTML = icon('prev');
+  $('play').innerHTML = icon('play');
+  $('next').innerHTML = icon('next');
+  $('repeat').innerHTML = icon('repeat');
+  $('mute').innerHTML = icon('mute');
+  $('queue').innerHTML = icon('queue');
+  $('more').innerHTML = icon('more');
+  $('wavePrev').innerHTML = icon('prev');
+  $('waveNext').innerHTML = icon('next');
+  $('listen').innerHTML = icon('play');
+  $('listen').onclick = () => { if(!curTrack) startWave('wave'); else togglePlay(); };
+  $('wavePrev').onclick = () => prevTrack();
+  $('waveNext').onclick = () => nextTrack();
+  $('play').onclick = () => { if(!curTrack) startWave('wave'); else togglePlay(); };
+  $('prev').onclick = () => prevTrack();
+  $('next').onclick = () => nextTrack();
+  $('seek').oninput = e => { if(Number.isFinite(audio.duration)) audio.currentTime = +e.target.value; };
+  $('volume').oninput = e => { audio.volume = +e.target.value/100; $('level').textContent = e.target.value+'%'; };
+  $('mute').onclick = () => { audio.muted = !audio.muted; $('mute').innerHTML = icon(audio.muted?'silent':'mute'); };
+  $('now').onclick = () => openFullStage();
+  $('queue').onclick = () => openQueueModal();
+  $('more').onclick = () => openMoreModal();
+  if($('profileBtn')) $('profileBtn').onclick = () => openProfileModal();
+  if($('jam')) $('jam').onclick = () => openJamModal();
+  if($('settings')) $('settings').onclick = () => openSettingsModal();
+
+  // Moods & Sources in Hero
+  $('moods').innerHTML = [
+    ['wave','Моя волна'],['energetic','Бодрая'],['calm','Спокойная'],['happy','Весёлая'],['sad','Грустная'],['phonk','Фонк']
+  ].map(([id, lbl]) => `<button class="${currentMood===id?'chosen':''}" data-mood="${id}">${lbl}</button>`).join('');
+  $('moods').onclick = e => {
+    const b = e.target.closest('[data-mood]'); if(!b) return;
+    currentMood = b.dataset.mood;
+    $('moods').querySelectorAll('button').forEach(x=>x.classList.toggle('chosen', x===b));
+    startWave(currentMood);
+  };
+  $('sources').innerHTML = [
+    ['yandex','#ffb900','ЯМ'],['spotify','#1ed760','Spotify'],['soundcloud','#ff5500','SC']
+  ].map(([id, col, lbl]) => `<button class="chosen" data-src="${id}"><i class="dot" style="background:${col}"></i>${lbl}</button>`).join('');
+}
+
+// 3D Fan Showcase (#showcase / #fan)
+function renderHeroShowcase(){
+  const pool = (curQueue.length ? curQueue : chartTracks).slice(0, 7);
+  const t = curTrack || pool[0];
+  const artist = t ? trackArtists(t) : 'Volna ID';
+  const title = t ? t.title : 'Нажми ▶ чтобы запустить волну';
+  const cov = t?.cover_url || '';
+  document.body.style.setProperty('--beam', '#708aff');
+
+  const casesHtml = pool.length ? pool.map((item, idx) => {
+    const rel = idx - Math.min(3, Math.floor(pool.length/2));
+    const x = rel * 44, r = rel * 8, s = 1 - Math.abs(rel)*0.09;
+    return `<button class="case" data-slot="${rel}" data-fanidx="${idx}" style="--x:${x}%;--r:${r}deg;--s:${s};z-index:${20-Math.abs(rel)}"><i style="background-image:url('${esc(item.cover_url||'/app-icon.png')}');background-size:cover;background-position:center"></i></button>`;
+  }).join('') : `<div class="jewel"><div class="laser"><i></i></div><div class="box"><i style="background-image:url('${esc(cov||'/app-icon.png')}');background-size:cover"></i></div></div>`;
+
+  $('showcase').innerHTML = `
+    <div class="caption">
+      <small>${esc((t?.source||'WAVE').toUpperCase())}</small>
+      <strong>${esc(title)}</strong>
+      <span>${esc(artist)}</span>
+      <div class="turn">
+        <button id="fanPrev">${icon('left')}</button>
+        <span>${curTrack ? 'В эфире' : 'Готово к потоку'}</span>
+        <button id="fanNext">${icon('right')}</button>
+      </div>
+    </div>
+    <div id="fan">${casesHtml}</div>`;
+
+  $('fan')?.querySelectorAll('[data-fanidx]').forEach(el => {
+    el.onclick = () => playTrackFrom(pool, +el.dataset.fanidx);
+  });
+  if($('fanPrev')) $('fanPrev').onclick = () => prevTrack();
+  if($('fanNext')) $('fanNext').onclick = () => nextTrack();
+}
+
+function trackArtists(t){
+  if(!t) return '';
+  if(Array.isArray(t.artists) && t.artists.length) return t.artists.map(a=>a.name).filter(Boolean).join(', ');
+  return t.artist || 'Исполнитель';
+}
+
+function updatePlayerUI(){
+  const playing = !audio.paused && !!curTrack;
+  document.body.classList.toggle('playing', playing);
+  $('play').innerHTML = icon(playing?'pause':'play');
+  $('listen').innerHTML = icon(playing?'pause':'play');
+  if(curTrack){
+    const art = trackArtists(curTrack);
+    $('now').innerHTML = `<img src="${esc(curTrack.cover_url||'/app-icon.png')}" style="width:44px;height:44px;border-radius:10px;object-fit:cover"><div style="min-width:0"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(curTrack.title)}</div><div style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(art)}</div></div>`;
+  }else{
+    $('now').innerHTML = `<div style="font-size:13px;color:var(--muted)">Выбери трек или нажми Волна</div>`;
+  }
+  renderHeroShowcase();
+  if(modal.open && modal.classList.contains('stage')){
+    const sb = $('stageBody');
+    if(sb) sb.classList.toggle('playing', playing);
+    const pp = $('popPlay'); if(pp) pp.innerHTML = icon(playing?'pause':'play');
+  }
+}
+
+// Playback & Resolver
+async function playTrackFrom(list, idx, fromJam=false){
+  if(!list || !list[idx]) return;
+  const seq = ++playSeq;
+  curQueue = list; curIdx = idx; curTrack = list[idx];
+  const artist = trackArtists(curTrack);
+  const q = `${artist} ${curTrack.title}`.trim();
+  updatePlayerUI();
+  setupMediaSession(curTrack, artist);
+  loadLyrics(curTrack, artist);
+  if(hlsInst){ try{hlsInst.destroy()}catch{} hlsInst = null; }
+  try{
+    const res = await api(`/music/resolve?id=${encodeURIComponent(curTrack.id||'')}&source=${encodeURIComponent(curTrack.source||'')}&q=${encodeURIComponent(q)}&sources=soundcloud`);
+    if(seq !== playSeq) return;
+    const streamUrl = res.url.startsWith('http') ? res.url : (API + res.url);
+    if(res.type === 'hls'){
+      if(audio.canPlayType('application/vnd.apple.mpegurl')){ audio.src = streamUrl; audio.load(); }
+      else if(window.Hls && Hls.isSupported()){ hlsInst = new Hls(); hlsInst.loadSource(streamUrl); hlsInst.attachMedia(audio); }
+      else { audio.src = streamUrl; }
+    }else{
+      audio.src = streamUrl; audio.load();
+    }
+    audio.playbackRate = speed;
+    if(eqEnabled) ensureEq();
+    await audio.play().catch(()=>toast('Нажми ▶ для воспроизведения'));
+    updatePlayerUI();
+    pushPlayback(true);
+    if(!fromJam && jamCode && jamWs?.readyState === 1){
+      jamWs.send(JSON.stringify({type:'sync_state', track:curTrack, isPlaying:true, positionSec:0}));
+    }
+  }catch(e){
+    if(seq !== playSeq) return;
+    toast(e?.message || 'Трек недоступен');
+    if(!fromJam && !jamCode && curQueue.length > 1) setTimeout(()=>{ if(seq===playSeq) nextTrack(); }, 700);
+  }
+}
+function togglePlay(){
+  if(!curTrack) return;
+  if(audio.paused) audio.play().catch(()=>{}); else audio.pause();
+  updatePlayerUI();
+  pushPlayback(true);
+  if(jamCode && jamWs?.readyState === 1) jamWs.send(JSON.stringify({type:'sync_state', track:curTrack, isPlaying:!audio.paused, positionSec:audio.currentTime||0}));
+}
+function nextTrack(){ if(curQueue.length) playTrackFrom(curQueue, (curIdx+1)%curQueue.length); }
+function prevTrack(){ if(curQueue.length) playTrackFrom(curQueue, (curIdx-1+curQueue.length)%curQueue.length); }
+
+function setupMediaSession(t, artist){
+  if(!('mediaSession' in navigator)) return;
+  try{
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.title||'Volna', artist, album:'Volna',
+      artwork: t.cover_url ? [{src:t.cover_url, sizes:'512x512', type:'image/jpeg'}] : [{src:'/app-icon.png', sizes:'192x192', type:'image/png'}]
+    });
+    navigator.mediaSession.setActionHandler('play', ()=>togglePlay());
+    navigator.mediaSession.setActionHandler('pause', ()=>togglePlay());
+    navigator.mediaSession.setActionHandler('previoustrack', ()=>prevTrack());
+    navigator.mediaSession.setActionHandler('nexttrack', ()=>nextTrack());
+  }catch{}
+}
+
+audio.addEventListener('play', ()=>{ updatePlayerUI(); if('mediaSession' in navigator) navigator.mediaSession.playbackState='playing'; });
+audio.addEventListener('pause', ()=>{ updatePlayerUI(); if('mediaSession' in navigator) navigator.mediaSession.playbackState='paused'; });
+audio.addEventListener('ended', ()=>{ if(!jamCode) nextTrack(); });
+audio.addEventListener('timeupdate', ()=>{
+  const pos = audio.currentTime || 0, dur = (Number.isFinite(audio.duration) && audio.duration>0) ? audio.duration : ((curTrack?.duration_ms||180000)/1000);
+  $('seek').max = dur; $('seek').value = pos;
+  $('time').textContent = fmt(pos); $('end').textContent = fmt(dur);
+  if(modal.open && $('miniSeek')){
+    $('miniSeek').max = dur; $('miniSeek').value = pos;
+    $('miniTime').textContent = fmt(pos); $('miniEnd').textContent = fmt(dur);
+  }
+  syncLyrics(pos*1000);
+  pushPlayback(false);
+});
+
+function pushPlayback(force){
+  if(!token || !curTrack) return;
+  const now = Date.now();
+  if(!force && now - lastPushAt < 30000) return;
+  lastPushAt = now;
+  api('/me/playback', {method:'POST', body:JSON.stringify({
+    device:'mobile', isPlaying:!audio.paused, positionSec:audio.currentTime||0,
+    durationSec:(Number.isFinite(audio.duration)?audio.duration:(curTrack.duration_ms||0)/1000)||0,
+    track: curTrack
+  })}).catch(()=>{});
+}
+
+async function startWave(mood){
+  toast('Подбираю поток...');
+  try{
+    if(mood === 'wave' && myLikes.length){
+      playTrackFrom([...myLikes].sort(()=>Math.random()-0.5), 0);
       return;
     }
-    if(a === 'bug'){
-      popup('Сообщить о проблеме', `<textarea id="vBugTxt" rows="4" placeholder="Опиши проблему..." style="width:100%"></textarea><button class="pill" id="vBugSend" style="margin-top:8px">Отправить</button>`);
-      $('vBugSend').onclick = async ()=>{
-        const message = $('vBugTxt').value.trim(); if(!message) return;
-        await api('/support/report', {method:'POST', body:JSON.stringify({category:'Баг / Ошибка', message, version:'WebApp '+APP_VER})});
-        modal.close(); vToast('Репорт отправлен!');
-      };
-      return;
+    const q = VIBE_Q[mood] || 'phonk electronic';
+    const d = await api('/music/search?q=' + encodeURIComponent(q) + '&sources=soundcloud');
+    if(d.tracks?.length) playTrackFrom([...d.tracks].sort(()=>Math.random()-0.5), 0);
+    else toast('Не удалось подобрать треки');
+  }catch(e){ toast(e.message); }
+}
+
+// Pages & Rendering
+function go(p){
+  page = p;
+  document.body.dataset.view = p;
+  $('hero').hidden = p !== 0;
+  document.querySelectorAll('aside [data-p]').forEach(b=>b.classList.toggle('active', +b.dataset.p===p));
+  document.querySelectorAll('#tabs [data-mobile]').forEach(b=>b.classList.toggle('active', b.dataset.mobile===String(p)));
+  clearInterval(remoteTimer);
+  if(p === 4){ renderRemotePage(); remoteTimer = setInterval(()=>{ if(!document.hidden && page===4) renderRemotePage(); }, 5000); return; }
+  renderPage();
+  window.scrollTo(0, 0);
+}
+
+function renderTrackTiles(list, ctx){
+  window.__lists = window.__lists || {}; window.__lists[ctx] = list;
+  return `<div class="cards">${list.map((t, i) => `
+    <button class="tile" data-play="${ctx}:${i}">
+      <div style="aspect-ratio:1;border-radius:14px;overflow:hidden;background:var(--glass);margin-bottom:8px">
+        <img src="${esc(t.cover_url||'/app-icon.png')}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">
+      </div>
+      <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.title)}</div>
+      <div style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(trackArtists(t))}</div>
+    </button>`).join('')}</div>`;
+}
+function bindPlayTiles(root){
+  root.querySelectorAll('[data-play]').forEach(el => {
+    el.onclick = () => {
+      const [ctx, i] = el.dataset.play.split(':');
+      playTrackFrom(window.__lists[ctx], +i);
+    };
+  });
+}
+
+function renderPage(){
+  const c = $('content');
+  if(page === 0){
+    const likesPreview = myLikes.slice(0, 6);
+    c.innerHTML = `
+      <section>
+        <div class="heading flex"><h2>Топ чарт</h2><button class="v-pill" style="margin-left:auto" id="btnRefChart">Обновить</button></div>
+        ${chartTracks.length ? renderTrackTiles(chartTracks.slice(0, 12), 'chart') : '<p style="color:var(--muted)">Загрузка чарта...</p>'}
+      </section>
+      <section>
+        <div class="heading flex"><h2>Мне нравится (${myLikes.length})</h2><button class="v-pill" style="margin-left:auto" id="btnAllLikes">Все →</button></div>
+        ${likesPreview.length ? renderTrackTiles(likesPreview, 'likes_prev') : '<p style="color:var(--muted)">Синхронизируй лайки на ПК в Volna ID</p>'}
+      </section>
+      <section>
+        <div class="heading flex"><h2>Плейлисты сообщества</h2></div>
+        <div class="cards">${playlists.slice(0, 8).map(pl => `
+          <button class="tile" data-pl="${esc(pl.id)}">
+            <div style="aspect-ratio:1;border-radius:14px;overflow:hidden;background:var(--glass);margin-bottom:8px">
+              <img src="${esc(pl.cover_url||'/app-icon.png')}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">
+            </div>
+            <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pl.title)}</div>
+            <div style="font-size:12px;color:var(--muted)">${esc(pl.author_name)} · ${pl.track_count||0}</div>
+          </button>`).join('') || '<p style="color:var(--muted)">Пока пусто</p>'}</div>
+      </section>`;
+    bindPlayTiles(c);
+    if($('btnRefChart')) $('btnRefChart').onclick = () => loadChart();
+    if($('btnAllLikes')) $('btnAllLikes').onclick = () => go(2);
+    c.querySelectorAll('[data-pl]').forEach(el => el.onclick = () => openPlaylistModal(el.dataset.pl));
+  }
+  else if(page === 1){
+    c.innerHTML = `<section>
+      <div class="heading flex"><h2>Поиск</h2></div>
+      <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+        ${['soundcloud','yandex','spotify'].map(s => `<button class="v-pill ${searchPlat===s?'cta':''}" data-sp="${s}">${s==='soundcloud'?'SoundCloud':s==='yandex'?'Яндекс':'Spotify'}</button>`).join('')}
+      </div>
+      <div id="searchOut">${searchResults.length ? renderTrackTiles(searchResults, 'search') : '<p style="color:var(--muted)">Введи запрос в строку поиска выше</p>'}</div>
+    </section>`;
+    bindPlayTiles(c);
+    c.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { searchPlat = b.dataset.sp; if($('query').value.trim()) doSearch($('query').value.trim()); else renderPage(); });
+  }
+  else if(page === 2){
+    const filtered = myLikes.filter(t => (t.source||'yandex').toLowerCase() === likesPlat);
+    c.innerHTML = `<section>
+      <div class="heading flex"><h2>Мне нравится (${myLikes.length})</h2></div>
+      <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+        ${['yandex','spotify','soundcloud'].map(s => `<button class="v-pill ${likesPlat===s?'cta':''}" data-lp="${s}">${s==='yandex'?'Яндекс':s==='spotify'?'Spotify':'SoundCloud'}</button>`).join('')}
+      </div>
+      ${filtered.length ? renderTrackTiles(filtered.slice(0, 60), 'likes') : '<p style="color:var(--muted)">На этой площадке пока нет синхронизированных лайков</p>'}
+    </section>`;
+    bindPlayTiles(c);
+    c.querySelectorAll('[data-lp]').forEach(b => b.onclick = () => { likesPlat = b.dataset.lp; renderPage(); });
+  }
+  else if(page === 3){
+    c.innerHTML = `<section>
+      <div class="heading flex"><h2>Друзья (${friends.length})</h2></div>
+      ${incomingReqs.length ? incomingReqs.map(u => `<div class="row-card"><div style="flex:1"><b>${esc(u.username)}</b><div style="font-size:12px;color:var(--muted)">Входящая заявка</div></div><button class="v-pill cta" data-acc="${esc(u.id)}">Принять</button></div>`).join('') : ''}
+      ${friends.map(f => {
+        const on = onlineMap[f.id]?.online, jc = onlineMap[f.id]?.jamCode, unr = dmUnread[f.id]||0;
+        return `<div class="row-card" data-dm="${esc(f.id)}">
+          ${f.avatar_url?`<img src="${esc(f.avatar_url)}" style="border-radius:50%">`:`<div class="v-av">${esc((f.username||'?')[0].toUpperCase())}</div>`}
+          <div style="flex:1;min-width:0"><div><span class="on-dot ${on?'on':''}"></span> <b>${esc(f.username)}</b></div><div style="font-size:12px;color:var(--muted)">${jc?'🎧 Jam '+esc(jc):(on?'В сети':'Не в сети')}</div></div>
+          ${jc?`<button class="v-pill" data-jjam="${esc(jc)}">Jam</button>`:''}
+          <button class="v-pill ${unr?'cta':''}">${unr?'💬 '+unr:'Чат'}</button>
+        </div>`;
+      }).join('') || '<p style="color:var(--muted)">Друзей пока нет</p>'}
+      <div style="display:flex;gap:8px;margin-top:14px"><input class="ag-inp" id="findUserInp" placeholder="Найти по нику Volna ID..."><button class="v-pill cta" id="findUserBtn">Найти</button></div>
+      <div id="findUserOut" style="margin-top:10px"></div>
+    </section>`;
+    c.querySelectorAll('[data-acc]').forEach(b => b.onclick = async () => { await api('/friends/'+encodeURIComponent(b.dataset.acc)+'/accept',{method:'POST',body:'{}'}); loadFriends(); });
+    c.querySelectorAll('[data-jjam]').forEach(b => b.onclick = e => { e.stopPropagation(); joinJam(b.dataset.jjam); });
+    c.querySelectorAll('[data-dm]').forEach(el => el.onclick = () => openDm(el.dataset.dm));
+    $('findUserBtn').onclick = async () => {
+      const q = $('findUserInp').value.trim(); if(!q) return;
+      const d = await api('/users/search?q=' + encodeURIComponent(q)).catch(()=>({users:[]}));
+      $('findUserOut').innerHTML = (d.users||[]).map(u => `<div class="row-card"><div style="flex:1"><b>${esc(u.username)}</b></div><button class="v-pill" data-addf="${esc(u.id)}">+ Друг</button></div>`).join('') || '<p style="color:var(--muted)">Никого</p>';
+      $('findUserOut').querySelectorAll('[data-addf]').forEach(b => b.onclick = async () => { await api('/friends/'+encodeURIComponent(b.dataset.addf),{method:'POST',body:'{}'}); toast('Заявка отправлена'); });
+    };
+  }
+}
+
+async function doSearch(q){
+  try{
+    if(searchPlat === 'yandex' || searchPlat === 'spotify'){
+      const ql = q.toLowerCase();
+      searchResults = myLikes.filter(t => (t.source||'').toLowerCase()===searchPlat && ((t.title||'').toLowerCase().includes(ql) || trackArtists(t).toLowerCase().includes(ql)));
+      if(searchResults.length){ renderPage(); return; }
     }
-    return origAction(a, n, j, target);
-  };
+    const d = await api('/music/search?q=' + encodeURIComponent(q) + '&sources=soundcloud');
+    searchResults = d.tracks || [];
+    renderPage();
+  }catch(e){ toast(e.message); }
+}
 
-  // Auth Gate Logic
-  function setVagMode(m){
-    authMode = m;
-    $('vagNick').style.display = m==='register'?'block':'none';
-    $('vagGender').style.display = m==='register'?'block':'none';
-    $('vagModeLogin').classList.toggle('cta', m==='login');
-    $('vagModeReg').classList.toggle('cta', m==='register');
-  }
-  $('vagModeLogin').onclick = ()=>setVagMode('login');
-  $('vagModeReg').onclick = ()=>setVagMode('register');
-  function startNoncePoll(nonce){
-    sessionStorage.setItem('volna_auth_nonce', nonce);
-    clearInterval(tgPollTimer);
-    tgPollTimer = setInterval(async ()=>{
-      try{
-        const p = await api('/auth/poll?nonce='+encodeURIComponent(nonce));
-        if(p.status==='done' && p.token){
-          clearInterval(tgPollTimer); sessionStorage.removeItem('volna_auth_nonce');
-          token = p.token; localStorage.setItem(TOKEN_KEY, token); me = p.user; bootReal();
-        }
-      }catch{}
-    }, 1800);
-  }
-  $('vagTgBtn').onclick = async ()=>{
-    try{
-      const d = await api('/auth/telegram/start', {method:'POST', body:'{}'});
-      const box = $('vagTgBox'); box.style.display = 'block';
-      box.innerHTML = `<a class="vag-btn cta" style="display:block;margin:6px 0" href="${esc(d.tg_url||d.bot_url)}">Открыть @volna_connectbot →</a>Нажми Start и вернись сюда`;
-      startNoncePoll(d.nonce); location.href = d.tg_url || d.bot_url;
-    }catch(e){ vToast(e.message); }
-  };
-  $('vagDcBtn').onclick = ()=>{
-    const arr=new Uint8Array(16); crypto.getRandomValues(arr);
-    const nonce=[...arr].map(b=>b.toString(16).padStart(2,'0')).join('');
-    startNoncePoll(nonce);
-    location.href = `${API}/auth/discord/start?nonce=${encodeURIComponent(nonce)}&mobile=1`;
-  };
-  $('vagSubmit').onclick = async ()=>{
-    const err=$('vagErr'); err.style.display='none';
-    try{
-      const path = authMode==='register'?'/auth/email/register':'/auth/email/login';
-      const body = authMode==='register'?{email:$('vagEmail').value.trim(),password:$('vagPass').value,username:$('vagNick').value.trim(),gender:$('vagGender').value}:{email:$('vagEmail').value.trim(),password:$('vagPass').value};
-      const d = await api(path, {method:'POST', body:JSON.stringify(body)});
-      token = d.token; localStorage.setItem(TOKEN_KEY, token); me = d.user; bootReal();
-    }catch(e){ err.textContent=e.message; err.style.display='block'; }
-  };
+// Live Stage Fullscreen Modal (#modal.stage.full)
+function openFullStage(){
+  if(!curTrack) return;
+  modal.className = 'stage full';
+  const art = trackArtists(curTrack), cov = curTrack.cover_url || '/app-icon.png', playing = !audio.paused;
+  modal.innerHTML = `
+    <div id="stageBody" class="${playing?'playing':''}" data-scene="${fsScene}">
+      <div id="ambient"><i style="background-image:url('${esc(cov)}');background-size:cover;background-position:center"></i></div>
+      <div id="liveTop">
+        <button id="stageClose">${icon('left')}</button>
+        <span>${esc((curTrack.source||'VOLNA').toUpperCase())}</span>
+        <button id="stageEq">EQ</button>
+      </div>
+      <div class="recordScene">
+        <div class="miniDisc"><div class="laser"><i></i></div><div class="miniCase"><i style="background-image:url('${esc(cov)}');background-size:cover;background-position:center"></i></div></div>
+        <div class="miniTitle"><b>${esc(curTrack.title)}</b><br><small>${esc(art)}</small></div>
+      </div>
+      <div id="lines"></div>
+      <div class="transport">
+        <div class="miniLine flex"><span id="miniTime">${fmt(audio.currentTime||0)}</span><input id="miniSeek" type="range" min="0" max="${audio.duration||180}" value="${audio.currentTime||0}" style="flex:1"><span id="miniEnd">${fmt(audio.duration||180)}</span></div>
+        <div class="miniBtns">
+          <button id="popPrev">${icon('prev')}</button>
+          <button id="popPlay">${icon(playing?'pause':'play')}</button>
+          <button id="popNext">${icon('next')}</button>
+        </div>
+      </div>
+      <div id="sceneTabs"><div class="pills"><button id="scArt" class="${fsScene===0?'chosen':''}">Обложка</button><button id="scLyr" class="${fsScene===1?'chosen':''}">Текст</button></div></div>
+    </div>`;
+  $('stageClose').onclick = () => modal.close();
+  $('stageEq').onclick = () => openEqModal();
+  $('popPlay').onclick = () => togglePlay();
+  $('popPrev').onclick = () => prevTrack();
+  $('popNext').onclick = () => nextTrack();
+  $('miniSeek').oninput = e => { if(Number.isFinite(audio.duration)) audio.currentTime = +e.target.value; };
+  $('scArt').onclick = () => { fsScene=0; $('stageBody').dataset.scene='0'; $('scArt').classList.add('chosen'); $('scLyr').classList.remove('chosen'); };
+  $('scLyr').onclick = () => { fsScene=1; $('stageBody').dataset.scene='1'; $('scLyr').classList.add('chosen'); $('scArt').classList.remove('chosen'); renderLyricsInStage(); };
+  renderLyricsInStage();
+  modal.showModal();
+}
 
-  async function bootReal(){
-    $('volnaAuthGate').classList.remove('open');
-    try{
-      const [meRes, chartRes] = await Promise.all([api('/me?client=mobile'), api('/music/chart?genre=all&sources=soundcloud')]);
-      me = meRes.user;
-      const uRes = await api('/users/' + encodeURIComponent(me.id)).catch(()=>({liked_tracks:[]}));
-      syncTracksIntoEngine(chartRes.tracks || [], uRes.liked_tracks || []);
-      if(meRes.active_jam_code) joinRealJam(meRes.active_jam_code);
-    }catch(e){
-      if(String(e.message).includes('401')){ localStorage.removeItem(TOKEN_KEY); token=''; $('volnaAuthGate').classList.add('open'); }
-    }
-  }
+async function loadLyrics(t, artist){
+  curLyrics = null; lastLyrIdx = -1;
+  try{
+    const dur = Math.round((t.duration_ms||0)/1000);
+    const d = await api(`/music/lyrics?title=${encodeURIComponent(t.title||'')}&artist=${encodeURIComponent(artist)}&duration=${dur}`);
+    if(d.synced && Array.isArray(d.lines) && d.lines.length) curLyrics = d.lines;
+    else if(d.plain) curLyrics = d.plain.split('\n').filter(Boolean).map((tx,i)=>({time_ms:i*4000, text:tx}));
+    renderLyricsInStage();
+  }catch{}
+}
+function renderLyricsInStage(){
+  const el = $('lines'); if(!el) return;
+  if(!curLyrics){ el.innerHTML = '<button>Текст не найден</button>'; return; }
+  el.innerHTML = curLyrics.map((l,i)=>`<button onclick="window.__seekMs(${l.time_ms})">${esc(l.text)}</button>`).join('');
+}
+window.__seekMs = ms => { audio.currentTime = ms/1000; };
+function syncLyrics(ms){
+  if(!curLyrics || !$('lines')) return;
+  let idx = -1;
+  for(let i=0;i<curLyrics.length;i++){ if(curLyrics[i].time_ms <= ms + 250) idx = i; else break; }
+  if(idx === lastLyrIdx) return;
+  lastLyrIdx = idx;
+  const btns = $('lines').querySelectorAll('button');
+  btns.forEach((b,i)=>{ b.className = i===idx ? 'v0' : Math.abs(i-idx)>2 ? 'v2' : ''; });
+  if(idx >= 0 && btns[idx]) btns[idx].scrollIntoView({block:'center', behavior:'smooth'});
+}
 
-  (async function initAuth(){
-    const p = new URLSearchParams(location.search), t = p.get('token');
-    if(t){ token=t; localStorage.setItem(TOKEN_KEY,t); history.replaceState({},'','/app'); }
-    if(token){ await bootReal(); return; }
-    $('volnaAuthGate').classList.add('open');
-  })();
+// Modals: Jam, Remote, EQ, Profile, Settings, Playlist
+async function renderRemotePage(){
+  const c = $('content');
+  try{
+    const d = await api('/me/remote/state');
+    const st = d.state;
+    c.innerHTML = `<section>
+      <div class="heading flex"><h2>Remote ПК</h2><button class="v-pill" style="margin-left:auto" id="remRef">↻</button></div>
+      <div class="row-card"><div><span class="on-dot ${d.online?'on':''}"></span> <b>${d.online?'ПК онлайн ('+esc(d.username||me?.username||'')+')':'ПК не в сети'}</b></div></div>
+      ${st?.track?.title ? `<div class="row-card"><img src="${esc(st.track.cover_url||'/app-icon.png')}"><div><b>${esc(st.track.title)}</b><div style="font-size:12px;color:var(--muted)">${esc(st.track.artist||'')}</div></div></div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="v-pill" data-rc="prev">⏮ Назад</button>
+        <button class="v-pill cta" data-rc="toggle_play">${st?.isPlaying?'⏸ Пауза':'▶ Играть'}</button>
+        <button class="v-pill" data-rc="next">⏭ Вперёд</button>
+        <button class="v-pill" data-rc="like">♥ Лайк</button>
+        <button class="v-pill" data-rc="dislike">👎 Дизлайк</button>
+        <button class="v-pill" data-rc="mute">🔇 Mute</button>
+      </div>
+    </section>`;
+    $('remRef').onclick = () => renderRemotePage();
+    c.querySelectorAll('[data-rc]').forEach(b => b.onclick = async () => {
+      await api('/me/remote/cmd',{method:'POST',body:JSON.stringify({action:b.dataset.rc})}).catch(e=>toast(e.message));
+      setTimeout(renderRemotePage, 250);
+    });
+  }catch(e){ c.innerHTML = `<section><p>${esc(e.message)}</p></section>`; }
+}
+
+function openJamModal(){
+  modal.className = 'drawer';
+  modal.innerHTML = `<div class="flex heading"><h2>Volna Jam</h2><button class="push" id="mClose">${icon('close')}</button></div>` +
+    (!jamCode ? `<p style="color:var(--muted)">Слушайте музыку синхронно с друзьями и ПК.</p><button class="v-pill cta" id="jCreate" style="width:100%;margin-bottom:10px">Создать комнату</button><div style="display:flex;gap:8px"><input class="ag-inp" id="jCodeInp" placeholder="Код комнаты"><button class="v-pill" id="jJoin">Войти</button></div>`
+    : `<p>Комната <b>${esc(jamCode)}</b> · ${jamMembers.length} уч.</p><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${jamMembers.map(m=>`<span class="v-pill">${m.isHost?'👑 ':''}${esc(m.name)}</span>`).join('')}</div><div style="max-height:200px;overflow:auto;margin-bottom:10px">${jamChat.map(m=>`<p style="margin:4px 0"><b>${esc(m.name)}:</b> ${esc(m.text)}</p>`).join('')||'<small>Чат пуст</small>'}</div><div style="display:flex;gap:8px;margin-bottom:10px"><input class="ag-inp" id="jMsg" placeholder="Сообщение..."><button class="v-pill cta" id="jSend">➤</button></div><button class="v-pill" id="jLeave" style="color:#f87171">Выйти из Jam</button>`);
+  $('mClose').onclick = () => modal.close();
+  if($('jCreate')) $('jCreate').onclick = async () => { const d = await api('/jam/create',{method:'POST',body:'{}'}); if(d.code) joinJam(d.code); };
+  if($('jJoin')) $('jJoin').onclick = () => joinJam($('jCodeInp').value);
+  if($('jSend')) $('jSend').onclick = () => { const txt=$('jMsg').value.trim(); if(txt && jamWs?.readyState===1){ jamWs.send(JSON.stringify({type:'chat',text:txt})); $('jMsg').value=''; } };
+  if($('jLeave')) $('jLeave').onclick = () => leaveJam(false);
+  if(!modal.open) modal.showModal();
+}
+
+function joinJam(code, auto=false){
+  code = String(code||'').trim().toUpperCase(); if(!code) return;
+  leaveJam(true); jamCode = code;
+  const proto = location.protocol==='https:'?'wss:':'ws:';
+  const ws = new WebSocket(`${proto}//${location.host}/jam/${encodeURIComponent(code)}/ws?name=${encodeURIComponent(me?.username||'Mobile')}&token=${encodeURIComponent(token)}`);
+  jamWs = ws;
+  ws.onopen = () => {
+    clearInterval(jamPing); jamPing = setInterval(()=>{ if(ws.readyState===1) ws.send(JSON.stringify({type:'ping',t:Date.now()})); }, 15000);
+    if(liveWs?.readyState===1) liveWs.send(JSON.stringify({type:'jam_status',jamCode:code,syncSelf:!auto}));
+    if(!auto){ api('/me/jam',{method:'POST',body:JSON.stringify({code})}).catch(()=>{}); openJamModal(); }
+  };
+  ws.onmessage = ev => {
+    try{
+      const m = JSON.parse(ev.data);
+      if(m.members){ jamMembers = m.members; if(modal.open && modal.className==='drawer') openJamModal(); }
+      if(m.type==='chat_history' && Array.isArray(m.messages)){ jamChat = m.messages; if(modal.open && modal.className==='drawer') openJamModal(); }
+      if(m.type==='chat' && m.message){ jamChat = [...jamChat.slice(-49), m.message]; if(modal.open && modal.className==='drawer') openJamModal(); }
+      if(m.type==='state' && m.track){
+        applyingJamRemote = true;
+        playTrackFrom([m.track], 0, true);
+        setTimeout(()=>{ applyingJamRemote=false; }, 450);
+      }
+    }catch{}
+  };
+}
+function leaveJam(silent){
+  jamCode = ''; if(jamWs){ try{jamWs.close()}catch{} jamWs=null; } clearInterval(jamPing);
+  if(!silent){ api('/me/jam',{method:'POST',body:JSON.stringify({code:null})}).catch(()=>{}); if(modal.open) modal.close(); }
+}
+
+function ensureEq(){
+  if(eqWired) return;
+  try{
+    const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return;
+    audioCtx = new AC();
+    const src = audioCtx.createMediaElementSource(audio);
+    eqFilters = [60,230,910,4000,14000].map((f,i)=>{
+      const b = audioCtx.createBiquadFilter();
+      b.type = i===0?'lowshelf':i===4?'highshelf':'peaking';
+      b.frequency.value = f; b.gain.value = eqBands[i]; return b;
+    });
+    src.connect(eqFilters[0]);
+    for(let i=0;i<eqFilters.length-1;i++) eqFilters[i].connect(eqFilters[i+1]);
+    eqFilters[eqFilters.length-1].connect(audioCtx.destination);
+    eqWired = true;
+  }catch{}
+}
+function openEqModal(){
+  modal.className = 'studioEq';
+  modal.innerHTML = `<div class="flex heading"><h2>Эквалайзер и звук</h2><button class="push" id="mClose">${icon('close')}</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+      <button class="v-pill" data-eqp="0,0,0,0,0">Ровный</button>
+      <button class="v-pill" data-eqp="7,4,0,-1,1">Бас</button>
+      <button class="v-pill" data-eqp="-2,0,4,5,2">Вокал</button>
+      <button class="v-pill" data-eqp="6,3,0,4,5">Клуб</button>
+    </div>
+    <div style="margin:12px 0"><small>Скорость: <b id="spdLbl">${speed.toFixed(2)}x</b></small><input id="spdRng" type="range" min="50" max="200" value="${Math.round(speed*100)}" style="width:100%"></div>
+    <div id="eqBars">${['60 Гц','230 Гц','910 Гц','4 кГц','14 кГц'].map((l,i)=>`<div style="margin:6px 0"><small>${l}: <b>${eqBands[i]} дБ</b></small><input type="range" min="-12" max="12" value="${eqBands[i]}" data-eb="${i}" style="width:100%"></div>`).join('')}</div>`;
+  $('mClose').onclick = () => modal.close();
+  $('spdRng').oninput = e => { speed = +e.target.value/100; audio.playbackRate = speed; $('spdLbl').textContent = speed.toFixed(2)+'x'; };
+  modal.querySelectorAll('[data-eqp]').forEach(b => b.onclick = () => { eqEnabled=true; ensureEq(); eqBands = b.dataset.eqp.split(',').map(Number); eqFilters.forEach((f,i)=>f.gain.value=eqBands[i]); openEqModal(); });
+  modal.querySelectorAll('[data-eb]').forEach(inp => inp.oninput = () => { eqEnabled=true; ensureEq(); const i=+inp.dataset.eb; eqBands[i]=+inp.value; if(eqFilters[i]) eqFilters[i].gain.value=eqBands[i]; });
+  modal.showModal();
+}
+
+function openSettingsModal(){
+  const dark = document.body.classList.contains('dark');
+  modal.className = 'drawer';
+  modal.innerHTML = `<div class="flex heading"><h2>Настройки</h2><button class="push" id="mClose">${icon('close')}</button></div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <button class="v-pill" id="stTheme">Тема: ${dark?'Тёмная':'Светлая'}</button>
+      <button class="v-pill" id="stProfile">👤 Профиль (${esc(me?.username||'Volna ID')})</button>
+      <button class="v-pill" id="stBug">🐛 Сообщить о проблеме</button>
+      <button class="v-pill" id="stLogout" style="color:#f87171">Выйти из аккаунта</button>
+    </div>`;
+  $('mClose').onclick = () => modal.close();
+  $('stTheme').onclick = () => { const next = !document.body.classList.contains('dark'); localStorage.setItem('volna_air_theme', next?'dark':'light'); applyTheme(); openSettingsModal(); };
+  $('stProfile').onclick = () => openProfileModal();
+  $('stBug').onclick = () => openBugModal();
+  $('stLogout').onclick = () => { localStorage.removeItem(TOKEN_KEY); token=''; me=null; modal.close(); $('authGate').classList.add('open'); };
+  modal.showModal();
+}
+
+function openProfileModal(){
+  modal.className = 'drawer';
+  modal.innerHTML = `<div class="flex heading"><h2>Профиль · Volna ID</h2><button class="push" id="mClose">${icon('close')}</button></div>
+    <p><b>${esc(me?.username||'Volna User')}</b> · ${Math.floor((me?.total_seconds||0)/3600)}ч прослушано · ${myLikes.length} лайков</p>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="v-pill" id="prBug">🐛 Поддержка и баг-репорт</button>
+      <button class="v-pill" id="prLogout" style="color:#f87171">Выйти из аккаунта</button>
+    </div>`;
+  $('mClose').onclick = () => modal.close();
+  $('prBug').onclick = () => openBugModal();
+  $('prLogout').onclick = () => { localStorage.removeItem(TOKEN_KEY); token=''; me=null; modal.close(); $('authGate').classList.add('open'); };
+  modal.showModal();
+}
+
+function openBugModal(){
+  modal.className = 'drawer';
+  modal.innerHTML = `<div class="flex heading"><h2>Баг-репорт</h2><button class="push" id="mClose">${icon('close')}</button></div>
+    <textarea class="ag-inp" id="bgTxt" rows="4" placeholder="Опиши проблему..."></textarea>
+    <button class="v-pill cta" id="bgSend" style="margin-top:10px;width:100%">Отправить</button>`;
+  $('mClose').onclick = () => modal.close();
+  $('bgSend').onclick = async () => {
+    const message = $('bgTxt').value.trim(); if(!message) return;
+    await api('/support/report', {method:'POST', body:JSON.stringify({category:'Баг / Ошибка', message, version:'WebApp '+APP_VER})});
+    modal.close(); toast('Репорт отправлен!');
+  };
+  modal.showModal();
+}
+
+async function openPlaylistModal(id){
+  try{
+    const d = await api('/playlists/' + encodeURIComponent(id));
+    const pl = d.playlist || d, list = pl.tracks || [];
+    modal.className = 'drawer';
+    modal.innerHTML = `<div class="flex heading"><h2>${esc(pl.title||'Плейлист')}</h2><button class="push" id="mClose">${icon('close')}</button></div>` +
+      `<button class="v-pill cta" id="plPlayAll" style="margin-bottom:10px;width:100%">▶ Слушать всё</button>` +
+      list.map((t,i)=>`<div class="row-card" data-plt="${i}"><img src="${esc(t.cover_url||'/app-icon.png')}"><div style="flex:1;min-width:0"><b>${esc(t.title)}</b><div style="font-size:12px;color:var(--muted)">${esc(trackArtists(t))}</div></div></div>`).join('');
+    $('mClose').onclick = () => modal.close();
+    $('plPlayAll').onclick = () => { if(list.length){ playTrackFrom(list,0); modal.close(); } };
+    modal.querySelectorAll('[data-plt]').forEach(el => el.onclick = () => { playTrackFrom(list, +el.dataset.plt); modal.close(); });
+    modal.showModal();
+  }catch(e){ toast(e.message); }
+}
+
+function openQueueModal(){
+  modal.className = 'drawer';
+  modal.innerHTML = `<div class="flex heading"><h2>Очередь (${curQueue.length})</h2><button class="push" id="mClose">${icon('close')}</button></div>` +
+    (curQueue.map((t,i)=>`<div class="row-card" data-qi="${i}"><img src="${esc(t.cover_url||'/app-icon.png')}"><div style="flex:1;min-width:0"><b>${esc(t.title)}</b><div style="font-size:12px;color:var(--muted)">${esc(trackArtists(t))}</div></div></div>`).join('') || '<p>Очередь пуста</p>');
+  $('mClose').onclick = () => modal.close();
+  modal.querySelectorAll('[data-qi]').forEach(el => el.onclick = () => { playTrackFrom(curQueue, +el.dataset.qi); modal.close(); });
+  modal.showModal();
+}
+
+function openMoreModal(){
+  modal.className = 'drawer';
+  modal.innerHTML = `<div class="flex heading"><h2>Плеер</h2><button class="push" id="mClose">${icon('close')}</button></div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="v-pill" id="mrStage">✨ Полноэкранный плеер и текст</button>
+      <button class="v-pill" id="mrEq">🎚 Эквалайзер и скорость</button>
+      <button class="v-pill" id="mrJam">🎧 Volna Jam</button>
+      <button class="v-pill" id="mrProfile">👤 Профиль и поддержка</button>
+    </div>`;
+  $('mClose').onclick = () => modal.close();
+  $('mrStage').onclick = () => openFullStage();
+  $('mrEq').onclick = () => openEqModal();
+  $('mrJam').onclick = () => openJamModal();
+  $('mrProfile').onclick = () => openProfileModal();
+  modal.showModal();
+}
+
+// LiveHub WS & Data Loading
+function connectLiveHub(){
+  if(!token) return;
+  if(liveWs){ try{liveWs.close()}catch{} }
+  const proto = location.protocol==='https:'?'wss:':'ws:';
+  const ws = new WebSocket(`${proto}//${location.host}/live/ws?token=${encodeURIComponent(token)}&client=mobile`);
+  liveWs = ws;
+  ws.onopen = () => {
+    clearInterval(livePing);
+    livePing = setInterval(()=>{ if(ws.readyState===1) ws.send(JSON.stringify({type:'ping'})); }, 25000);
+  };
+  ws.onmessage = ev => {
+    try{
+      const m = JSON.parse(ev.data);
+      if(m.type==='presence_snapshot' && m.map){ onlineMap={}; for(const[k,v] of Object.entries(m.map)) onlineMap[k]={online:true,jamCode:v.jamCode||null}; if(page===3) renderPage(); }
+      else if(m.type==='presence' && m.userId){ onlineMap[m.userId]={online:!!m.online,jamCode:m.jamCode||null}; if(page===3) renderPage(); }
+      else if(m.type==='dm' && m.message){
+        const msg = m.message;
+        if(activeDm && activeDm.id===msg.from_id) appendDm(msg);
+        else { dmUnread[msg.from_id]=(dmUnread[msg.from_id]||0)+1; toast(`${msg.from_name||'Друг'}: ${msg.text.slice(0,40)}`); if(page===3) renderPage(); }
+      }
+    }catch{}
+  };
+  ws.onclose = () => { clearInterval(livePing); if(token) setTimeout(connectLiveHub, 8000); };
+}
+
+async function openDm(uid){
+  activeDm = friends.find(x=>x.id===uid) || {id:uid, username:'Друг'};
+  dmUnread[uid] = 0;
+  $('dmTitle').textContent = activeDm.username;
+  $('dmOverlay').classList.add('open');
+  const feed = $('dmFeed'); feed.innerHTML = '<p style="color:var(--muted)">Загрузка...</p>';
+  const d = await api('/dm/' + encodeURIComponent(uid)).catch(()=>({messages:[]}));
+  feed.innerHTML = ''; (d.messages||[]).forEach(appendDm);
+}
+function appendDm(m){
+  const div = document.createElement('div');
+  div.className = 'dm-msg ' + (m.from_id===me?.id?'mine':'');
+  div.textContent = m.text;
+  $('dmFeed').appendChild(div);
+  $('dmFeed').scrollTop = $('dmFeed').scrollHeight;
+}
+$('dmBack').onclick = () => { activeDm=null; $('dmOverlay').classList.remove('open'); };
+$('dmSendBtn').onclick = async () => {
+  if(!activeDm) return;
+  const txt = $('dmInp').value.trim(); if(!txt) return; $('dmInp').value='';
+  const d = await api('/dm/'+encodeURIComponent(activeDm.id),{method:'POST',body:JSON.stringify({text:txt})}).catch(e=>toast(e.message));
+  if(d?.message) appendDm(d.message);
+};
+$('dmInp').onkeydown = e => { if(e.key==='Enter') $('dmSendBtn').click(); };
+
+async function loadChart(){ try{ const d = await api('/music/chart?genre=all&sources=soundcloud'); chartTracks = d.tracks||[]; renderHeroShowcase(); if(page===0) renderPage(); }catch{} }
+async function loadLikes(){ if(!me) return; try{ const d = await api('/users/'+encodeURIComponent(me.id)); myLikes = d.liked_tracks||[]; if(page===0||page===2) renderPage(); }catch{} }
+async function loadPlaylists(){ try{ const d = await api('/playlists?sort=popular'); playlists = d.playlists||[]; if(page===0) renderPage(); }catch{} }
+async function loadFriends(){ try{ const d = await api('/friends'); friends = d.friends||[]; incomingReqs = d.incoming||[]; if(page===3) renderPage(); }catch{} }
+
+async function bootApp(){
+  $('authGate').classList.remove('open');
+  initShell();
+  try{
+    const d = await api('/me?client=mobile');
+    me = d.user;
+    if($('profileBtn')) $('profileBtn').textContent = (me.username||'V')[0].toUpperCase();
+    connectLiveHub();
+    await Promise.allSettled([loadChart(), loadLikes(), loadPlaylists(), loadFriends()]);
+    go(0);
+    if(d.active_jam_code) joinJam(d.active_jam_code, true);
+  }catch(e){
+    if(String(e?.message||'').includes('401')){ localStorage.removeItem(TOKEN_KEY); token=''; $('authGate').classList.add('open'); }
+    else toast('Ошибка сети');
+  }
+}
+
+// Auth Gate Handlers
+$('agModeLogin').onclick = () => { authMode='login'; $('agNick').style.display='none'; $('agGender').style.display='none'; $('agModeLogin').classList.add('cta'); $('agModeReg').classList.remove('cta'); };
+$('agModeReg').onclick = () => { authMode='register'; $('agNick').style.display='block'; $('agGender').style.display='block'; $('agModeReg').classList.add('cta'); $('agModeLogin').classList.remove('cta'); };
+function startNoncePoll(nonce){
+  sessionStorage.setItem('volna_auth_nonce', nonce);
+  clearInterval(tgPollTimer);
+  tgPollTimer = setInterval(async ()=>{
+    try{
+      const p = await api('/auth/poll?nonce='+encodeURIComponent(nonce));
+      if(p.status==='done' && p.token){
+        clearInterval(tgPollTimer); sessionStorage.removeItem('volna_auth_nonce');
+        token = p.token; localStorage.setItem(TOKEN_KEY, token); me = p.user; bootApp();
+      }
+    }catch{}
+  }, 1800);
+}
+$('agTgBtn').onclick = async () => {
+  try{
+    const d = await api('/auth/telegram/start', {method:'POST', body:'{}'});
+    const box = $('agTgBox'); box.style.display='block';
+    box.innerHTML = `<a class="ag-btn cta" style="display:block;margin:6px 0" href="${esc(d.tg_url||d.bot_url)}">Открыть @volna_connectbot →</a>Нажми Start и вернись сюда`;
+    startNoncePoll(d.nonce); location.href = d.tg_url || d.bot_url;
+  }catch(e){ toast(e.message); }
+};
+$('agDcBtn').onclick = () => {
+  const arr=new Uint8Array(16); crypto.getRandomValues(arr);
+  const nonce=[...arr].map(b=>b.toString(16).padStart(2,'0')).join('');
+  startNoncePoll(nonce);
+  location.href = `${API}/auth/discord/start?nonce=${encodeURIComponent(nonce)}&mobile=1`;
+};
+$('agSubmit').onclick = async () => {
+  const err=$('agErr'); err.style.display='none';
+  try{
+    const path = authMode==='register'?'/auth/email/register':'/auth/email/login';
+    const body = authMode==='register'?{email:$('agEmail').value.trim(),password:$('agPass').value,username:$('agNick').value.trim(),gender:$('agGender').value}:{email:$('agEmail').value.trim(),password:$('agPass').value};
+    const d = await api(path, {method:'POST', body:JSON.stringify(body)});
+    token = d.token; localStorage.setItem(TOKEN_KEY, token); me = d.user; bootApp();
+  }catch(e){ err.textContent=e.message; err.style.display='block'; }
+};
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState==='visible' && !token){
+    const n = sessionStorage.getItem('volna_auth_nonce');
+    if(n) api('/auth/poll?nonce='+encodeURIComponent(n)).then(p=>{ if(p.status==='done'&&p.token){ token=p.token; localStorage.setItem(TOKEN_KEY,token); me=p.user; bootApp(); } }).catch(()=>{});
+  }
+});
+
+(async function init(){
+  const p = new URLSearchParams(location.search), t = p.get('token');
+  if(t){ token=t; localStorage.setItem(TOKEN_KEY,t); history.replaceState({},'','/app'); }
+  if(token){ await bootApp(); return; }
+  const n = sessionStorage.getItem('volna_auth_nonce');
+  if(n) startNoncePoll(n);
+  $('authGate').classList.add('open');
 })();
 
-</script></body></html>
+</script>
+</body>
+</html>

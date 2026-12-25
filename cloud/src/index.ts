@@ -5,7 +5,7 @@ import { APP_HTML } from './appHtml';
 import { LANDING_HTML } from './landingHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-25-v14';
+const APP_BUILD_ID = '2026-12-25-v15';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
