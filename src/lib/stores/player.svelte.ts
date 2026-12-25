@@ -382,6 +382,11 @@ class PlayerStore {
   private sloplessQueue: Track[] = [];
   private sloplessActive = 0;
   isWaveMode = $state(false);
+  waveArtistName = $state<string | null>(null);
+  private dislikedKeys = new Set<string>();
+  private dislikedSigs = new Set<string>();
+  /** `source:id` последнего трека, закончившегося локально (нужно Jam, чтобы не перезапускать его с начала). */
+  endedTrackKey = '';
   waveMood = $state('default');
   waveTracks = $state.raw<Track[]>([]);
   waveLoading = $state(false);
@@ -535,6 +540,7 @@ class PlayerStore {
     });
 
     await listen('track-ended', () => {
+      if (this.currentTrack) this.endedTrackKey = `${this.currentTrack.source}:${this.currentTrack.id}`;
       if (this.isWaveMode && this.currentTrack) {
         invoke('wave_feedback', {
           mood: this.waveMood,
@@ -1217,14 +1223,31 @@ class PlayerStore {
     this.showToast(clean ? 'Обложка плейлиста обновлена' : 'Обложка плейлиста сброшена');
   }
 
+  isDislikedTrack(t: Track): boolean {
+    const dk = `${(t.source || '').toLowerCase()}:${t.id}`;
+    const sig = `${(t.artists?.[0]?.name || '').trim().toLowerCase()}|${(t.title || '').trim().toLowerCase()}`;
+    return this.dislikedKeys.has(dk) || this.dislikedSigs.has(sig);
+  }
+
   async dislikeCurrentTrack() {
-    if (!this.currentTrack) return;
-    if (this.currentTrack.source === 'yandex') {
-      try {
-        await invoke('dislike_track', { trackId: this.currentTrack.id });
-      } catch {}
-    }
-    this.showToast('Дизлайк отправлен');
+    const t = this.currentTrack;
+    if (!t) return;
+    const artist = t.artists?.[0]?.name ?? '';
+    this.dislikedKeys.add(`${(t.source || '').toLowerCase()}:${t.id}`);
+    const sig = `${artist.trim().toLowerCase()}|${(t.title || '').trim().toLowerCase()}`;
+    if (sig !== '|') this.dislikedSigs.add(sig);
+    this.waveTracks = this.waveTracks.filter((x) => !this.isDislikedTrack(x));
+    const oldIdx = this.queueIndex;
+    this.queue = this.queue.filter((x, i) => i === oldIdx || !this.isDislikedTrack(x));
+    try {
+      await invoke('dislike_track', {
+        trackId: t.id,
+        source: t.source,
+        title: t.title,
+        artist,
+      });
+    } catch {}
+    this.showToast('Трек скрыт из рекомендаций');
     this.next();
   }
 
@@ -1475,6 +1498,7 @@ class PlayerStore {
     const mixYm = opts?.mixYm ?? this.settings?.wave_mix_yandex ?? true;
     const mixSc = opts?.mixSc ?? this.settings?.wave_mix_soundcloud ?? true;
     const mixSp = opts?.mixSp ?? this.settings?.wave_mix_spotify ?? true;
+    this.waveArtistName = null;
     this.waveMood = mood;
     this.waveLoading = true;
     this.waveError = '';
@@ -1482,12 +1506,13 @@ class PlayerStore {
       achievements.recordEvent('wave_start');
     }
     try {
-      const tracks = await invoke<Track[]>('get_wave_tracks', {
+      const rawTracks = await invoke<Track[]>('get_wave_tracks', {
         mood,
         mixYandex: mixYm,
         mixSoundcloud: mixSc,
         mixSpotify: mixSp,
       });
+      const tracks = rawTracks.filter((t) => !this.isDislikedTrack(t));
       if (seq !== this.waveLoadSeq) return;
       this.waveTracks = tracks;
       this.waveLastFetchedAt = Date.now();
@@ -1509,22 +1534,67 @@ class PlayerStore {
     }
   }
 
+  async startArtistWave(artistName: string, seedTracks: Track[] = []) {
+    const clean = artistName.trim();
+    if (!clean) return;
+    this.waveArtistName = clean;
+    this.waveLoading = true;
+    this.waveError = '';
+    try {
+      const res = await invoke<{ yandex: Track[]; soundcloud: Track[]; spotify: Track[] }>('search_all', {
+        query: clean,
+      }).catch(() => ({ yandex: [], soundcloud: [], spotify: [] }));
+      const combined = [...seedTracks, ...res.yandex, ...res.soundcloud, ...res.spotify];
+      const seen = new Set<string>();
+      const fresh: Track[] = [];
+      for (const t of combined) {
+        if (this.isDislikedTrack(t)) continue;
+        const k = `${t.source}:${t.id}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        fresh.push(t);
+      }
+      if (fresh.length === 0) {
+        this.showToast(`Не удалось запустить волну по артисту ${clean}`);
+        return;
+      }
+      // Keep first seed track or shuffle tail for variety
+      const head = fresh[0];
+      const tail = fresh.slice(1).sort(() => Math.random() - 0.5);
+      const list = [head, ...tail];
+      this.waveTracks = list;
+      this.waveLastFetchedAt = Date.now();
+      this.showToast(`Волна по артисту: ${clean}`);
+      await this.playTrack(list[0], list, 0, true);
+    } finally {
+      this.waveLoading = false;
+    }
+  }
+
   async extendWaveQueue(): Promise<boolean> {
     if (this.waveExtendPromise) return this.waveExtendPromise;
     this.waveExtendPromise = (async () => {
       try {
-        const more = await invoke<Track[]>('get_wave_tracks', {
-          mood: this.waveMood,
-          mixYandex: this.settings?.wave_mix_yandex ?? true,
-          mixSoundcloud: this.settings?.wave_mix_soundcloud ?? true,
-          mixSpotify: this.settings?.wave_mix_spotify ?? true,
-        });
+        let more: Track[] = [];
+        if (this.waveArtistName) {
+          const res = await invoke<{ yandex: Track[]; soundcloud: Track[]; spotify: Track[] }>('search_all', {
+            query: this.waveArtistName,
+          }).catch(() => ({ yandex: [], soundcloud: [], spotify: [] }));
+          more = [...res.yandex, ...res.soundcloud, ...res.spotify];
+        } else {
+          more = await invoke<Track[]>('get_wave_tracks', {
+            mood: this.waveMood,
+            mixYandex: this.settings?.wave_mix_yandex ?? true,
+            mixSoundcloud: this.settings?.wave_mix_soundcloud ?? true,
+            mixSpotify: this.settings?.wave_mix_spotify ?? true,
+          });
+        }
         if (!this.isWaveMode) return false;
         const existing = new Set(this.queue.map((t) => t.id));
-        let fresh = more.filter((t) => !existing.has(t.id));
+        let fresh = more.filter((t) => !existing.has(t.id) && !this.isDislikedTrack(t));
         if (fresh.length === 0) {
           const curId = this.currentTrack?.id;
-          fresh = more.filter((t) => t.id !== curId);
+          fresh = more.filter((t) => t.id !== curId && !this.isDislikedTrack(t));
         }
         if (fresh.length > 0) {
           this.queue = [...this.queue, ...fresh];
@@ -1546,6 +1616,7 @@ class PlayerStore {
   async playTrack(track: Track, list?: Track[], idx?: number, fromWave?: boolean) {
     const seq = ++this.playSeq;
     this.altSourceIndex = 0;
+    this.endedTrackKey = '';
     achievements.recordTrackPlay(`${track.source}:${track.id}`, {
       source: track.source,
       codec: track.codec,

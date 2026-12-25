@@ -213,6 +213,11 @@ impl Database {
             CREATE TABLE IF NOT EXISTS local_unliked_keys (
                 track_key TEXT PRIMARY KEY
             );
+            CREATE TABLE IF NOT EXISTS disliked_tracks (
+                track_key TEXT PRIMARY KEY,
+                norm_sig TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
             ",
         )?;
         let _ = conn.execute("ALTER TABLE custom_playlists ADD COLUMN cover_url TEXT DEFAULT ''", []);
@@ -725,6 +730,50 @@ impl Database {
             .flatten()
             .filter_map(|r| r.ok())
             .collect()
+    }
+
+    pub fn add_disliked_track(
+        &self,
+        source: &str,
+        track_id: &str,
+        artist: &str,
+        title: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let track_key = format!("{}:{}", source.trim().to_lowercase(), track_id.trim());
+        let norm_sig = format!("{}|{}", artist.trim().to_lowercase(), title.trim().to_lowercase());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        conn.execute(
+            "INSERT OR REPLACE INTO disliked_tracks (track_key, norm_sig, created_at) VALUES (?1, ?2, ?3)",
+            params![track_key, norm_sig, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_disliked_sets(
+        &self,
+    ) -> (std::collections::HashSet<String>, std::collections::HashSet<String>) {
+        let mut keys = std::collections::HashSet::new();
+        let mut sigs = std::collections::HashSet::new();
+        let conn = self.conn.lock().unwrap();
+        if let Ok(mut stmt) = conn.prepare("SELECT track_key, norm_sig FROM disliked_tracks") {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            }) {
+                for row in rows.flatten() {
+                    if !row.0.is_empty() {
+                        keys.insert(row.0);
+                    }
+                    if !row.1.is_empty() && row.1 != "|" {
+                        sigs.insert(row.1);
+                    }
+                }
+            }
+        }
+        (keys, sigs)
     }
 }
 

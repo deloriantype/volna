@@ -367,6 +367,15 @@
               <Play size={16} fill="currentColor" /> Слушать популярное
             </button>
           {/if}
+          <button
+            type="button"
+            class="follow-btn p-{detail.source}"
+            onclick={() => detail && player.startArtistWave(detail.name, detail.top_tracks)}
+            title="Запустить бесконечную волну по трекам артиста"
+          >
+            <Play size={15} />
+            <span>Волна по артисту</span>
+          </button>
           {#if detail.source === 'soundcloud'}
             <button
               type="button"

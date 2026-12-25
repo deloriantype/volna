@@ -130,8 +130,16 @@
     .t-list { display:flex; flex-direction:column; gap:6px; }
     .t-row {
       display:flex; align-items:center; gap:11px; padding:7px 9px; border-radius:14px;
-      background:var(--card); border:1px solid var(--line); cursor:pointer;
+      background:var(--card); border:1px solid var(--line); cursor:pointer; min-width:0;
     }
+    .chart-scroll {
+      display:grid; grid-auto-flow:column; grid-template-rows:repeat(3, auto);
+      grid-auto-columns:minmax(265px, 84vw); gap:8px 12px;
+      overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; padding-bottom:4px;
+    }
+    .chart-scroll::-webkit-scrollbar { display:none; }
+    .chart-scroll .t-row { scroll-snap-align:start; }
+    .ico-svg { width:18px; height:18px; display:block; flex-shrink:0; }
     .t-row.active { border-color:var(--a); background:color-mix(in srgb,var(--a) 12%,var(--card)); }
     .t-cov { width:48px; height:48px; border-radius:10px; object-fit:cover; background:var(--glass); flex-shrink:0; }
     .t-meta { flex:1; min-width:0; }
@@ -287,8 +295,8 @@
     <header class="topbar">
       <img id="topWm" class="wm" alt="volna" />
       <div class="tb-right">
-        <button class="ico-btn" id="themeBtn" onclick="toggleTheme()" title="Тема">☀</button>
-        <button class="ico-btn" onclick="openEq()" title="Эквалайзер">🎚</button>
+        <button class="ico-btn" id="themeBtn" onclick="toggleTheme()" title="Тема" aria-label="Тема"></button>
+        <button class="ico-btn" onclick="openEq()" title="Эквалайзер" aria-label="Эквалайзер"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></button>
         <button class="av-btn" id="topAv" onclick="openProfile()">V</button>
       </div>
     </header>
@@ -308,15 +316,15 @@
 
           <div class="hero-track" onclick="curTrack?openFs():startWave(curMood)">
             <b id="heroTitle">Моя волна</b>
-            <span id="heroArt">Нажми ▶ чтобы запустить поток</span>
+            <span id="heroArt" onclick="if(curTrack){event.stopPropagation();startArtistWave(tArt(curTrack));}">Нажми Play чтобы запустить поток</span>
           </div>
 
           <div class="hero-deck">
-            <button class="h-btn" onclick="prevTrack()" aria-label="Назад">⏮</button>
+            <button class="h-btn" onclick="prevTrack()" aria-label="Назад"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg></button>
             <button class="h-play" onclick="curTrack?togglePlay():startWave(curMood)" aria-label="Играть / Пауза">
               <svg id="heroPlaySvg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
             </button>
-            <button class="h-btn" onclick="nextTrack()" aria-label="Вперёд">⏭</button>
+            <button class="h-btn" onclick="nextTrack()" aria-label="Вперёд"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg></button>
           </div>
 
           <div class="chips" id="moodChips">
@@ -329,17 +337,24 @@
           </div>
 
           <button id="pcPill" class="chip" style="display:none;width:100%;justify-content:space-between" onclick="resumePc()">
-            <span id="pcPillTxt" style="overflow:hidden;text-overflow:ellipsis">💻 Продолжить с ПК</span><span>▶</span>
+            <span style="display:flex;align-items:center;gap:7px;min-width:0;flex:1"><svg class="ico-svg" style="width:15px;height:15px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span id="pcPillTxt" style="overflow:hidden;text-overflow:ellipsis">Продолжить с ПК</span></span><svg class="ico-svg" style="width:14px;height:14px" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
           </button>
         </div>
 
         <div>
           <div class="sec-head"><h2>Топ чарт</h2><button class="sec-btn" onclick="loadChart()">Обновить</button></div>
-          <div id="chartList" class="t-list"><div class="muted">Загрузка...</div></div>
+          <div class="chips" style="margin-bottom:10px" id="chartGenreRow">
+            <button class="chip active" data-g="all" onclick="pickChartGenre('all',this)">Все</button>
+            <button class="chip" data-g="rap" onclick="pickChartGenre('rap',this)">Рэп</button>
+            <button class="chip" data-g="pop" onclick="pickChartGenre('pop',this)">Поп</button>
+            <button class="chip" data-g="electronic" onclick="pickChartGenre('electronic',this)">Электроника</button>
+            <button class="chip" data-g="phonk" onclick="pickChartGenre('phonk',this)">Фонк</button>
+          </div>
+          <div id="chartList" class="chart-scroll"><div class="muted">Загрузка...</div></div>
         </div>
 
         <div>
-          <div class="sec-head"><h2>Мне нравится (<span id="likesCnt">0</span>)</h2><button class="sec-btn" onclick="playAllLikes()">Слушать всё →</button></div>
+          <div class="sec-head"><h2>Мне нравится (<span id="likesCnt">0</span>)</h2><button class="sec-btn" onclick="playAllLikes()">Слушать всё</button></div>
           <div class="chips" style="margin-bottom:10px" id="likesPlatRow">
             <button class="chip active" data-p="yandex" onclick="pickLikesPlat('yandex',this)">Яндекс (<span id="cYa">0</span>)</button>
             <button class="chip" data-p="spotify" onclick="pickLikesPlat('spotify',this)">Spotify (<span id="cSp">0</span>)</button>
@@ -382,7 +397,7 @@
             <div id="jamMems" style="display:flex;gap:6px;flex-wrap:wrap"></div>
           </div>
           <div class="card"><b>Очередь (<span id="jamQCnt">0</span>)</b><div id="jamQ" class="t-list"></div></div>
-          <div class="card"><b>Чат</b><div id="jamChat" style="max-height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:6px"></div><div style="display:flex;gap:8px"><input id="jamMsg" class="inp" placeholder="Сообщение..." onkeydown="if(event.key==='Enter')sendJamChat()"><button class="chip active" onclick="sendJamChat()">➤</button></div></div>
+          <div class="card"><b>Чат</b><div id="jamChat" style="max-height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:6px"></div><div style="display:flex;gap:8px"><input id="jamMsg" class="inp" placeholder="Сообщение..." onkeydown="if(event.key==='Enter')sendJamChat()"><button class="chip active" onclick="sendJamChat()" aria-label="Отправить"><svg class="ico-svg" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button></div></div>
         </div>
       </section>
 
@@ -396,7 +411,7 @@
       <!-- REMOTE -->
       <section id="tab-remote" style="display:none;flex-direction:column;gap:12px">
         <div class="card">
-          <div class="row-b"><div><span id="rDot" class="on-dot"></span> <b id="rSt">Проверка ПК...</b></div><button class="ico-btn" onclick="pollRemote()">↻</button></div>
+          <div class="row-b"><div><span id="rDot" class="on-dot"></span> <b id="rSt">Проверка ПК...</b></div><button class="ico-btn" onclick="pollRemote()" aria-label="Обновить"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button></div>
           <div style="display:flex;align-items:center;gap:12px">
             <img id="rCov" class="t-cov" style="display:none;width:58px;height:58px" alt="">
             <div style="flex:1;min-width:0"><b id="rTitle" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Нет активного трека</b><span id="rArt" class="muted">Открой Volna на ПК</span></div>
@@ -406,12 +421,12 @@
         </div>
         <div class="card">
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('prev')">⏮ Назад</button>
-            <button class="chip active" style="justify-content:center;padding:12px" onclick="sendRem('toggle_play')" id="rPlayBtn">▶ / ⏸</button>
-            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('next')">⏭ Вперёд</button>
-            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('like')">♥ Лайк</button>
-            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('dislike')">👎 Дизлайк</button>
-            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('mute')">🔇 Mute</button>
+            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('prev')">Назад</button>
+            <button class="chip active" style="justify-content:center;padding:12px" onclick="sendRem('toggle_play')" id="rPlayBtn">Пауза / Плей</button>
+            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('next')">Вперёд</button>
+            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('like')">Лайк</button>
+            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('dislike')">Дизлайк</button>
+            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('mute')">Mute</button>
           </div>
           <div class="row-b muted"><span>Громкость ПК</span><b id="rVolLbl">100%</b></div>
           <input id="rVol" type="range" min="0" max="100" value="100" style="width:100%;accent-color:var(--a)" oninput="$('rVolLbl').textContent=this.value+'%'" onchange="sendRem('volume',+this.value/100)">
@@ -423,9 +438,9 @@
     <div id="miniPlayer" class="mini">
       <img id="miniCov" src="/app-icon.png" alt="" onclick="openFs()">
       <div class="mini-info" onclick="openFs()"><b id="miniTitle">Трек</b><span id="miniArt">Исполнитель</span></div>
-      <button class="mini-btn" onclick="prevTrack()">⏮</button>
-      <button class="mini-btn play" id="miniPlay" onclick="togglePlay()">▶</button>
-      <button class="mini-btn" onclick="nextTrack()">⏭</button>
+      <button class="mini-btn" onclick="prevTrack()" aria-label="Назад"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg></button>
+      <button class="mini-btn play" id="miniPlay" onclick="togglePlay()" aria-label="Играть / Пауза"></button>
+      <button class="mini-btn" onclick="nextTrack()" aria-label="Вперёд"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg></button>
     </div>
 
     <!-- Bottom Tabbar -->
@@ -443,11 +458,11 @@
     <div id="fsBg" class="fs-bg"></div>
     <div class="fs-fg">
       <div class="fs-top">
-        <button class="fs-top-btn" onclick="closeFs()" aria-label="Свернуть">⌄</button>
+        <button class="fs-top-btn" onclick="closeFs()" aria-label="Свернуть"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
         <div style="text-align:center;min-width:0"><div style="font-size:12px;font-weight:700;opacity:.75" id="fsCtx">Моя волна</div></div>
         <div style="display:flex;gap:6px">
-          <button class="fs-top-btn" onclick="openEq()" title="Эквалайзер">🎚</button>
-          <button class="fs-top-btn" id="fsJamBtn" style="display:none" onclick="if(curTrack)sendJamQ(curTrack)" title="+ Jam">+</button>
+          <button class="fs-top-btn" onclick="openEq()" title="Эквалайзер" aria-label="Эквалайзер"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></button>
+          <button class="fs-top-btn" id="fsJamBtn" style="display:none" onclick="if(curTrack)sendJamQ(curTrack)" title="В Jam" aria-label="В Jam"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
         </div>
       </div>
 
@@ -461,7 +476,7 @@
       <div style="display:flex;flex-direction:column;gap:12px">
         <div class="fs-meta">
           <img id="fsMiniCov" src="/app-icon.png" alt="">
-          <div class="fs-meta-txt"><b id="fsTitle">Трек</b><span id="fsArt">Исполнитель</span></div>
+          <div class="fs-meta-txt"><b id="fsTitle">Трек</b><span id="fsArt" style="cursor:pointer;text-decoration:underline;text-underline-offset:3px" onclick="if(curTrack)startArtistWave(tArt(curTrack))">Исполнитель</span></div>
         </div>
 
         <div class="fs-seek-wrap">
@@ -470,20 +485,23 @@
         </div>
 
         <div class="fs-5">
-          <button onclick="nextTrack()" title="Не нравится">👎</button>
-          <button onclick="prevTrack()" title="Назад">⏮</button>
-          <button class="fs-main-play" id="fsPlayBtn" onclick="togglePlay()">▶</button>
-          <button onclick="nextTrack()" title="Вперёд">⏭</button>
-          <button onclick="toast('Добавлено в избранное ♥')" title="Нравится">♥</button>
+          <button onclick="nextTrack()" title="Не нравится" aria-label="Не нравится"><svg class="ico-svg" style="width:21px;height:21px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg></button>
+          <button onclick="prevTrack()" title="Назад" aria-label="Назад"><svg class="ico-svg" style="width:22px;height:22px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg></button>
+          <button class="fs-main-play" id="fsPlayBtn" onclick="togglePlay()" aria-label="Играть / Пауза"></button>
+          <button onclick="nextTrack()" title="Вперёд" aria-label="Вперёд"><svg class="ico-svg" style="width:22px;height:22px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg></button>
+          <button onclick="toast('Добавлено в избранное')" title="Нравится" aria-label="Нравится"><svg class="ico-svg" style="width:21px;height:21px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
         </div>
 
         <div class="fs-3">
-          <button id="fsRepBtn" onclick="toggleRepeat()">🔁 Повтор</button>
-          <button id="fsLyrBtn" onclick="toggleLyrMode()">≡ Текст</button>
-          <button id="fsShufBtn" onclick="toggleShuffle()">🔀 Шаффл</button>
+          <button id="fsRepBtn" onclick="toggleRepeat()"><svg class="ico-svg" style="width:15px;height:15px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>Повтор</button>
+          <button id="fsLyrBtn" onclick="toggleLyrMode()"><svg class="ico-svg" style="width:15px;height:15px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>Текст</button>
+          <button id="fsShufBtn" onclick="toggleShuffle()"><svg class="ico-svg" style="width:15px;height:15px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>Шаффл</button>
         </div>
 
-        <button class="fs-wave-btn" onclick="startWaveByTrack()">🌊 Моя волна по треку</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="fs-wave-btn" onclick="startWaveByTrack()">Волна по треку</button>
+          <button class="fs-wave-btn" onclick="if(curTrack)startArtistWave(tArt(curTrack))">Волна по артисту</button>
+        </div>
       </div>
     </div>
   </div>
@@ -493,7 +511,7 @@
     <div class="sheet" onclick="event.stopPropagation()">
       <div class="row-b">
         <div><b style="font-size:18px">Студийный эквалайзер</b><div class="muted">Частоты, пресеты и скорость</div></div>
-        <button class="chip" onclick="closeEq()">✕</button>
+        <button class="chip" onclick="closeEq()" aria-label="Закрыть"><svg class="ico-svg" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="console-eq">
         <svg id="eqSvg" class="eq-curve" viewBox="0 0 300 92"></svg>
@@ -520,18 +538,18 @@
   <!-- Profile / Bug / Playlist Sheets & Fullscreen DM -->
   <div id="profSheet" class="sheet-bg" onclick="closeProfile()">
     <div class="sheet" onclick="event.stopPropagation()">
-      <div class="row-b"><b id="pName" style="font-size:18px">Volna ID</b><button class="chip" onclick="closeProfile()">✕</button></div>
+      <div class="row-b"><b id="pName" style="font-size:18px">Volna ID</b><button class="chip" onclick="closeProfile()" aria-label="Закрыть"><svg class="ico-svg" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
       <div id="pMeta" class="muted"></div>
       <div id="pLinks" style="display:flex;flex-direction:column;gap:6px"></div>
-      <button class="chip" style="justify-content:center;padding:11px" onclick="closeProfile();openBug()">🐛 Сообщить о проблеме</button>
+      <button class="chip" style="justify-content:center;padding:11px" onclick="closeProfile();openBug()">Сообщить о проблеме</button>
       <button class="chip" style="justify-content:center;padding:11px;color:#f87171" onclick="logout()">Выйти из аккаунта</button>
-      <button class="chip" style="justify-content:center;padding:11px;color:#f87171" onclick="delAccount()">🗑️ Удалить аккаунт</button>
+      <button class="chip" style="justify-content:center;padding:11px;color:#f87171" onclick="delAccount()">Удалить аккаунт</button>
     </div>
   </div>
 
   <div id="bugSheet" class="sheet-bg" onclick="$('bugSheet').classList.remove('open')">
     <div class="sheet" onclick="event.stopPropagation()">
-      <div class="row-b"><b>🐛 Поддержка</b><button class="chip" onclick="$('bugSheet').classList.remove('open')">✕</button></div>
+      <div class="row-b"><b>Поддержка</b><button class="chip" onclick="$('bugSheet').classList.remove('open')" aria-label="Закрыть"><svg class="ico-svg" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
       <textarea id="bugTxt" class="inp" rows="4" placeholder="Опиши проблему..."></textarea>
       <button class="chip active" style="justify-content:center;padding:12px" onclick="sendBug()">Отправить репорт</button>
     </div>
@@ -539,17 +557,17 @@
 
   <div id="plSheet" class="sheet-bg" onclick="$('plSheet').classList.remove('open')">
     <div class="sheet" onclick="event.stopPropagation()">
-      <div class="row-b"><b id="plTitle">Плейлист</b><div style="display:flex;gap:6px"><button class="chip active" onclick="playPlAll()">▶ Всё</button><button class="chip" onclick="$('plSheet').classList.remove('open')">✕</button></div></div>
+      <div class="row-b"><b id="plTitle">Плейлист</b><div style="display:flex;gap:6px"><button class="chip active" onclick="playPlAll()">Слушать всё</button><button class="chip" onclick="$('plSheet').classList.remove('open')" aria-label="Закрыть"><svg class="ico-svg" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div></div>
       <div id="plTracks" class="t-list"></div>
     </div>
   </div>
 
   <div id="dmScreen" class="dm-screen">
-    <div class="topbar"><button class="ico-btn" onclick="closeDm()">←</button><b id="dmTitle">Чат</b><div style="width:34px"></div></div>
+    <div class="topbar"><button class="ico-btn" onclick="closeDm()" aria-label="Назад"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button><b id="dmTitle">Чат</b><div style="width:34px"></div></div>
     <div id="dmMsgs" class="dm-msgs"></div>
     <div style="display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)">
       <input id="dmInp" class="inp" placeholder="Сообщение..." onkeydown="if(event.key==='Enter')sendDm()">
-      <button class="chip active" onclick="sendDm()">➤</button>
+      <button class="chip active" onclick="sendDm()" aria-label="Отправить"><svg class="ico-svg" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
     </div>
   </div>
 
@@ -557,8 +575,12 @@
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-25-v16';
+const APP_VER = '2026-12-25-v17';
 const TOKEN_KEY = 'volna_mobile_jwt';
+const SVG_PLAY = '<svg class="ico-svg" style="width:18px;height:18px" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
+const SVG_PAUSE = '<svg class="ico-svg" style="width:18px;height:18px" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
+const SVG_SUN = '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>';
+const SVG_MOON = '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
 const WM_DARK = "data:image/webp;base64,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";
 const WM_LIGHT = "data:image/webp;base64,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";
 const $ = id => document.getElementById(id);
@@ -567,9 +589,13 @@ const esc = s => String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;'
 const fmt = s => { s = Math.max(0, Math.floor(s||0)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); };
 function toast(m){ const el=$('toast'); el.textContent=m; el.classList.add('show'); clearTimeout(window.__tt); window.__tt=setTimeout(()=>el.classList.remove('show'),2600); }
 
-async function checkUpd(){
+let lastUpdCheck = 0;
+async function checkUpd(force=false){
+  const nowTs = Date.now();
+  if(!force && nowTs - lastUpdCheck < 15000) return;
+  lastUpdCheck = nowTs;
   try{
-    const r = await fetch(API + '/app-version?t=' + Date.now(), {cache:'no-store'});
+    const r = await fetch(API + '/app-version?t=' + nowTs, {cache:'no-store'});
     const d = await r.json().catch(()=>null);
     if(d && d.v && d.v !== APP_VER && sessionStorage.getItem('volna_rel_v') !== d.v){
       sessionStorage.setItem('volna_rel_v', d.v);
@@ -578,7 +604,9 @@ async function checkUpd(){
     }
   }catch{}
 }
-checkUpd();
+checkUpd(true);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) checkUpd(); });
+window.addEventListener('pageshow', () => checkUpd());
 if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
 function applyTheme(mode){
@@ -587,14 +615,14 @@ function applyTheme(mode){
   localStorage.setItem('volna_air_theme', dark?'dark':'light');
   $('topWm').src = dark ? WM_DARK : WM_LIGHT;
   $('authWm').src = dark ? WM_DARK : WM_LIGHT;
-  $('themeBtn').textContent = dark ? '☀' : '☾';
+  $('themeBtn').innerHTML = dark ? SVG_SUN : SVG_MOON;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark?'#0b0c10':'#f5f5f7');
 }
 function toggleTheme(){ applyTheme(document.body.classList.contains('dark')?'light':'dark'); }
 applyTheme(localStorage.getItem('volna_air_theme') || 'dark');
 
 let token = localStorage.getItem(TOKEN_KEY) || '', me = null, authMode = 'login', tgTimer = null;
-let chartTracks = [], myLikes = [], searchTracks = [], playlists = [], curQueue = [], curIdx = -1, curTrack = null;
+let chartTracks = [], chartGenre = 'all', myLikes = [], searchTracks = [], playlists = [], curQueue = [], curIdx = -1, curTrack = null;
 let curMood = 'wave', likesPlat = 'yandex', searchPlat = 'soundcloud', openedPl = [];
 let friends = [], reqs = [], onlineMap = {}, dmUnread = {}, activeDm = null;
 let jamWs = null, jamPing = null, jamCode = '', jamMems = [], jamQ = [], jamChat = [], applyingJam = false;
@@ -697,13 +725,13 @@ function updateUI(){
   $('miniCov').src = cov;
   $('miniTitle').textContent = curTrack.title || 'Трек';
   $('miniArt').textContent = art;
-  $('miniPlay').textContent = playing ? '⏸' : '▶';
+  $('miniPlay').innerHTML = playing ? SVG_PAUSE : SVG_PLAY;
   $('fsBg').style.backgroundImage = `url("${cov}")`;
   $('fsDiscCov').style.backgroundImage = `url("${cov}")`;
   $('fsMiniCov').src = cov;
   $('fsTitle').textContent = curTrack.title || 'Трек';
   $('fsArt').textContent = art;
-  $('fsPlayBtn').textContent = playing ? '⏸' : '▶';
+  $('fsPlayBtn').innerHTML = playing ? SVG_PAUSE : SVG_PLAY;
   $('fsJamBtn').style.display = jamCode ? 'grid' : 'none';
 }
 
@@ -778,10 +806,20 @@ function toggleRepeat(){ repeatOn=!repeatOn; $('fsRepBtn').classList.toggle('on'
 function toggleShuffle(){ shuffleOn=!shuffleOn; $('fsShufBtn').classList.toggle('on', shuffleOn); }
 async function startWaveByTrack(){
   if(!curTrack) return;
+  $('fsCtx').textContent = 'Волна по треку';
   toast('Волна по треку...');
   const q = tArt(curTrack) + ' ' + (curTrack.title||'');
   const d = await api('/music/search?q='+encodeURIComponent(q)+'&sources=soundcloud').catch(()=>({tracks:[]}));
   if(d.tracks?.length) playFrom(d.tracks, 0);
+}
+async function startArtistWave(artistName){
+  const clean = String(artistName||'').split(',')[0].trim();
+  if(!clean) return;
+  $('fsCtx').textContent = 'Волна: ' + clean;
+  toast('Волна по артисту: ' + clean);
+  const d = await api('/music/search?q='+encodeURIComponent(clean)+'&sources=soundcloud').catch(()=>({tracks:[]}));
+  if(d.tracks?.length) playFrom(d.tracks, 0);
+  else toast('Треки артиста не найдены');
 }
 async function loadLyrics(t, art){
   curLyrics=null; lastLyr=-1; $('fsLyrics').innerHTML='<div class="muted" style="text-align:center">Ищу текст...</div>';
@@ -850,12 +888,13 @@ async function startWave(m){
     if(d.tracks?.length) playFrom([...d.tracks].sort(()=>Math.random()-0.5), 0);
   }catch(e){ toast(e.message); }
 }
+function pickChartGenre(g, btn){ chartGenre=g; document.querySelectorAll('#chartGenreRow .chip').forEach(b=>b.classList.toggle('active',b===btn)); loadChart(); }
 async function loadChart(){
   try{
-    const d = await api('/music/chart?genre=phonk&sources=soundcloud');
+    const d = await api('/music/chart?genre='+encodeURIComponent(chartGenre));
     const bad = /slot|gacor|judi|togel|situs|casino|bet/i;
     chartTracks = (d.tracks||[]).filter(t=>!bad.test(t.title||'') && !bad.test(tArt(t)));
-    renderTracks('chartList', chartTracks.slice(0,10), 'chart');
+    renderTracks('chartList', chartTracks.slice(0,24), 'chart');
   }catch{ $('chartList').innerHTML='<div class="muted">Не удалось загрузить</div>'; }
 }
 function pickLikesPlat(p, btn){ likesPlat=p; document.querySelectorAll('#likesPlatRow .chip').forEach(b=>b.classList.toggle('active',b===btn)); renderLikes(); }
@@ -906,7 +945,7 @@ function joinJam(code, auto=false){
   ws.onmessage=ev=>{
     try{
       const m=JSON.parse(ev.data);
-      if(m.members){ jamMems=m.members; $('jamMems').innerHTML=jamMems.map(x=>`<span class="chip">${x.isHost?'👑 ':''}${esc(x.name)}</span>`).join(''); }
+      if(m.members){ jamMems=m.members; $('jamMems').innerHTML=jamMems.map(x=>`<span class="chip">${x.isHost?'[Host] ':''}${esc(x.name)}</span>`).join(''); }
       if(Array.isArray(m.queue)){ jamQ=m.queue; $('jamQCnt').textContent=jamQ.length; renderTracks('jamQ',jamQ,'jq'); }
       if(m.type==='chat_history'&&Array.isArray(m.messages)){ jamChat=m.messages; renderJamChat(); }
       if(m.type==='chat'&&m.message){ jamChat=[...jamChat.slice(-49),m.message]; renderJamChat(); }
@@ -923,7 +962,7 @@ async function loadFriends(){ try{ const d=await api('/friends'); friends=d.frie
 function renderFriends(){
   $('fList').innerHTML = friends.map(f=>{
     const on=onlineMap[f.id]?.online, jc=onlineMap[f.id]?.jamCode, unr=dmUnread[f.id]||0;
-    return `<div class="t-row" onclick="openDm('${esc(f.id)}')"><div class="t-meta"><b><span class="on-dot ${on?'on':''}"></span> ${esc(f.username)}</b><span>${jc?'🎧 Jam '+esc(jc):(on?'В сети':'Не в сети')}</span></div><button class="chip ${unr?'active':''}">${unr?'💬 '+unr:'Чат'}</button></div>`;
+    return `<div class="t-row" onclick="openDm('${esc(f.id)}')"><div class="t-meta"><b><span class="on-dot ${on?'on':''}"></span> ${esc(f.username)}</b><span>${jc?'Jam '+esc(jc):(on?'В сети':'Не в сети')}</span></div><button class="chip ${unr?'active':''}">${unr?'Новое ('+unr+')':'Чат'}</button></div>`;
   }).join('') || '<div class="muted">Друзей пока нет</div>';
 }
 async function searchPeople(){ const q=$('pInp').value.trim(); if(!q) return; const d=await api('/users/search?q='+encodeURIComponent(q)).catch(()=>({users:[]})); $('pList').innerHTML=(d.users||[]).map(u=>`<div class="t-row"><div class="t-meta"><b>${esc(u.username)}</b></div><button class="chip" onclick="api('/friends/${esc(u.id)}',{method:'POST',body:'{}'}).then(()=>toast('Отправлено'))">+ Друг</button></div>`).join('')||'<div class="muted">Никого</div>'; }
@@ -941,7 +980,7 @@ async function pollRemote(){
   }catch{}
 }
 async function sendRem(action, value){ const d=await api('/me/remote/cmd',{method:'POST',body:JSON.stringify({action,value})}).catch(e=>toast(e.message)); if(d?.delivered) setTimeout(pollRemote, 250); }
-async function checkPc(){ try{ const d=await api('/me/remote/state'); if(d.online&&d.state?.track?.title){ window.__pc=d.state; $('pcPillTxt').textContent='💻 Продолжить с ПК: '+d.state.track.title; $('pcPill').style.display='flex'; } }catch{} }
+async function checkPc(){ try{ const d=await api('/me/remote/state'); if(d.online&&d.state?.track?.title){ window.__pc=d.state; $('pcPillTxt').textContent='Продолжить с ПК: '+d.state.track.title; $('pcPill').style.display='flex'; } }catch{} }
 function resumePc(){ if(window.__pc?.track) playFrom([window.__pc.track],0); }
 
 function openProfile(){
