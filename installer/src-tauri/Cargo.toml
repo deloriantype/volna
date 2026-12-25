@@ -1,6 +1,6 @@
 [package]
 name = "volna-setup"
-version = "0.3.6-b"
+version = "0.4.0-a"
 description = "Volna Installer"
 authors = ["Volna"]
 edition = "2021"

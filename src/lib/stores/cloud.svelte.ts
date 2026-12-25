@@ -553,16 +553,16 @@ class CloudStore {
       const ann = res.dev_announcement;
       if (ann?.id && ann?.title) {
         const seenKey = 'volna_seen_ann_' + ann.id;
-        notifications.push({
-          kind: 'update',
-          title: ann.title,
-          body: ann.body || '',
-          actionLabel: ann.actionLabel || (ann.url ? 'Открыть' : undefined),
-          actionData: ann.url ? { openUrl: ann.url } : undefined,
-          dedupeKey: 'dev_ann:' + ann.id,
-        });
         if (!localStorage.getItem(seenKey)) {
           localStorage.setItem(seenKey, '1');
+          notifications.push({
+            kind: 'update',
+            title: ann.title,
+            body: ann.body || '',
+            actionLabel: ann.actionLabel || (ann.url ? 'Открыть' : undefined),
+            actionData: ann.url ? { openUrl: ann.url } : undefined,
+            dedupeKey: 'dev_ann:' + ann.id,
+          });
           player.showToast(`${ann.title} — проверь колокольчик 🔔`);
         }
       }
