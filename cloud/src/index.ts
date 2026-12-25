@@ -5,7 +5,7 @@ import { APP_HTML } from './appHtml';
 import { LANDING_HTML } from './landingHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-25-v13';
+const APP_BUILD_ID = '2026-12-25-v14';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -372,6 +372,35 @@ async function decryptAtRest(stored: string, secret: string): Promise<string> {
   } catch {
     return '';
   }
+}
+
+async function makeGateCookie(scope: 'admin' | 'mod', secret: string): Promise<string> {
+  if (!secret) return '';
+  const sig = await sha256Hex(`volna-gate:${scope}:${secret}`);
+  return `v1.${sig.slice(0, 48)}`;
+}
+
+async function hasValidGateCookie(req: Request, scope: 'admin' | 'mod', secret: string): Promise<boolean> {
+  if (!secret) return false;
+  const cookieHdr = req.headers.get('Cookie') || '';
+  const name = scope === 'admin' ? 'volna_admin_gate' : 'volna_mod_gate';
+  const expected = await makeGateCookie(scope, secret);
+  for (const part of cookieHdr.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) {
+      const val = part.slice(idx + 1).trim();
+      return val.length > 0 && timingSafeEqual(val, expected);
+    }
+  }
+  return false;
+}
+
+function notFound404(): Response {
+  return new Response('Not Found', {
+    status: 404,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS },
+  });
 }
 
 function b64url(bytes: Uint8Array): string {
@@ -2045,7 +2074,38 @@ export default {
       }
 
       if (path === '/admin' && req.method === 'GET') {
-        return html(ADMIN_HTML, 200, true);
+        const keyParam = (url.searchParams.get('key') || '').trim();
+        const tokParam = (url.searchParams.get('token') || '').trim();
+        const hasCookie = await hasValidGateCookie(req, 'admin', env.JWT_SECRET);
+        const keyOk = !!(env.ADMIN_SECRET && keyParam && timingSafeEqual(keyParam, env.ADMIN_SECRET));
+        let tokOk = false;
+        if (tokParam) {
+          if (env.ADMIN_SECRET && timingSafeEqual(tokParam, env.ADMIN_SECRET)) {
+            tokOk = true;
+          } else {
+            const uid = await verifyJwt(tokParam, env.JWT_SECRET);
+            if (uid) {
+              const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(uid).first<UserRow>();
+              if (u && isUserAdmin(u)) tokOk = true;
+            }
+          }
+        }
+        if (!hasCookie && !keyOk && !tokOk) return notFound404();
+        const res = html(ADMIN_HTML, 200, true);
+        if (!hasCookie) {
+          const g = await makeGateCookie('admin', env.JWT_SECRET);
+          if (g) {
+            res.headers.append('Set-Cookie', `volna_admin_gate=${g}; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
+          }
+        }
+        return res;
+      }
+
+      if (path.startsWith('/admin/')) {
+        const hasAuthHdr = !!(req.headers.get('X-Admin-Key') || req.headers.get('Authorization'));
+        if (!hasAuthHdr && !(await hasValidGateCookie(req, 'admin', env.JWT_SECRET))) {
+          return notFound404();
+        }
       }
 
       if (path === '/admin/users' && req.method === 'GET') {
@@ -3071,7 +3131,25 @@ export default {
 
       // ── Moderator & Support Panel ──
       if (path === '/mod' && req.method === 'GET') {
-        return html(MOD_HTML, 200, true);
+        const tokParam = (url.searchParams.get('token') || '').trim();
+        const hasCookie = await hasValidGateCookie(req, 'mod', env.JWT_SECRET);
+        const tokOk = tokParam ? !!(await getModAuthFromToken(tokParam, env)) : false;
+        if (!hasCookie && !tokOk) return notFound404();
+        const res = html(MOD_HTML, 200, true);
+        if (!hasCookie) {
+          const g = await makeGateCookie('mod', env.JWT_SECRET);
+          if (g) {
+            res.headers.append('Set-Cookie', `volna_mod_gate=${g}; Path=/mod; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
+          }
+        }
+        return res;
+      }
+
+      if (path.startsWith('/mod/')) {
+        const hasAuthHdr = !!(req.headers.get('X-Mod-Token') || req.headers.get('X-Admin-Key') || req.headers.get('Authorization'));
+        if (!hasAuthHdr && !(await hasValidGateCookie(req, 'mod', env.JWT_SECRET))) {
+          return notFound404();
+        }
       }
 
       if (path === '/mod/online' && req.method === 'GET') {
