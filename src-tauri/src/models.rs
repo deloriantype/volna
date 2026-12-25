@@ -259,6 +259,8 @@ pub struct AppSettings {
     pub spotify_client_id: String,
     pub spotify_client_secret: String,
     pub spotify_proxy: String,
+    #[serde(default)]
+    pub volna_cloud_token: String,
     /// Unix time (seconds) when spotify_access_token expires; 0 = unknown.
     pub spotify_token_expires_at: i64,
     /// When true, every like is duplicated to `like_priority_account` instead of
@@ -371,6 +373,7 @@ impl Default for AppSettings {
             spotify_client_id: String::new(),
             spotify_client_secret: String::new(),
             spotify_proxy: String::new(),
+            volna_cloud_token: String::new(),
             spotify_token_expires_at: 0,
             like_priority_enabled: false,
             like_priority_account: String::new(),

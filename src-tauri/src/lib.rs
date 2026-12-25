@@ -226,6 +226,21 @@ async fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String>
 }
 
 #[tauri::command]
+async fn get_cloud_token(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(state.settings.lock().unwrap().volna_cloud_token.clone())
+}
+
+#[tauri::command]
+async fn set_cloud_token(state: State<'_, AppState>, token: String) -> Result<(), String> {
+    let updated = {
+        let mut guard = state.settings.lock().unwrap();
+        guard.volna_cloud_token = token;
+        guard.clone()
+    };
+    state.db.save_settings(&updated).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn save_settings(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -244,6 +259,9 @@ async fn save_settings(
     }
     if settings.soundcloud_cookies.trim().is_empty() && !prev.soundcloud_cookies.trim().is_empty() {
         settings.soundcloud_cookies = prev.soundcloud_cookies.clone();
+    }
+    if settings.volna_cloud_token.is_empty() && !prev.volna_cloud_token.is_empty() {
+        settings.volna_cloud_token = prev.volna_cloud_token.clone();
     }
     if prev.spotify_token_expires_at > settings.spotify_token_expires_at
         && !prev.spotify_access_token.is_empty()
@@ -7512,6 +7530,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             force_exit_app,
             get_settings,
+            get_cloud_token,
+            set_cloud_token,
             save_settings,
             verify_yandex_token,
             get_wave_tracks,

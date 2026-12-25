@@ -232,9 +232,9 @@
 <div id="imgLb" class="img-lb" onclick="this.style.display='none'"><img id="imgLbImg" src="" alt="" /></div>
 
 <script>
-const API = (location.protocol === 'http:' || location.protocol === 'https:') && location.hostname.includes('workers.dev')
+const API = (location.protocol === 'http:' || location.protocol === 'https:') && (location.hostname.includes('volnamusic.online') || location.hostname.includes('workers.dev'))
   ? location.origin
-  : 'https://volna-cloud.kyuispanec.workers.dev';
+  : 'https://eu.volnamusic.online';
 
 let currentTab = 'reports';
 let repFilter = 'all';

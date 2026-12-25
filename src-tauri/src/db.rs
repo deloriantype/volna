@@ -142,8 +142,10 @@ fn transform_secret_fields(s: &mut AppSettings, encrypt: bool) {
     s.spotify_access_token = f(&s.spotify_access_token);
     s.spotify_refresh_token = f(&s.spotify_refresh_token);
     s.spotify_sp_dc = f(&s.spotify_sp_dc);
+    s.spotify_sp_key = f(&s.spotify_sp_key);
     s.spotify_web_cookies = f(&s.spotify_web_cookies);
     s.spotify_client_secret = f(&s.spotify_client_secret);
+    s.volna_cloud_token = f(&s.volna_cloud_token);
 }
 
 pub struct Database {

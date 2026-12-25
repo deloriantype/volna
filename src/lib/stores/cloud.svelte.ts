@@ -135,10 +135,23 @@ export interface TicketMessage {
 
 const API_URL_KEY = 'volna_cloud_api_url';
 const TOKEN_KEY = 'volna_cloud_token';
-const DEFAULT_API_URL = 'https://volna-cloud.kyuispanec.workers.dev';
+const LEGACY_API_URL = 'https://volna-cloud.kyuispanec.workers.dev';
+const DEFAULT_API_URL = 'https://eu.volnamusic.online';
+const OFFICIAL_API_URLS = ['https://eu.volnamusic.online', 'https://ru.volnamusic.online'];
+
+function loadInitialApiUrl(): string {
+  const saved = localStorage.getItem(API_URL_KEY);
+  if (!saved || saved === LEGACY_API_URL) {
+    if (saved === LEGACY_API_URL) {
+      try { localStorage.setItem(API_URL_KEY, DEFAULT_API_URL); } catch {}
+    }
+    return DEFAULT_API_URL;
+  }
+  return saved;
+}
 
 class CloudStore {
-  apiUrl = $state<string>(localStorage.getItem(API_URL_KEY) || DEFAULT_API_URL);
+  apiUrl = $state<string>(loadInitialApiUrl());
   token = $state<string>(localStorage.getItem(TOKEN_KEY) || '');
   user = $state<CloudUser | null>(null);
   authPolling = $state<boolean>(false);
@@ -265,15 +278,12 @@ class CloudStore {
   private lastJamSentKey = '';
   private applyingRemote = false;
   private useNativeHttp = false;
+  private fallbackProbePromise: Promise<boolean> | null = null;
 
   constructor() {
     achievements.setCloudSyncHandler(() => this.pushAchievementsOnly());
     player.setJamSyncHandler(() => this.pushJamState());
-    if (this.token) {
-      this.fetchMe(true);
-      this.connectLiveHub();
-      this.startPlaybackSync();
-    }
+    void this.initSecureSession();
     this.mePollTimer = setInterval(() => {
       if (!this.token) return;
       const now = Date.now();
@@ -281,6 +291,77 @@ class CloudStore {
       if (this.liveConnected && now - this.lastMeFetchAt < 120_000) return;
       this.fetchMe(false);
     }, 45_000);
+  }
+
+  private async initSecureSession(): Promise<void> {
+    await this.probeBestEndpoint();
+    let tok = '';
+    try {
+      const dpapiTok = await invoke<string>('get_cloud_token');
+      if (dpapiTok) tok = dpapiTok.trim();
+    } catch {}
+    const legacy = localStorage.getItem(TOKEN_KEY) || '';
+    if (!tok && legacy) {
+      tok = legacy;
+      try {
+        await invoke('set_cloud_token', { token: tok });
+        localStorage.removeItem(TOKEN_KEY);
+      } catch {}
+    } else if (tok && legacy) {
+      try { localStorage.removeItem(TOKEN_KEY); } catch {}
+    }
+    if (tok && !this.token) {
+      this.token = tok;
+    }
+    if (this.token) {
+      this.fetchMe(true);
+      this.connectLiveHub();
+      this.startPlaybackSync();
+    }
+  }
+
+  private async checkHealth(baseUrl: string, timeoutMs = 3000): Promise<boolean> {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    try {
+      const resp = await fetch(`${baseUrl}/health`, { signal: ac.signal });
+      return resp.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async probeBestEndpoint(): Promise<void> {
+    if (!OFFICIAL_API_URLS.includes(this.apiUrl)) return;
+    if (await this.checkHealth(this.apiUrl, 3000)) return;
+    const switched = await this.switchToHealthyEndpoint();
+    if (switched && this.token && !this.liveConnected) {
+      this.connectLiveHub();
+    }
+  }
+
+  private async switchToHealthyEndpoint(): Promise<boolean> {
+    if (!OFFICIAL_API_URLS.includes(this.apiUrl)) return false;
+    if (this.fallbackProbePromise) return this.fallbackProbePromise;
+    this.fallbackProbePromise = (async () => {
+      for (const candidate of OFFICIAL_API_URLS) {
+        if (candidate === this.apiUrl) continue;
+        if (await this.checkHealth(candidate, 3000)) {
+          this.apiUrl = candidate;
+          this.useNativeHttp = false;
+          try { localStorage.setItem(API_URL_KEY, candidate); } catch {}
+          return true;
+        }
+      }
+      return false;
+    })();
+    try {
+      return await this.fallbackProbePromise;
+    } finally {
+      this.fallbackProbePromise = null;
+    }
   }
 
   private startPlaybackSync() {
@@ -298,7 +379,7 @@ class CloudStore {
     localStorage.setItem(API_URL_KEY, clean);
   }
 
-  private async req<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async req<T>(path: string, init: RequestInit = {}, retriedFallback = false): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...((init.headers as Record<string, string>) || {}),
@@ -343,6 +424,9 @@ class CloudStore {
         return await nativeReq();
       } catch (e) {
         if ((e as { status?: number })?.status !== undefined) throw e;
+        if (!retriedFallback && await this.switchToHealthyEndpoint()) {
+          return this.req<T>(path, init, true);
+        }
         throw new Error('Нет соединения с Volna Cloud — включи Обход DPI в боковой панели или VPN');
       }
     }
@@ -372,6 +456,9 @@ class CloudStore {
         return res;
       } catch (ne) {
         if ((ne as { status?: number })?.status !== undefined) throw ne;
+        if (!retriedFallback && await this.switchToHealthyEndpoint()) {
+          return this.req<T>(path, init, true);
+        }
         throw new Error('Нет соединения с Volna Cloud — включи Обход DPI в боковой панели или VPN');
       }
     } finally {
@@ -382,7 +469,9 @@ class CloudStore {
   private setSession(token: string, user: CloudUser | null) {
     this.token = token;
     this.user = user;
-    localStorage.setItem(TOKEN_KEY, token);
+    invoke('set_cloud_token', { token })
+      .then(() => { try { localStorage.removeItem(TOKEN_KEY); } catch {} })
+      .catch(() => { try { localStorage.setItem(TOKEN_KEY, token); } catch {} });
     if (user) {
       this.handleTrollAndBan(user);
       achievements.mergeFromCloud(user.achievements, user.equipped_badges, user.ach_reset_at);
@@ -583,7 +672,8 @@ class CloudStore {
     this.lastHttpTrackSig = '';
     this.token = '';
     this.user = null;
-    localStorage.removeItem(TOKEN_KEY);
+    try { localStorage.removeItem(TOKEN_KEY); } catch {}
+    invoke('set_cloud_token', { token: '' }).catch(() => {});
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;

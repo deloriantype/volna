@@ -66,6 +66,9 @@ api.genius.com
 assets.genius.com
 workers.dev
 volna-cloud.kyuispanec.workers.dev
+volnamusic.online
+eu.volnamusic.online
+ru.volnamusic.online
 discord.com
 cdn.discordapp.com
 t.me

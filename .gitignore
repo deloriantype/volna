@@ -8,6 +8,13 @@ Volna-PulseSync/node_modules/
 Volna-PulseSync/build-target*/
 *.db
 *.db-journal
+*.sqlite
+*.sqlite-*
+.env
+cloud/.env
+cloud/data/
+cloud/package-lock.json
+Volna-Alternative*.exe
 .DS_Store
 Thumbs.db
 FL-Studio-Wrapped-2026.html

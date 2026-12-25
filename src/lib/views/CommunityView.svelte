@@ -143,7 +143,7 @@
 
   async function shareFriendInvite() {
     if (!cloud.user) return;
-    const url = `https://volna-cloud.kyuispanec.workers.dev/invite/${cloud.user.id}`;
+    const url = `${cloud.apiUrl}/invite/${cloud.user.id}`;
     try {
       await writeText(url);
     } catch {

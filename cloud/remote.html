@@ -114,9 +114,9 @@
 </div>
 
 <script>
-const API = (location.protocol === 'http:' || location.protocol === 'https:') && location.hostname.includes('workers.dev')
+const API = (location.protocol === 'http:' || location.protocol === 'https:') && (location.hostname.includes('volnamusic.online') || location.hostname.includes('workers.dev'))
   ? location.origin
-  : 'https://volna-cloud.kyuispanec.workers.dev';
+  : 'https://eu.volnamusic.online';
 
 const keyInput = document.getElementById('key');
 keyInput.value = localStorage.getItem('volna_adm_key') || '';

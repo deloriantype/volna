@@ -318,7 +318,7 @@ pub fn build_activity_payload(
         } else {
             buttons.push(json!({
                 "label": "Открыть в Volna",
-                "url": "https://deloriantype.github.io/volna",
+                "url": "https://volnamusic.online",
             }));
         }
     }

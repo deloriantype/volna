@@ -2,6 +2,7 @@ import { ADMIN_HTML } from './adminHtml';
 import { MOD_HTML } from './modHtml';
 import { REMOTE_HTML } from './remoteHtml';
 import { APP_HTML } from './appHtml';
+import { LANDING_HTML } from './landingHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
 const APP_BUILD_ID = '2026-12-25-v13';
@@ -311,18 +312,66 @@ const CORS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Key, X-Mod-Token',
 };
 
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=()',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+};
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS, ...SECURITY_HEADERS },
   });
 }
 
-function html(body: string, status = 200): Response {
-  return new Response(body, {
-    status,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', ...CORS },
-  });
+function html(body: string, status = 200, noStore = false): Response {
+  const headers: Record<string, string> = {
+    'Content-Type': 'text/html; charset=utf-8',
+    ...CORS,
+    ...SECURITY_HEADERS,
+  };
+  if (noStore) headers['Cache-Control'] = 'no-store';
+  return new Response(body, { status, headers });
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function deriveAesKey(secret: string): Promise<CryptoKey> {
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('volna-at-rest:' + secret));
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function encryptAtRest(plain: string, secret: string): Promise<string> {
+  if (!plain || !secret || plain.startsWith('enc:v1:')) return plain;
+  const key = await deriveAesKey(secret);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plain))
+  );
+  return `enc:v1:${b64url(iv)}:${b64url(ct)}`;
+}
+
+async function decryptAtRest(stored: string, secret: string): Promise<string> {
+  if (!stored || !stored.startsWith('enc:v1:') || !secret) return stored;
+  try {
+    const parts = stored.split(':');
+    if (parts.length !== 4) return '';
+    const iv = b64urlDecode(parts[2]);
+    const ct = b64urlDecode(parts[3]);
+    const key = await deriveAesKey(secret);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    return new TextDecoder().decode(pt);
+  } catch {
+    return '';
+  }
 }
 
 function b64url(bytes: Uint8Array): string {
@@ -477,8 +526,9 @@ async function getModAuthFromToken(
     return { ok: true, role: 'admin' };
   }
   if (tok.startsWith('vmod_')) {
-    const user = await env.DB.prepare("SELECT * FROM users WHERE mod_token = ? AND mod_token != ''")
-      .bind(tok).first<UserRow>();
+    const tokHash = 'sha256:' + (await sha256Hex(tok));
+    const user = await env.DB.prepare("SELECT * FROM users WHERE (mod_token = ? OR mod_token = ?) AND mod_token != ''")
+      .bind(tokHash, tok).first<UserRow>();
     if (user && isUserMod(user)) {
       return { ok: true, role: isUserAdmin(user) ? 'admin' : 'mod', user };
     }
@@ -500,8 +550,9 @@ async function getModAuth(req: Request, env: Env): Promise<{ ok: boolean; role: 
   const xMod = (req.headers.get('X-Mod-Token') || '').trim();
   const modTok = xMod || (bearer.startsWith('vmod_') ? bearer : '');
   if (modTok && modTok.startsWith('vmod_')) {
-    const user = await env.DB.prepare("SELECT * FROM users WHERE mod_token = ? AND mod_token != ''")
-      .bind(modTok).first<UserRow>();
+    const tokHash = 'sha256:' + (await sha256Hex(modTok));
+    const user = await env.DB.prepare("SELECT * FROM users WHERE (mod_token = ? OR mod_token = ?) AND mod_token != ''")
+      .bind(tokHash, modTok).first<UserRow>();
     if (user && isUserMod(user)) {
       return { ok: true, role: isUserAdmin(user) ? 'admin' : 'mod', user };
     }
@@ -526,15 +577,18 @@ async function issueAndSendModInvite(
   const modToken = !forceRegen && row.mod_token && row.mod_token.startsWith('vmod_')
     ? row.mod_token
     : 'vmod_' + crypto.randomUUID().replace(/-/g, '');
+  const storedModToken = 'sha256:' + (await sha256Hex(modToken));
   await env.DB.prepare('UPDATE users SET is_support = 1, mod_token = ? WHERE id = ?')
-    .bind(modToken, uid).run();
+    .bind(storedModToken, uid).run();
   let tgSent = false;
   if (row.telegram_id) {
     const msg =
       `🛡️ <b>Доступ к Модер-панели Volna</b>\n\n` +
       `Привет, <b>${escHtml(row.username)}</b>! Тебе выданы права саппорта и модератора.\n\n` +
-      `🔗 <b>Модер-панель:</b> https://volna-cloud.kyuispanec.workers.dev/mod\n` +
-      `⚡ <b>Личная ссылка для входа в 1 клик:</b>\n<code>https://volna-cloud.kyuispanec.workers.dev/mod?token=${modToken}</code>\n\n` +
+      `🔗 <b>Модер-панель (EU):</b> https://eu.volnamusic.online/mod\n` +
+      `🇷🇺 <b>Зеркало для РФ (без VPN):</b> https://ru.volnamusic.online/mod\n` +
+      `⚡ <b>Вход в 1 клик (EU):</b>\n<code>https://eu.volnamusic.online/mod?token=${modToken}</code>\n` +
+      `⚡ <b>Вход в 1 клик (РФ):</b>\n<code>https://ru.volnamusic.online/mod?token=${modToken}</code>\n\n` +
       `🔑 <b>Личный токен:</b> <code>${modToken}</code>\n\n` +
       `<i>Также можно войти на странице /mod через кнопку «Войти через Telegram». Никому не передавай свою ссылку!</i>`;
     tgSent = await sendTgAndLink(env, row.telegram_id, msg);
@@ -859,6 +913,9 @@ export default {
     const now = Math.floor(Date.now() / 1000);
 
     try {
+      if ((path === '/' || path === '/index.html') && req.method === 'GET') {
+        return html(LANDING_HTML);
+      }
       if (path === '/health') return json({ ok: true, service: 'volna-cloud' });
 
       // ── Email Auth ──
@@ -1988,7 +2045,7 @@ export default {
       }
 
       if (path === '/admin' && req.method === 'GET') {
-        return html(ADMIN_HTML);
+        return html(ADMIN_HTML, 200, true);
       }
 
       if (path === '/admin/users' && req.method === 'GET') {
@@ -2318,7 +2375,7 @@ export default {
       }
 
       if (path === '/remote' && req.method === 'GET') {
-        return html(REMOTE_HTML);
+        return html(REMOTE_HTML, 200, true);
       }
 
       // ── Volna Mobile Web App (iOS PWA) ──
@@ -3014,7 +3071,7 @@ export default {
 
       // ── Moderator & Support Panel ──
       if (path === '/mod' && req.method === 'GET') {
-        return html(MOD_HTML);
+        return html(MOD_HTML, 200, true);
       }
 
       if (path === '/mod/online' && req.method === 'GET') {
