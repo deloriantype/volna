@@ -76,7 +76,7 @@ fn get_install_status() -> InstallStatus {
     InstallStatus {
         installed,
         install_dir: def.to_string_lossy().to_string(),
-        installed_version: if installed { Some("0.2.20".to_string()) } else { None },
+        installed_version: if installed { Some(env!("CARGO_PKG_VERSION").to_string()) } else { None },
     }
 }
 
@@ -187,7 +187,7 @@ async fn run_install(
             }
         }
 
-        write_registry(&dir_str, &exe_str, &setup_str, "0.2.20");
+        write_registry(&dir_str, &exe_str, &setup_str, env!("CARGO_PKG_VERSION"));
 
         // Сброс кэша иконок Windows, чтобы ярлыки и панель задач сразу показали новую иконку
         let _ = Command::new("ie4uinit.exe")
@@ -215,13 +215,13 @@ async fn update_from_github(
     let setup_copy = dir.join("Volna-Setup.exe");
 
     let client = reqwest::Client::builder()
-        .user_agent("Volna-Setup/0.2.20")
+        .user_agent(concat!("Volna-Setup/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| e.to_string())?;
 
     let mut remote_bytes: Option<Vec<u8>> = None;
     let mut remote_is_setup = false;
-    let mut remote_tag = String::from("0.2.20");
+    let mut remote_tag = String::from(env!("CARGO_PKG_VERSION"));
 
     if let Ok(resp) = client.get(GITHUB_RELEASE_API).send().await {
         if resp.status().is_success() {

@@ -603,7 +603,7 @@
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-25-v18';
+const APP_VER = '2026-12-25-v19';
 const TOKEN_KEY = 'volna_mobile_jwt';
 const SVG_PLAY = '<svg class="ico-svg" style="width:18px;height:18px" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
 const SVG_PAUSE = '<svg class="ico-svg" style="width:18px;height:18px" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
@@ -847,8 +847,6 @@ function setupMediaSession(t, art){
     navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
     navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
     navigator.mediaSession.setActionHandler('seekto', (d)=>{ if(d?.seekTime!==undefined && Number.isFinite(d.seekTime)){ audio.currentTime=d.seekTime; updateMediaPos(); } });
-    navigator.mediaSession.setActionHandler('seekbackward', (d)=>{ audio.currentTime=Math.max(0,(audio.currentTime||0)-(d?.seekOffset||10)); updateMediaPos(); });
-    navigator.mediaSession.setActionHandler('seekforward', (d)=>{ audio.currentTime=Math.min(audio.duration||9999,(audio.currentTime||0)+(d?.seekOffset||10)); updateMediaPos(); });
   }catch{}
 }
 function updateMediaPos(){

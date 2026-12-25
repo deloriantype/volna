@@ -5,7 +5,7 @@ import { APP_HTML } from './appHtml';
 import { LANDING_HTML } from './landingHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-25-v18';
+const APP_BUILD_ID = '2026-12-25-v19';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -2941,7 +2941,7 @@ export default {
         }
         if ((id.startsWith('sc:') || (source === 'soundcloud' && /^\d+$/.test(id))) && useSc) {
           const rawScId = id.startsWith('sc:') ? id.slice(3) : id;
-          const resolved = await resolveScStreamUrl(rawScId, true);
+          const resolved = await resolveScStreamUrl(rawScId, false);
           if (resolved) {
             return json({
               ok: true,
@@ -2957,7 +2957,7 @@ export default {
               const sid = String(item.id || '');
               if (sid.startsWith('sc:')) {
                 const rawScId = sid.slice(3);
-                const resolved = await resolveScStreamUrl(rawScId, true);
+                const resolved = await resolveScStreamUrl(rawScId, false);
                 if (resolved) {
                   return json({
                     ok: true,
