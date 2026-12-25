@@ -283,6 +283,8 @@ const env = {
   TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET || '',
   DISCORD_CLIENT_ID: process.env.DISCORD_CLIENT_ID || '1584795713475317862',
   DISCORD_CLIENT_SECRET: process.env.DISCORD_CLIENT_SECRET || '',
+  TURN_USER: process.env.TURN_USER || '',
+  TURN_PASS: process.env.TURN_PASS || '',
 };
 
 if (

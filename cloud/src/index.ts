@@ -260,6 +260,8 @@ export interface Env {
   TELEGRAM_WEBHOOK_SECRET?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
+  TURN_USER?: string;
+  TURN_PASS?: string;
 }
 
 const ALL_ACHIEVEMENT_IDS = [
@@ -2133,7 +2135,11 @@ export default {
         if (!hasCookie) {
           const g = await makeGateCookie('admin', env.JWT_SECRET);
           if (g) {
-            res.headers.append('Set-Cookie', `volna_admin_gate=${g}; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
+            res.headers.append('Set-Cookie', `volna_admin_gate=${g}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
+          }
+          const gm = await makeGateCookie('mod', env.JWT_SECRET);
+          if (gm) {
+            res.headers.append('Set-Cookie', `volna_mod_gate=${gm}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
           }
         }
         return res;
@@ -2383,6 +2389,23 @@ export default {
           event: { type: 'call_cancelled', roomId: body.roomId || '' },
         });
         return json({ ok: true });
+      }
+
+      if (path === '/voice/ice-config' && req.method === 'GET') {
+        const iceServers: Array<Record<string, unknown>> = [
+          { urls: ['stun:91.186.214.184:3478', 'stun:stun.l.google.com:19302'] },
+        ];
+        if (env.TURN_USER && env.TURN_PASS) {
+          iceServers.push({
+            urls: [
+              'turn:91.186.214.184:3478?transport=udp',
+              'turn:91.186.214.184:3478?transport=tcp',
+            ],
+            username: env.TURN_USER,
+            credential: env.TURN_PASS,
+          });
+        }
+        return json({ iceServers });
       }
 
       const voiceDecline = path.match(/^\/voice\/(call-[a-z0-9]{6,20})\/decline$/);
@@ -3180,14 +3203,14 @@ export default {
         if (!hasCookie) {
           const g = await makeGateCookie('mod', env.JWT_SECRET);
           if (g) {
-            res.headers.append('Set-Cookie', `volna_mod_gate=${g}; Path=/mod; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
+            res.headers.append('Set-Cookie', `volna_mod_gate=${g}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
           }
         }
         return res;
       }
 
       if (path.startsWith('/mod/')) {
-        const hasAuthHdr = !!(req.headers.get('X-Mod-Token') || req.headers.get('X-Admin-Key') || req.headers.get('Authorization'));
+        const hasAuthHdr = !!(req.headers.get('X-Mod-Token') || req.headers.get('X-Admin-Key') || req.headers.get('Authorization') || url.searchParams.get('token'));
         if (!hasAuthHdr && !(await hasValidGateCookie(req, 'mod', env.JWT_SECRET))) {
           return notFound404();
         }

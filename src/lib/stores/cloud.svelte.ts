@@ -237,6 +237,8 @@ class CloudStore {
   private callPendingIce: RTCIceCandidateInit[] = [];
   private callPingTimer: ReturnType<typeof setInterval> | null = null;
   private callWasPlaying = false;
+  private cachedVoiceIce: RTCConfiguration | null = null;
+  private jamSavedMusicVol: number | null = null;
   loadingTickets = $state<boolean>(false);
 
   private ws: WebSocket | null = null;
@@ -1830,14 +1832,23 @@ class CloudStore {
         }
         if (msg.type === 'jam_voice_start') {
           this.jamSpeakerName = msg.name || 'Создатель 👑';
+          if (this.jamSavedMusicVol === null) {
+            const curVol = player.settings?.volume ?? 0.8;
+            this.jamSavedMusicVol = curVol;
+            player.setVolume(Math.max(0.05, curVol * 0.25));
+          }
           return;
         }
         if (msg.type === 'jam_voice_stop') {
           this.jamSpeakerName = '';
+          if (this.jamSavedMusicVol !== null) {
+            player.setVolume(this.jamSavedMusicVol);
+            this.jamSavedMusicVol = null;
+          }
           const pc = this.jamVoicePcs.get(msg.fromId || '');
           if (pc) { try { pc.close(); } catch {} this.jamVoicePcs.delete(msg.fromId || ''); }
           if (this.jamRemoteAudio) {
-            try { this.jamRemoteAudio.pause(); this.jamRemoteAudio.srcObject = null; } catch {}
+            try { this.jamRemoteAudio.pause(); this.jamRemoteAudio.srcObject = null; this.jamRemoteAudio.remove(); } catch {}
             this.jamRemoteAudio = null;
           }
           return;
@@ -2107,6 +2118,22 @@ class CloudStore {
     }
   }
 
+  private async getVoiceIceConfig(): Promise<RTCConfiguration> {
+    if (this.cachedVoiceIce) return this.cachedVoiceIce;
+    const fallback: RTCConfiguration = {
+      iceServers: [{ urls: 'stun:91.186.214.184:3478' }, { urls: 'stun:stun.l.google.com:19302' }],
+    };
+    try {
+      const r = await fetch(`${this.apiUrl}/voice/ice-config`);
+      const d = (await r.json().catch(() => null)) as { iceServers?: RTCIceServer[] } | null;
+      if (d && Array.isArray(d.iceServers) && d.iceServers.length > 0) {
+        this.cachedVoiceIce = { iceServers: d.iceServers };
+        return this.cachedVoiceIce;
+      }
+    } catch {}
+    return fallback;
+  }
+
   async acceptIncomingCall() {
     const call = this.incomingCall;
     if (!call || !this.token) return;
@@ -2144,11 +2171,10 @@ class CloudStore {
       }, 15000);
     };
 
+    const iceCfg = await this.getVoiceIceConfig();
     const setupPc = async (peerId: string, initiator: boolean) => {
       if (this.callPc) { try { this.callPc.close(); } catch {} }
-      const pc = new RTCPeerConnection({
-        iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }],
-      });
+      const pc = new RTCPeerConnection(iceCfg);
       this.callPc = pc;
       if (this.callStream) {
         for (const tr of this.callStream.getTracks()) pc.addTrack(tr, this.callStream);
@@ -2179,6 +2205,8 @@ class CloudStore {
         if (!this.callAudioEl) {
           this.callAudioEl = document.createElement('audio');
           this.callAudioEl.autoplay = true;
+          this.callAudioEl.style.display = 'none';
+          document.body.appendChild(this.callAudioEl);
         }
         this.callAudioEl.volume = this.callVolume;
         this.callAudioEl.srcObject = this.callRemoteStream;
@@ -2250,7 +2278,10 @@ class CloudStore {
     if (this.callWs) { try { this.callWs.close(); } catch {} this.callWs = null; }
     if (this.callPc) { try { this.callPc.close(); } catch {} this.callPc = null; }
     if (this.callStream) { this.callStream.getTracks().forEach((t) => t.stop()); this.callStream = null; }
-    if (this.callAudioEl) { this.callAudioEl.srcObject = null; }
+    if (this.callAudioEl) {
+      try { this.callAudioEl.pause(); this.callAudioEl.srcObject = null; this.callAudioEl.remove(); } catch {}
+      this.callAudioEl = null;
+    }
     this.callPendingIce = [];
     this.callRemoteStream = null;
     this.callHasVideo = false;
@@ -2353,9 +2384,8 @@ class CloudStore {
     try {
       let pc = this.jamVoicePcs.get(fromId);
       if (!pc) {
-        pc = new RTCPeerConnection({
-          iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }],
-        });
+        const iceCfg = await this.getVoiceIceConfig();
+        pc = new RTCPeerConnection(iceCfg);
         this.jamVoicePcs.set(fromId, pc);
         pc.onicecandidate = (e) => {
           if (e.candidate && this.ws?.readyState === WebSocket.OPEN) {
@@ -2365,11 +2395,14 @@ class CloudStore {
         pc.ontrack = (e) => {
           const stream = e.streams?.[0] || new MediaStream([e.track]);
           if (this.jamRemoteAudio) {
-            try { this.jamRemoteAudio.pause(); this.jamRemoteAudio.srcObject = null; } catch {}
+            try { this.jamRemoteAudio.pause(); this.jamRemoteAudio.srcObject = null; this.jamRemoteAudio.remove(); } catch {}
           }
-          const audio = new Audio();
+          const audio = document.createElement('audio');
           audio.srcObject = stream;
           audio.autoplay = true;
+          audio.volume = 1.0;
+          audio.style.display = 'none';
+          document.body.appendChild(audio);
           audio.play().catch(() => {});
           this.jamRemoteAudio = audio;
         };
@@ -2410,14 +2443,16 @@ class CloudStore {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      const iceCfg = await this.getVoiceIceConfig();
       this.jamMicStream = stream;
       this.jamMicOn = true;
       this.ws.send(JSON.stringify({ type: 'jam_voice_start' }));
+      if (this.jamMembers.length <= 1) {
+        player.showToast('🎙️ Микрофон включён (в комнате пока никого нет кроме тебя)');
+      }
       for (const m of this.jamMembers) {
         if (!m.id || m.id === this.jamMemberId) continue;
-        const pc = new RTCPeerConnection({
-          iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }],
-        });
+        const pc = new RTCPeerConnection(iceCfg);
         this.jamVoicePcs.set(m.id, pc);
         for (const tr of stream.getTracks()) pc.addTrack(tr, stream);
         pc.onicecandidate = (e) => {
