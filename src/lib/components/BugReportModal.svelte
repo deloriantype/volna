@@ -24,10 +24,23 @@
   let backdropPointerDown = false;
 
   $effect(() => {
-    if (cloud.bugReportOpen && cloud.token) {
-      cloud.loadTickets();
+    if (cloud.bugReportOpen) {
+      if (cloud.ticketUnread > 0) {
+        tab = 'tickets';
+        cloud.clearTicketUnread();
+      }
+      if (cloud.token) {
+        cloud.loadTickets();
+      }
     }
   });
+
+  function closeModal() {
+    if (tab === 'tickets') {
+      cloud.clearTicketUnread();
+    }
+    cloud.bugReportOpen = false;
+  }
 
   $effect(() => {
     const _len = cloud.activeTicketMessages.length;
@@ -153,16 +166,16 @@
     }}
     onclick={(e) => {
       if (backdropPointerDown && e.target === e.currentTarget) {
-        cloud.bugReportOpen = false;
+        closeModal();
       }
       backdropPointerDown = false;
     }}
-    onkeydown={(e) => e.key === 'Escape' && (cloud.bugReportOpen = false)}
+    onkeydown={(e) => e.key === 'Escape' && closeModal()}
   >
     <div class="br-modal liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()} onpaste={onPaste}>
       <div class="br-head">
         <div class="br-title"><Bug size={17} /> Поддержка Volna</div>
-        <button type="button" class="br-close" onclick={() => (cloud.bugReportOpen = false)}>
+        <button type="button" class="br-close" onclick={closeModal}>
           <X size={16} />
         </button>
       </div>

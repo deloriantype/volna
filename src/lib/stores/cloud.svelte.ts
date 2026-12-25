@@ -2355,6 +2355,7 @@ class CloudStore {
 
   async openTicket(ticketId: string) {
     if (!this.token) return;
+    this.ticketUnread = 0;
     try {
       const res = await this.req<{ ticket: SupportTicket; messages: TicketMessage[] }>(
         `/support/tickets/${encodeURIComponent(ticketId)}/messages`

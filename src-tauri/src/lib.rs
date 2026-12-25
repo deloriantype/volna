@@ -3197,7 +3197,7 @@ async fn like_track(state: State<'_, AppState>, track_id: String) -> Result<(), 
 async fn unlike_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
     let token = state.settings.lock().unwrap().yandex_token.clone();
     let uid = ensure_uid(&state, &token).await?;
-    yandex::unlike_track(&state.ym_client, &token, uid, &track_id)
+    yandex::unlike_track(&state.ym_client, &token, uid, &track_id, None)
         .await
         .map_err(|e| e.to_string())
 }
@@ -3362,7 +3362,8 @@ async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> 
                 .await
                 .map_err(|e| e.to_string())?;
         } else {
-            yandex::unlike_track(&state.ym_client, &token, uid, &track.id)
+            let album_id = track.album.as_ref().map(|a| a.id.as_str());
+            yandex::unlike_track(&state.ym_client, &token, uid, &track.id, album_id)
                 .await
                 .map_err(|e| e.to_string())?;
         }
@@ -3407,7 +3408,7 @@ async fn mirror_like_to_yandex(state: &AppState, track: &Track, liked: bool) -> 
         let _ = state.db.set_yandex_like_link(&key, &ym_id);
         eprintln!("[yandex-like] mirrored like {} -> yandex:{}", key, ym_id);
     } else {
-        yandex::unlike_track(&state.ym_client, &token, uid, &ym_id)
+        yandex::unlike_track(&state.ym_client, &token, uid, &ym_id, None)
             .await
             .map_err(|e| e.to_string())?;
         let _ = state.db.remove_yandex_like_link(&key);
@@ -4116,6 +4117,15 @@ async fn toggle_like_track(
             mirror_like_to_spotify(&state, &track, liked)
                 .await
                 .map_err(|e| format!("Spotify: не удалось изменить лайк — {e}"))?;
+        }
+    }
+    if !liked {
+        if matches!(track.source, TrackSource::Yandex) && target != "yandex" {
+            let _ = mirror_like_to_yandex(&state, &track, false).await;
+        } else if matches!(track.source, TrackSource::Spotify) && target != "spotify" {
+            let _ = mirror_like_to_spotify(&state, &track, false).await;
+        } else if matches!(track.source, TrackSource::Soundcloud) && target != "soundcloud" {
+            let _ = mirror_like_to_soundcloud(&state, &track, false).await;
         }
     }
     let src = match track.source {

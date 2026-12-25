@@ -1898,17 +1898,47 @@ pub async fn like_track(client: &reqwest::Client, token: &str, uid: i64, track_i
     Ok(())
 }
 
-pub async fn unlike_track(client: &reqwest::Client, token: &str, uid: i64, track_id: &str) -> Result<()> {
+pub async fn unlike_track(
+    client: &reqwest::Client,
+    token: &str,
+    uid: i64,
+    track_id: &str,
+    album_id: Option<&str>,
+) -> Result<()> {
+    let clean_id = track_id
+        .trim()
+        .strip_prefix("ym:")
+        .unwrap_or(track_id.trim())
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if clean_id.is_empty() {
+        anyhow::bail!("empty track_id");
+    }
+    let clean_album = album_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.strip_prefix("ym:").unwrap_or(s));
+    let track_ids_param = match clean_album {
+        Some(aid) => format!("{clean_id}:{aid},{clean_id}"),
+        None => clean_id.to_string(),
+    };
     let resp = client
         .post(format!("{YM_API}/users/{uid}/likes/tracks/remove"))
         .header("Authorization", auth_header(token))
-        .form(&[("track-ids", track_id)])
+        .form(&[("track-ids", track_ids_param.as_str())])
         .send()
         .await?;
-    if !resp.status().is_success() {
-        let st = resp.status();
-        let body = resp.text().await.unwrap_or_default();
+    let st = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !st.is_success() {
         anyhow::bail!("Yandex unlike failed ({st}): {body}");
+    }
+    if let Ok(v) = serde_json::from_str::<Value>(&body) {
+        if let Some(err) = v.get("error") {
+            anyhow::bail!("Yandex unlike error: {err}");
+        }
     }
     Ok(())
 }
