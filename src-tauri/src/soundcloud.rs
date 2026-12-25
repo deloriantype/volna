@@ -141,12 +141,21 @@ pub async fn set_track_like(
         if !client_id.trim().is_empty() {
             req = req.query(&[("client_id", client_id)]);
         }
-        let resp = req.send().await?;
+        let resp = match req.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = format!("SoundCloud network error: {e}");
+                continue;
+            }
+        };
         let status = resp.status();
         if status.is_success() {
             return Ok(());
         }
         let code = status.as_u16();
+        if !liked && code == 404 {
+            return Ok(());
+        }
         let body = resp.text().await.unwrap_or_default();
         if code == 403 && (body.contains("captcha") || body.contains("captcha-delivery")) {
             saw_captcha = true;
@@ -160,7 +169,7 @@ pub async fn set_track_like(
             code,
             short.trim()
         );
-        if code != 404 && code != 405 && code != 403 {
+        if code != 404 && code != 405 && code != 403 && code != 429 && code < 500 {
             return Err(anyhow!(last_err));
         }
     }
@@ -506,7 +515,23 @@ pub fn parse_sc_track(v: &Value) -> Option<Track> {
         share_url: v
             .get("permalink_url")
             .and_then(|u| u.as_str())
-            .map(|s| s.to_string()),
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .or_else(|| {
+                let user_p = v
+                    .get("user")
+                    .and_then(|u| u.get("permalink"))
+                    .and_then(|p| p.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())?;
+                let tr_p = v
+                    .get("permalink")
+                    .and_then(|p| p.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())?;
+                Some(format!("https://soundcloud.com/{user_p}/{tr_p}"))
+            }),
         play_count: v.get("playback_count").and_then(|x| x.as_u64()),
         fckcensor_applied: false,
         slopless: None,
@@ -1552,6 +1577,30 @@ pub async fn search_artists(
         }
     }
     Ok(out)
+}
+
+pub async fn get_track(
+    client: &reqwest::Client,
+    client_id: &str,
+    oauth_token: &str,
+    track_id: &str,
+) -> Option<Track> {
+    let raw_id = track_id.strip_prefix("sc:").unwrap_or(track_id);
+    if raw_id.is_empty() || !raw_id.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut req = client
+        .get(format!("{SC_API_V2}/tracks/{raw_id}"))
+        .query(&[("client_id", client_id)]);
+    if !oauth_token.trim().is_empty() {
+        req = req.header("Authorization", format!("OAuth {oauth_token}"));
+    }
+    let resp = req.send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let json: Value = resp.json().await.ok()?;
+    parse_sc_track(&json)
 }
 
 pub async fn get_track_description(

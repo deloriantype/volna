@@ -3247,7 +3247,7 @@ async fn mirror_like_to_soundcloud(
     track: &Track,
     liked: bool,
 ) -> Result<bool, String> {
-    let (cid, token, cookies) = {
+    let (mut cid, token, cookies) = {
         let s = state.settings.lock().unwrap();
         (
             s.soundcloud_client_id.trim().to_string(),
@@ -3258,10 +3258,18 @@ async fn mirror_like_to_soundcloud(
     if token.is_empty() {
         return Ok(false);
     }
+    let sc_client = state.sc_client.lock().unwrap().clone();
+    if cid.is_empty() {
+        if let Ok(discovered) = soundcloud::discover_client_id(&sc_client).await {
+            cid = discovered.clone();
+            let mut s = state.settings.lock().unwrap();
+            s.soundcloud_client_id = discovered;
+            let _ = state.db.save_settings(&s);
+        }
+    }
     if cid.is_empty() {
         return Err("client_id SoundCloud не найден — войдите в SoundCloud заново".to_string());
     }
-    let sc_client = state.sc_client.lock().unwrap().clone();
     let key = local_liked_key(track);
     let target_id = if matches!(track.source, TrackSource::Soundcloud) {
         track.id.clone()
@@ -3329,6 +3337,24 @@ async fn mirror_like_to_soundcloud(
             }
         }
     }
+    if let Err(ref err) = like_res {
+        let err_s = err.to_string();
+        if err_s.contains("401") || err_s.contains("403") {
+            if let Ok(fresh_cid) = soundcloud::discover_client_id(&sc_list[0]).await {
+                {
+                    let mut s = state.settings.lock().unwrap();
+                    s.soundcloud_client_id = fresh_cid.clone();
+                    let _ = state.db.save_settings(&s);
+                }
+                for c in &sc_list {
+                    if let Ok(()) = soundcloud::set_track_like(c, &fresh_cid, &token, &cookies, user_id, &target_id, liked).await {
+                        like_res = Ok(());
+                        break;
+                    }
+                }
+            }
+        }
+    }
     like_res.map_err(|e| e.to_string())?;
     if !matches!(track.source, TrackSource::Soundcloud) {
         if liked {
@@ -3352,6 +3378,85 @@ async fn mirror_like_to_soundcloud(
 /// track → Яндекс likes, Spotify → Spotify, SoundCloud → SoundCloud) plus in
 /// Волна's own liked list. If the user enabled a priority like account in the
 /// settings, every like goes to that account instead.
+#[tauri::command]
+async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Result<String, String> {
+    if let Some(ref existing) = track.share_url {
+        let trimmed = existing.trim();
+        if trimmed.starts_with("http") && !trimmed.contains("/search?q=") {
+            return Ok(trimmed.to_string());
+        }
+    }
+    match track.source {
+        TrackSource::Yandex => {
+            let clean_id = track.id.strip_prefix("ym:").unwrap_or(&track.id);
+            if let Some(ref alb) = track.album {
+                let alb_id = alb.id.trim();
+                if !alb_id.is_empty() {
+                    return Ok(format!("https://music.yandex.ru/album/{alb_id}/track/{clean_id}"));
+                }
+            }
+            Ok(format!("https://music.yandex.ru/track/{clean_id}"))
+        }
+        TrackSource::Spotify => {
+            let clean_id = track
+                .id
+                .strip_prefix("sp:")
+                .or_else(|| track.id.strip_prefix("spotify:track:"))
+                .unwrap_or(&track.id);
+            Ok(format!("https://open.spotify.com/track/{clean_id}"))
+        }
+        TrackSource::Soundcloud => {
+            let raw_id = track.id.strip_prefix("sc:").unwrap_or(&track.id);
+            if !raw_id.is_empty() && raw_id.chars().all(|c| c.is_ascii_digit()) {
+                let (mut cid, token) = {
+                    let s = state.settings.lock().unwrap();
+                    (
+                        s.soundcloud_client_id.trim().to_string(),
+                        s.soundcloud_oauth_token.trim().to_string(),
+                    )
+                };
+                let (sc_primary, sc_alt) = sc_clients(&state);
+                if cid.is_empty() {
+                    if let Ok(discovered) = soundcloud::discover_client_id(&sc_primary).await {
+                        cid = discovered.clone();
+                        let mut s = state.settings.lock().unwrap();
+                        s.soundcloud_client_id = discovered;
+                        let _ = state.db.save_settings(&s);
+                    }
+                }
+                if !cid.is_empty() {
+                    for c in [&sc_primary, &sc_alt] {
+                        if let Some(fetched) = soundcloud::get_track(c, &cid, &token, raw_id).await {
+                            if let Some(url) = fetched.share_url {
+                                if !url.trim().is_empty() {
+                                    return Ok(url);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let q = format!(
+                "{} {}",
+                track.artists.first().map(|a| a.name.as_str()).unwrap_or(""),
+                track.title
+            );
+            let encoded: String = q
+                .trim()
+                .bytes()
+                .map(|b| match b {
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                        (b as char).to_string()
+                    }
+                    b' ' => "+".to_string(),
+                    _ => format!("%{b:02X}"),
+                })
+                .collect();
+            Ok(format!("https://soundcloud.com/search?q={encoded}"))
+        }
+    }
+}
+
 #[tauri::command]
 async fn toggle_like_track(
     state: State<'_, AppState>,
@@ -3382,11 +3487,10 @@ async fn toggle_like_track(
         }
         "soundcloud" => {
             if let Err(e) = mirror_like_to_soundcloud(&state, &track, liked).await {
-                if e.contains("SC_CAPTCHA_REQUIRED") || e.contains("HTTP 403") || e.contains("HTTP 429") {
-                    eprintln!("[soundcloud-like] remote blocked ({e}), saving locally only");
-                } else {
-                    return Err(format!("SoundCloud: не удалось изменить лайк — {e}"));
+                if e.contains("некорректный id") {
+                    return Err(format!("SoundCloud: {e}"));
                 }
+                eprintln!("[soundcloud-like] remote failed ({e}), saving locally only");
             }
         }
         _ => {
@@ -7948,6 +8052,7 @@ pub fn run() {
             like_track,
             unlike_track,
             toggle_like_track,
+            resolve_track_share_url,
             get_liked_track_ids,
             download_cover,
             refresh_fckcensor_list,
