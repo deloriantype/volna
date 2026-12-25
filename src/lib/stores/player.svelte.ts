@@ -255,6 +255,8 @@ export interface AppSettings {
   wave_mix_yandex?: boolean;
   wave_mix_soundcloud: boolean;
   wave_mix_spotify: boolean;
+  wave_mix_youtube?: boolean;
+  wave_mix_vk?: boolean;
   hotkeys: HotkeysConfig;
   custom_font_name: string;
   custom_font_path: string;
@@ -367,7 +369,7 @@ class PlayerStore {
   activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'>('wave');
   globalSearchQuery = $state<string>('');
   airTheme = $state<AirThemeId>('adaptive');
-  collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements'>('overview');
+  collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_yt' | 'liked_vk' | 'playlists' | 'achievements'>('overview');
   upNext = $state<Track[]>([]);
   settingsInitialTab = $state<'addons' | 'skins' | 'features' | 'accounts' | 'hotkeys' | 'updates'>('addons');
   skin = $state<'apple-dark' | 'apple-light' | 'persona-dark' | 'persona-light'>('apple-dark');
@@ -466,7 +468,7 @@ class PlayerStore {
     y: 0,
   });
 
-  private navHistory = $state<Array<{ tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'; sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements'; albumId?: string | null; artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null; playlist?: Playlist | null }>>([{ tab: 'wave' }]);
+  private navHistory = $state<Array<{ tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'; sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_yt' | 'liked_vk' | 'playlists' | 'achievements'; albumId?: string | null; artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null; playlist?: Playlist | null }>>([{ tab: 'wave' }]);
   private navIndex = $state<number>(0);
 
   get canGoBack(): boolean {
@@ -988,7 +990,7 @@ class PlayerStore {
   navigate(
     tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community',
     opts?: {
-      sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements';
+      sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_yt' | 'liked_vk' | 'playlists' | 'achievements';
       albumId?: string | null;
       artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null;
       playlist?: Playlist | null;
@@ -1032,7 +1034,7 @@ class PlayerStore {
     this.applyHistoryEntry(this.navHistory[this.navIndex]);
   }
 
-  openCollection(sub: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements' = 'overview') {
+  openCollection(sub: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_yt' | 'liked_vk' | 'playlists' | 'achievements' = 'overview') {
     this.selectedPlaylist = null;
     this.navigate('collection', { sub, playlist: null });
   }
@@ -1577,12 +1579,16 @@ class PlayerStore {
     mixYm?: boolean;
     mixSc?: boolean;
     mixSp?: boolean;
+    mixYt?: boolean;
+    mixVk?: boolean;
   }) {
     const seq = ++this.waveLoadSeq;
     const mood = opts?.mood ?? this.waveMood;
     const mixYm = opts?.mixYm ?? this.settings?.wave_mix_yandex ?? true;
     const mixSc = opts?.mixSc ?? this.settings?.wave_mix_soundcloud ?? true;
     const mixSp = opts?.mixSp ?? this.settings?.wave_mix_spotify ?? true;
+    const mixYt = opts?.mixYt ?? this.settings?.wave_mix_youtube ?? false;
+    const mixVk = opts?.mixVk ?? this.settings?.wave_mix_vk ?? false;
     this.waveArtistName = null;
     this.waveMood = mood;
     this.waveLoading = true;
@@ -1596,6 +1602,8 @@ class PlayerStore {
         mixYandex: mixYm,
         mixSoundcloud: mixSc,
         mixSpotify: mixSp,
+        mixYoutube: mixYt,
+        mixVk: mixVk,
       });
       const tracks = rawTracks.filter((t) => !this.isDislikedTrack(t));
       if (seq !== this.waveLoadSeq) return;
@@ -1672,6 +1680,8 @@ class PlayerStore {
             mixYandex: this.settings?.wave_mix_yandex ?? true,
             mixSoundcloud: this.settings?.wave_mix_soundcloud ?? true,
             mixSpotify: this.settings?.wave_mix_spotify ?? true,
+            mixYoutube: this.settings?.wave_mix_youtube ?? false,
+            mixVk: this.settings?.wave_mix_vk ?? false,
           });
         }
         if (!this.isWaveMode) return false;

@@ -116,6 +116,8 @@
   let mixYm = $state<boolean>(true);
   let mixSc = $state<boolean>(true);
   let mixSp = $state<boolean>(true);
+  let mixYt = $state<boolean>(false);
+  let mixVk = $state<boolean>(false);
   let recentTracks = $state<Track[]>([]);
   let landing = $state<LandingData | null>(null);
   let spChart = $state<Track[]>([]);
@@ -235,40 +237,52 @@
     mood = activeMood,
     ym = mixYm,
     mix = mixSc,
-    mixSpotify = mixSp
+    mixSpotify = mixSp,
+    mixYoutube = mixYt,
+    mixVkMusic = mixVk
   ) {
     mixYm = ym;
     mixSc = mix;
     mixSp = mixSpotify;
+    mixYt = mixYoutube;
+    mixVk = mixVkMusic;
     await player.loadWave({
       autoPlay,
       mood,
       mixYm: ym,
       mixSc: mix,
       mixSp: mixSpotify,
+      mixYt: mixYoutube,
+      mixVk: mixVkMusic,
     });
   }
 
-  function toggleMixSource(src: 'ym' | 'sc' | 'sp') {
+  function toggleMixSource(src: 'ym' | 'sc' | 'sp' | 'yt' | 'vk') {
     const nextYm = src === 'ym' ? !mixYm : mixYm;
     const nextSc = src === 'sc' ? !mixSc : mixSc;
     const nextSp = src === 'sp' ? !mixSp : mixSp;
-    if (!nextYm && !nextSc && !nextSp) {
+    const nextYt = src === 'yt' ? !mixYt : mixYt;
+    const nextVk = src === 'vk' ? !mixVk : mixVk;
+    if (!nextYm && !nextSc && !nextSp && !nextYt && !nextVk) {
       player.showToast('Оставьте хотя бы один источник');
       return;
     }
     mixYm = nextYm;
     mixSc = nextSc;
     mixSp = nextSp;
+    mixYt = nextYt;
+    mixVk = nextVk;
     if (player.settings) {
       player.saveSettings({
         ...player.settings,
         wave_mix_yandex: nextYm,
         wave_mix_soundcloud: nextSc,
         wave_mix_spotify: nextSp,
+        wave_mix_youtube: nextYt,
+        wave_mix_vk: nextVk,
       });
     }
-    loadWave(false, activeMood, nextYm, nextSc, nextSp);
+    loadWave(false, activeMood, nextYm, nextSc, nextSp, nextYt, nextVk);
   }
 
   async function loadHomeData() {
@@ -296,9 +310,13 @@
     const ym = s.wave_mix_yandex ?? true;
     const sc = s.wave_mix_soundcloud ?? true;
     const sp = s.wave_mix_spotify ?? true;
+    const yt = s.wave_mix_youtube ?? false;
+    const vk = s.wave_mix_vk ?? false;
     mixYm = ym;
     mixSc = sc;
     mixSp = sp;
+    mixYt = yt;
+    mixVk = vk;
     loadHomeData();
     if (
       player.waveTracks.length === 0 ||
@@ -448,6 +466,12 @@
         </button>
         <button type="button" class="air-src-pill" class:chosen={mixSc} onclick={() => toggleMixSource('sc')}>
           <span class="sdot sc"></span> SoundCloud
+        </button>
+        <button type="button" class="air-src-pill" class:chosen={mixYt} onclick={() => toggleMixSource('yt')}>
+          <span class="sdot yt"></span> YouTube
+        </button>
+        <button type="button" class="air-src-pill" class:chosen={mixVk} onclick={() => toggleMixSource('vk')}>
+          <span class="sdot vk"></span> VK
         </button>
       </div>
 
@@ -920,6 +944,8 @@
   .sdot.ym { background: #ffcc00; }
   .sdot.sp { background: #1db954; }
   .sdot.sc { background: #ff5500; }
+  .sdot.yt { background: #ff1e42; }
+  .sdot.vk { background: #0077ff; }
 
   .air-hero-actions {
     display: flex;

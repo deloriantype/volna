@@ -21,9 +21,12 @@
     )
   );
   const hasSc = $derived(!!(player.scAccount || player.settings?.soundcloud_oauth_token?.trim()));
+  const hasYt = $derived(!!(player.settings?.ytmusic_account?.trim() || player.settings?.ytmusic_standalone));
   const hasVk = $derived(!!player.settings?.vk_token?.trim());
 
   let tracks = $state<Track[]>([]);
+  let ytTracks = $state<Track[]>([]);
+  let ytLoading = $state(false);
   let vkTracks = $state<Track[]>([]);
   let vkLoading = $state(false);
   let playlists = $state<Playlist[]>([]);
@@ -102,6 +105,13 @@
     } else if (_sub === 'liked_sp') {
       selectedCustomPl = null;
       loadLiked('spotify');
+    } else if (_sub === 'liked_yt') {
+      selectedCustomPl = null;
+      ytLoading = true;
+      invoke<Track[]>('get_liked_tracks')
+        .then((list) => (ytTracks = list.filter((t) => t.source === 'youtube')))
+        .catch(() => (ytTracks = []))
+        .finally(() => (ytLoading = false));
     } else if (_sub === 'liked_vk') {
       selectedCustomPl = null;
       vkLoading = true;
@@ -147,6 +157,7 @@
       if (subTab === 'liked_ym') return player.likedYm;
       if (subTab === 'liked_sc') return player.likedSc;
       if (subTab === 'liked_sp') return player.likedSp;
+      if (subTab === 'liked_yt') return ytTracks;
       if (subTab === 'liked_vk') return vkTracks;
     }
     return tracks;
@@ -160,9 +171,11 @@
           ? player.likedLoading.soundcloud
           : subTab === 'liked_sp'
             ? player.likedLoading.spotify
-            : subTab === 'liked_vk'
-              ? vkLoading
-              : loading
+            : subTab === 'liked_yt'
+              ? ytLoading
+              : subTab === 'liked_vk'
+                ? vkLoading
+                : loading
       : loading
   );
 
@@ -228,7 +241,7 @@
   });
 
   const isDetailView = $derived(
-    !!selectedPlaylist || !!selectedCustomPl || subTab === 'liked_ym' || subTab === 'liked_sc' || subTab === 'liked_sp' || subTab === 'liked_vk'
+    !!selectedPlaylist || !!selectedCustomPl || subTab === 'liked_ym' || subTab === 'liked_sc' || subTab === 'liked_sp' || subTab === 'liked_yt' || subTab === 'liked_vk'
   );
 
   const detailTitle = $derived(
@@ -240,9 +253,11 @@
           ? 'Лайки SoundCloud'
           : subTab === 'liked_sp'
             ? 'Лайки Spotify'
-            : subTab === 'liked_vk'
-              ? 'VK Музыка'
-              : 'Мне нравится'
+            : subTab === 'liked_yt'
+              ? 'YouTube Music'
+              : subTab === 'liked_vk'
+                ? 'VK Музыка'
+                : 'Мне нравится'
   );
 
   const detailCover = $derived(
@@ -338,6 +353,11 @@
             Spotify
           </button>
         {/if}
+        {#if hasYt}
+          <button class:active={subTab === 'liked_yt'} onclick={() => player.openCollection('liked_yt')}>
+            YouTube
+          </button>
+        {/if}
         {#if hasVk}
           <button class:active={subTab === 'liked_vk'} onclick={() => player.openCollection('liked_vk')}>
             VK Музыка
@@ -388,6 +408,18 @@
               <div class="ht-kicker">SPOTIFY</div>
               <div class="ht-title">Лайки Spotify</div>
               <div class="ht-sub">Ваши сохранённые треки и локальные лайки</div>
+            </div>
+            <div class="ht-play"><Play size={18} fill="currentColor" /></div>
+          </button>
+        {/if}
+
+        {#if hasYt}
+          <button class="hero-tile yt-liked" onclick={() => player.openCollection('liked_yt')}>
+            <div class="ht-icon"><Disc size={24} /></div>
+            <div class="ht-meta">
+              <div class="ht-kicker">YOUTUBE MUSIC</div>
+              <div class="ht-title">Лайки YouTube Music</div>
+              <div class="ht-sub">Сохранённые треки YouTube Music</div>
             </div>
             <div class="ht-play"><Play size={18} fill="currentColor" /></div>
           </button>
@@ -505,6 +537,16 @@
         <button class:active={subTab === 'liked_sp' && !selectedPlaylist && !selectedCustomPl} onclick={() => player.openCollection('liked_sp')}>
           Spotify
         </button>
+        {#if hasYt}
+          <button class:active={subTab === 'liked_yt' && !selectedPlaylist && !selectedCustomPl} onclick={() => player.openCollection('liked_yt')}>
+            YouTube
+          </button>
+        {/if}
+        {#if hasVk}
+          <button class:active={subTab === 'liked_vk' && !selectedPlaylist && !selectedCustomPl} onclick={() => player.openCollection('liked_vk')}>
+            VK Музыка
+          </button>
+        {/if}
       </div>
     </div>
 

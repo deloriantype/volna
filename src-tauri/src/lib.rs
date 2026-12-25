@@ -362,6 +362,8 @@ async fn get_wave_tracks(
     mix_yandex: Option<bool>,
     mix_soundcloud: Option<bool>,
     mix_spotify: Option<bool>,
+    mix_youtube: Option<bool>,
+    mix_vk: Option<bool>,
 ) -> Result<Vec<Track>, String> {
     use std::collections::{HashSet, VecDeque};
 
@@ -369,8 +371,10 @@ async fn get_wave_tracks(
     let should_mix_ym = mix_yandex.unwrap_or(settings.wave_mix_yandex);
     let should_mix_sc = mix_soundcloud.unwrap_or(settings.wave_mix_soundcloud);
     let should_mix_sp = mix_spotify.unwrap_or(settings.wave_mix_spotify);
+    let should_mix_yt = mix_youtube.unwrap_or(settings.wave_mix_youtube);
+    let should_mix_vk = mix_vk.unwrap_or(settings.wave_mix_vk);
 
-    if !should_mix_ym && !should_mix_sc && !should_mix_sp {
+    if !should_mix_ym && !should_mix_sc && !should_mix_sp && !should_mix_yt && !should_mix_vk {
         return Err("Включите хотя бы один источник для волны".into());
     }
 
@@ -717,7 +721,52 @@ async fn get_wave_tracks(
         pool
     };
 
-    let (ym_raw, (sc_raw, new_sc_cid, new_sc_uid), sp_raw) = tokio::join!(ym_fut, sc_fut, sp_fut);
+    let yt_queries = base_queries.clone();
+    let yt_c = state.sp_client.lock().unwrap().clone();
+    let yt_mood_q = mood.as_deref().unwrap_or("hits").to_string();
+    let yt_fut = async move {
+        let mut pool: Vec<Track> = Vec::new();
+        if !should_mix_yt {
+            return pool;
+        }
+        let mut qs = yt_queries;
+        if qs.is_empty() {
+            qs.push(yt_mood_q);
+        }
+        for q in qs.iter().take(2) {
+            if let Ok(res) = ytmusic::search_tracks(&yt_c, q, 8).await {
+                pool.extend(res);
+            }
+        }
+        shuffle_slice(&mut pool, 0x59_0004);
+        pool
+    };
+
+    let vk_tok = settings.vk_token.clone();
+    let vk_c = state.ym_client.clone();
+    let vk_queries = base_queries.clone();
+    let vk_fut = async move {
+        let mut pool: Vec<Track> = Vec::new();
+        if !should_mix_vk || vk_tok.trim().is_empty() {
+            return pool;
+        }
+        if let Ok(mut liked) = vkmusic::get_liked_tracks(&vk_c, &vk_tok, 120).await {
+            shuffle_slice(&mut liked, 0x59_0005);
+            pool.extend(liked.into_iter().take(12));
+        }
+        if pool.len() < 8 {
+            for q in vk_queries.iter().take(2) {
+                if let Ok(res) = vkmusic::search_tracks(&vk_c, &vk_tok, q, 8).await {
+                    pool.extend(res);
+                }
+            }
+        }
+        shuffle_slice(&mut pool, 0x59_0006);
+        pool
+    };
+
+    let (ym_raw, (sc_raw, new_sc_cid, new_sc_uid), sp_raw, yt_raw, vk_raw) =
+        tokio::join!(ym_fut, sc_fut, sp_fut, yt_fut, vk_fut);
 
     if let Some(cid) = new_sc_cid {
         settings.soundcloud_client_id = cid.clone();
@@ -779,6 +828,8 @@ async fn get_wave_tracks(
     let ym_pool = dedup_pool(ym_raw, &mut seen_ids, &mut seen_norm);
     let sc_pool = dedup_pool(sc_raw, &mut seen_ids, &mut seen_norm);
     let sp_pool = dedup_pool(sp_raw, &mut seen_ids, &mut seen_norm);
+    let yt_pool = dedup_pool(yt_raw, &mut seen_ids, &mut seen_norm);
+    let vk_pool = dedup_pool(vk_raw, &mut seen_ids, &mut seen_norm);
 
     // 5. Равное перемешивание (1:1:1 / 1:1 / 100%) строго из включённых источников
     let mut queues: Vec<VecDeque<Track>> = Vec::new();
@@ -790,6 +841,12 @@ async fn get_wave_tracks(
     }
     if should_mix_sp && !sp_pool.is_empty() {
         queues.push(VecDeque::from(sp_pool));
+    }
+    if should_mix_yt && !yt_pool.is_empty() {
+        queues.push(VecDeque::from(yt_pool));
+    }
+    if should_mix_vk && !vk_pool.is_empty() {
+        queues.push(VecDeque::from(vk_pool));
     }
 
     let mut mixed: Vec<Track> = Vec::with_capacity(12);
@@ -3576,7 +3633,7 @@ async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Re
 #[tauri::command]
 async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
     let tok = state.settings.lock().unwrap().vk_token.clone();
-    vkmusic::get_liked_tracks(&state.ym_client, &tok, 5000).await
+    vkmusic::get_liked_tracks(&state.ym_client, &tok, 25000).await
 }
 
 #[tauri::command]

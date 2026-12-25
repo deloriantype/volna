@@ -329,6 +329,10 @@ pub struct AppSettings {
     pub wave_mix_yandex: bool,
     pub wave_mix_soundcloud: bool,
     pub wave_mix_spotify: bool,
+    #[serde(default)]
+    pub wave_mix_youtube: bool,
+    #[serde(default)]
+    pub wave_mix_vk: bool,
     pub hotkeys: HotkeysConfig,
     // Custom Fonts
     pub custom_font_name: String,
@@ -438,6 +442,8 @@ impl Default for AppSettings {
             wave_mix_yandex: true,
             wave_mix_soundcloud: true,
             wave_mix_spotify: true,
+            wave_mix_youtube: false,
+            wave_mix_vk: false,
             hotkeys: HotkeysConfig::default(),
             custom_font_name: String::new(),
             custom_font_path: String::new(),

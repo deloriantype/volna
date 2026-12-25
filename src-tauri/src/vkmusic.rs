@@ -104,7 +104,7 @@ pub async fn get_liked_tracks(
     }
     let mut all: Vec<Track> = Vec::new();
     let mut offset: usize = 0;
-    let page_size: usize = 200;
+    let page_size: usize = 500;
 
     while all.len() < limit {
         let count = page_size.min(limit - all.len());
