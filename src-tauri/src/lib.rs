@@ -124,7 +124,10 @@ use models::{
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub struct AppState {
@@ -1555,13 +1558,20 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         .unwrap_or_default()
     };
 
-    let (ym_res, ym_art_res, sc_res, sc_art_res, sp_res, spotify_artists) =
-        tokio::join!(ym_fut, ym_art_fut, sc_fut, sc_art_fut, sp_fut, sp_art_fut);
-    let mut yandex_tracks = ym_res.unwrap_or_default();
-    let yandex_artists = ym_art_res.unwrap_or_default();
-    let soundcloud_tracks = sc_res.unwrap_or_default();
-    let soundcloud_artists = sc_art_res.unwrap_or_default();
-    let (spotify_tracks, spotify_error) = sp_res;
+    let (ym_res, ym_art_res, sc_res, sc_art_res, sp_res, spotify_artists) = tokio::join!(
+        tokio::time::timeout(std::time::Duration::from_secs(4), ym_fut),
+        tokio::time::timeout(std::time::Duration::from_secs(4), ym_art_fut),
+        tokio::time::timeout(std::time::Duration::from_secs(4), sc_fut),
+        tokio::time::timeout(std::time::Duration::from_secs(4), sc_art_fut),
+        tokio::time::timeout(std::time::Duration::from_secs(4), sp_fut),
+        tokio::time::timeout(std::time::Duration::from_secs(4), sp_art_fut)
+    );
+    let mut yandex_tracks = ym_res.ok().and_then(|r| r.ok()).unwrap_or_default();
+    let yandex_artists = ym_art_res.ok().and_then(|r| r.ok()).unwrap_or_default();
+    let soundcloud_tracks = sc_res.ok().and_then(|r| r.ok()).unwrap_or_default();
+    let soundcloud_artists = sc_art_res.ok().and_then(|r| r.ok()).unwrap_or_default();
+    let (spotify_tracks, spotify_error) = sp_res.ok().unwrap_or((Vec::new(), None));
+    let spotify_artists = spotify_artists.ok().unwrap_or_default();
 
     enrich_tracks(&state, &settings, &mut yandex_tracks).await;
 
@@ -1574,6 +1584,64 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         spotify_artists,
         spotify_error,
     })
+}
+
+#[tauri::command]
+async fn search_quick(state: State<'_, AppState>, query: String) -> Result<Vec<Track>, String> {
+    let q = query.trim().to_string();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let settings = state.settings.lock().unwrap().clone();
+    let sc_client = state.sc_client.lock().unwrap().clone();
+    let sp_client = state.sp_client.lock().unwrap().clone();
+
+    let ym_fut = tokio::time::timeout(
+        std::time::Duration::from_millis(1100),
+        yandex::search(&state.ym_client, &settings.yandex_token, &q),
+    );
+    let sp_fut = tokio::time::timeout(
+        std::time::Duration::from_millis(1100),
+        spotify::search_tracks_fallback(&sp_client, &q, 6),
+    );
+    let sc_fut = async {
+        if settings.soundcloud_client_id.is_empty() {
+            return Vec::new();
+        }
+        tokio::time::timeout(
+            std::time::Duration::from_millis(1100),
+            soundcloud::search_tracks(
+                &sc_client,
+                &settings.soundcloud_client_id,
+                &settings.soundcloud_oauth_token,
+                &q,
+            ),
+        )
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .unwrap_or_default()
+    };
+
+    let (ym_res, sp_res, sc_tracks) = tokio::join!(ym_fut, sp_fut, sc_fut);
+    let ym_tracks = ym_res.ok().and_then(|r| r.ok()).unwrap_or_default();
+    let sp_tracks = sp_res.ok().and_then(|r| r.ok()).unwrap_or_default();
+
+    let mut out = Vec::with_capacity(8);
+    let mut i = 0usize;
+    while out.len() < 8 && (i < ym_tracks.len() || i < sp_tracks.len() || i < sc_tracks.len()) {
+        if i < ym_tracks.len() && out.len() < 8 {
+            out.push(ym_tracks[i].clone());
+        }
+        if i < sp_tracks.len() && out.len() < 8 {
+            out.push(sp_tracks[i].clone());
+        }
+        if i < sc_tracks.len() && out.len() < 8 {
+            out.push(sc_tracks[i].clone());
+        }
+        i += 1;
+    }
+    Ok(out)
 }
 
 #[tauri::command]
@@ -1862,6 +1930,7 @@ async fn play_track(
     state.discord_rpc.set_track(&track, 0.0, true);
     taskbar_controls::set_playing(true);
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(tray) = app.tray_by_id("volna-tray") {
         let artist = track
             .artists
@@ -2058,6 +2127,13 @@ async fn set_mini_player(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<(), String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state, enabled);
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
     let Some(win) = app.get_webview_window("main") else {
         return Err("Окно main не найдено".into());
     };
@@ -2083,6 +2159,7 @@ async fn set_mini_player(
         let _ = win.set_size(tauri::LogicalSize::new(w as f64, h as f64));
     }
     Ok(())
+    }
 }
 
 #[tauri::command]
@@ -3877,6 +3954,13 @@ async fn open_yandex_auth(
             "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d",
         );
     }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state, use_popup);
+        return Err("На Android войдите через код устройства или вставьте токен Яндекса в настройках".into());
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
     if let Some(existing) = app.get_webview_window("yandex-auth") {
         let _ = existing.set_focus();
         return Ok(());
@@ -3964,6 +4048,7 @@ async fn open_yandex_auth(
         .map_err(|e| e.to_string())?;
 
     Ok(())
+    }
 }
 
 #[tauri::command]
@@ -4394,6 +4479,13 @@ async fn open_soundcloud_auth(
         });
         return Ok(());
     }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state, use_popup);
+        return Err("На Android вставьте OAuth-токен SoundCloud в настройках".into());
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
     if let Some(existing) = app.get_webview_window("soundcloud-auth") {
         let _ = existing.set_focus();
         return Ok(());
@@ -4561,6 +4653,7 @@ async fn open_soundcloud_auth(
     });
 
     Ok(())
+    }
 }
 
 #[tauri::command]
@@ -4675,6 +4768,13 @@ async fn start_spotify_auth(
     silent: bool,
     use_browser: bool,
 ) -> Result<(), String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, state, silent, use_browser);
+        return Err("На Android вставьте cookie sp_dc Spotify в настройках".into());
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
     if !use_browser {
         if let Some(existing) = app.get_webview_window("spotify-auth") {
             if !silent {
@@ -5276,6 +5376,7 @@ async fn start_spotify_auth(
     });
 
     Ok(())
+    }
 }
 
 /// Verifies a web-player token captured from the Spotify login window, persists it and
@@ -6529,6 +6630,7 @@ fn shortcut_candidates(raw: &str) -> Vec<String> {
     out
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn register_shortcut_with_fallback(
     app: &AppHandle,
     raw: &str,
@@ -6551,6 +6653,13 @@ fn register_shortcut_with_fallback(
 }
 
 fn apply_global_hotkeys(app: &AppHandle, cfg: &HotkeysConfig) {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, cfg);
+        return;
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
     if !cfg.enabled {
@@ -6585,6 +6694,7 @@ fn apply_global_hotkeys(app: &AppHandle, cfg: &HotkeysConfig) {
             act.to_string()
         };
         register_shortcut_with_fallback(app, trimmed, payload);
+    }
     }
 }
 
@@ -6641,7 +6751,6 @@ fn save_external_drainwave_settings(settings: serde_json::Value) -> Result<(), S
     std::fs::write(dw_dir.join("pulsesync.settings.json"), text).map_err(|e| e.to_string())
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[tauri::command]
 async fn get_windivert_status(state: State<'_, AppState>) -> Result<WinDivertStatus, String> {
     let preset = state.settings.lock().unwrap().windivert_preset.clone();
@@ -7489,32 +7598,46 @@ fn register_volna_protocol() {
         .output();
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
-            if let Some(link) = args.iter().skip(1).find(|a| is_supported_deep_link(a)) {
-                if link.trim().to_ascii_lowercase().starts_with("volna://auth/") {
-                    let app_c = app.clone();
-                    let link_c = link.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let _ = handle_auth_deep_link(&app_c, &link_c).await;
-                    });
-                } else {
-                    let _ = app.emit("volna-deep-link", link.clone());
-                }
-            }
-        }))
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_clipboard_manager::init());
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+                if let Some(link) = args.iter().skip(1).find(|a| is_supported_deep_link(a)) {
+                    if link.trim().to_ascii_lowercase().starts_with("volna://auth/") {
+                        let app_c = app.clone();
+                        let link_c = link.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = handle_auth_deep_link(&app_c, &link_c).await;
+                        });
+                    } else {
+                        let _ = app.emit("volna-deep-link", link.clone());
+                    }
+                }
+            }))
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    }
+
+    builder
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            {
+                if let Ok(data_dir) = app.path().app_data_dir() {
+                    db::set_app_data_dir(data_dir);
+                }
+            }
             let db = Arc::new(Database::open().expect("Failed to open SQLite DB"));
             let settings = db.load_settings();
             let mut ym_headers = reqwest::header::HeaderMap::new();
@@ -7618,7 +7741,8 @@ pub fn run() {
                 *st.app.lock().unwrap() = Some(app.handle().clone());
             }
 
-            // Build system tray icon and context menu
+            // Build system tray icon and context menu (desktop only)
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
                 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -7810,6 +7934,7 @@ pub fn run() {
             get_home_playlists,
             get_playlist_tracks,
             search_all,
+            search_quick,
             play_track,
             get_cached_track_audio_b64,
             audio_pause,

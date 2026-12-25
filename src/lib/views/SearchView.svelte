@@ -27,6 +27,15 @@
   let liveTimer: ReturnType<typeof setTimeout> | null = null;
   let hintsDismissed = $state(false);
   let lastSyncedGlobal = '';
+  const searchCache = new Map<string, {
+    ymTracks: Track[];
+    scTracks: Track[];
+    spTracks: Track[];
+    ymArtists: SearchArtist[];
+    scArtists: SearchArtist[];
+    spArtists: SearchArtist[];
+    spError: string | null;
+  }>();
 
   $effect(() => {
     const gq = player.globalSearchQuery;
@@ -42,7 +51,7 @@
       } else if (q.length >= 2) {
         liveTimer = setTimeout(() => {
           void doSearch(undefined, false);
-        }, 250);
+        }, 160);
       }
     }
   });
@@ -132,6 +141,20 @@
       await player.openExternalUrl(q);
       return;
     }
+    const cacheKey = q.toLowerCase();
+    const cached = searchCache.get(cacheKey);
+    if (cached && !e) {
+      ymTracks = cached.ymTracks;
+      scTracks = cached.scTracks;
+      spTracks = cached.spTracks;
+      ymArtists = cached.ymArtists;
+      scArtists = cached.scArtists;
+      spArtists = cached.spArtists;
+      spError = cached.spError;
+      hasSearched = true;
+      loading = false;
+      return;
+    }
     const seq = ++searchSeq;
     loading = true;
     hasSearched = true;
@@ -160,6 +183,15 @@
       scArtists = (res.soundcloud_artists ?? []).map((a) => ({ ...a, source: 'soundcloud' as const }));
       spArtists = (res.spotify_artists ?? []).map((a) => ({ ...a, source: 'spotify' as const }));
       spError = res.spotify_error ?? null;
+      searchCache.set(q.toLowerCase(), {
+        ymTracks,
+        scTracks,
+        spTracks,
+        ymArtists,
+        scArtists,
+        spArtists,
+        spError,
+      });
     } finally {
       if (seq === searchSeq) {
         loading = false;
@@ -217,7 +249,7 @@
         if (q.length >= 2) {
           liveTimer = setTimeout(() => {
             void doSearch(undefined, false);
-          }, 250);
+          }, 160);
         }
       }}
       onkeydown={(e) => {

@@ -39,14 +39,21 @@
 </script>
 
 <aside class="sidebar NavbarDesktop_root">
-  <div class="brand" data-tauri-drag-region role="presentation">
-    <img
-      class="air-wordmark"
-      class:light={player.airTheme === 'light'}
-      src={player.airTheme === 'light' ? '/brand/wordmark-light.jpg' : '/brand/wordmark-dark.jpg'}
-      alt="Volna"
-      draggable="false"
-    />
+  <div class="brand-wrap" data-tauri-drag-region role="presentation">
+    <button
+      type="button"
+      class="brand-btn"
+      class:playing={player.isPlaying}
+      onclick={() => player.navigate('wave')}
+      title="На главную"
+    >
+      <img
+        class="air-wordmark"
+        src="/brand/wordmark-transparent.png"
+        alt="Volna"
+        draggable="false"
+      />
+    </button>
   </div>
 
   <nav class="nav-list">
@@ -386,32 +393,62 @@
     min-height: 0;
   }
 
-  .brand {
+  .brand-wrap {
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    padding: 2px 8px 6px;
+    padding: 2px 6px 8px;
     flex-shrink: 0;
   }
 
+  .brand-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 6px;
+    border: none;
+    border-radius: 14px;
+    background: transparent;
+    cursor: pointer;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), filter 0.32s ease;
+  }
+
+  .brand-btn:hover {
+    transform: translateY(-2px) scale(1.05) rotate(-2deg);
+  }
+
+  .brand-btn:active {
+    transform: scale(0.96);
+  }
+
   .air-wordmark {
-    height: 36px;
+    height: 38px;
     width: auto;
-    max-width: 164px;
+    max-width: 172px;
     object-fit: contain;
     display: block;
-    mix-blend-mode: lighten;
-    filter: drop-shadow(0 6px 18px rgba(108, 134, 255, 0.3));
-    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease;
+    filter: drop-shadow(0 5px 14px rgba(108, 134, 255, 0.32));
+    animation: airLogoFloat 4.6s ease-in-out infinite;
+    transition: filter 0.3s ease;
   }
 
-  .air-wordmark.light {
-    mix-blend-mode: multiply;
-    filter: drop-shadow(0 4px 12px rgba(22, 44, 255, 0.14));
+  .brand-btn.playing .air-wordmark {
+    animation: airLogoFloat 3.2s ease-in-out infinite, airLogoGlow 2.8s ease-in-out infinite;
   }
 
-  .air-wordmark:hover {
-    transform: scale(1.03);
+  .brand-btn:hover .air-wordmark {
+    filter: drop-shadow(0 8px 22px rgba(130, 154, 255, 0.65));
+  }
+
+  @keyframes airLogoFloat {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-2.5px); }
+  }
+
+  @keyframes airLogoGlow {
+    0%, 100% { filter: drop-shadow(0 5px 14px rgba(108, 134, 255, 0.36)); }
+    50% { filter: drop-shadow(0 8px 24px rgba(168, 125, 255, 0.64)); }
   }
 
   .air-wordmark:hover {

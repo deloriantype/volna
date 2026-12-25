@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Play, Pause, RefreshCw, LogIn, Flame, Disc, SkipForward } from 'lucide-svelte';
+  import { Play, Pause, RefreshCw, LogIn, Flame, Disc, SkipForward, ChevronLeft, ChevronRight } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { player, formatTime, type Track, type LandingData, type Playlist } from '../stores/player.svelte';
 
@@ -135,7 +135,7 @@
 
   const isPlayingWave = $derived(player.isPlaying && player.isWaveMode);
 
-  const stackCovers = $derived.by(() => {
+  const fanPool = $derived.by(() => {
     const pool: Track[] = [];
     const seen = new Set<string>();
     const push = (t: Track | null | undefined) => {
@@ -145,23 +145,90 @@
       seen.add(k);
       pool.push(t);
     };
-    if (player.isWaveMode && player.currentTrack) push(player.currentTrack);
     for (const t of waveTracks) push(t);
     for (const t of recentTracks) push(t);
     for (const t of landing?.chart_tracks ?? []) push(t);
     for (const t of spChart) push(t);
-    return {
-      t1: pool[0] ?? waveTracks[0] ?? null,
-      t2: pool[1] ?? null,
-      t3: pool[2] ?? null,
-      t4: pool[3] ?? null,
-      t5: pool[4] ?? null,
-    };
+    return pool;
+  });
+
+  let fanIndex = $state(0);
+
+  $effect(() => {
+    const cur = player.currentTrack;
+    if (!cur || fanPool.length === 0) return;
+    const idx = fanPool.findIndex((t) => t.id === cur.id && t.source === cur.source);
+    if (idx >= 0) {
+      fanIndex = idx;
+    }
+  });
+
+  $effect(() => {
+    if (fanPool.length === 0) return;
+    if (fanIndex >= fanPool.length) fanIndex = 0;
+    // Preload adjacent covers so switching is instantaneous
+    for (const offset of [-2, -1, 0, 1, 2]) {
+      const idx = (fanIndex + offset + fanPool.length) % fanPool.length;
+      const url = fanPool[idx]?.cover_url;
+      if (url) {
+        const img = new Image();
+        img.src = url;
+      }
+    }
+  });
+
+  const fanCards = $derived.by(() => {
+    const n = fanPool.length;
+    if (n === 0) return [];
+    const slots = n >= 5 ? [-2, -1, 0, 1, 2] : n >= 3 ? [-1, 0, 1] : [0];
+    const used = new Set<number>();
+    const out: { key: string; track: Track; poolIdx: number; slot: number }[] = [];
+    for (const slot of slots) {
+      const idx = ((fanIndex + slot) % n + n) % n;
+      if (used.has(idx)) continue;
+      used.add(idx);
+      const t = fanPool[idx];
+      out.push({ key: `${t.source}:${t.id}`, track: t, poolIdx: idx, slot });
+    }
+    return out;
   });
 
   const heroTrack = $derived(
-    (player.isWaveMode && player.currentTrack) ? player.currentTrack : stackCovers.t1
+    fanPool[fanIndex] ?? ((player.isWaveMode && player.currentTrack) ? player.currentTrack : waveTracks[0] ?? null)
   );
+
+  function stepFan(delta: number) {
+    if (fanPool.length === 0) return;
+    const nextIdx = ((fanIndex + delta) % fanPool.length + fanPool.length) % fanPool.length;
+    fanIndex = nextIdx;
+    const target = fanPool[nextIdx];
+    if (target) {
+      const list = waveTracks.length > 0 ? waveTracks : fanPool;
+      const wIdx = list.findIndex((t) => t.id === target.id && t.source === target.source);
+      player.waveMood = activeMood;
+      player.playTrack(target, list, wIdx >= 0 ? wIdx : 0, true);
+    }
+  }
+
+  function activateFanCard(card: { track: Track; slot: number; poolIdx: number }) {
+    if (card.slot === 0) {
+      const isCur = player.currentTrack?.id === card.track.id && player.currentTrack?.source === card.track.source;
+      if (isCur) {
+        player.togglePlay();
+      } else {
+        const list = waveTracks.length > 0 ? waveTracks : fanPool;
+        const wIdx = list.findIndex((t) => t.id === card.track.id && t.source === card.track.source);
+        player.waveMood = activeMood;
+        player.playTrack(card.track, list, wIdx >= 0 ? wIdx : 0, true);
+      }
+    } else {
+      fanIndex = card.poolIdx;
+      const list = waveTracks.length > 0 ? waveTracks : fanPool;
+      const wIdx = list.findIndex((t) => t.id === card.track.id && t.source === card.track.source);
+      player.waveMood = activeMood;
+      player.playTrack(card.track, list, wIdx >= 0 ? wIdx : 0, true);
+    }
+  }
 
   async function loadWave(
     autoPlay = false,
@@ -316,15 +383,6 @@
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
   });
-
-  function launchWaveFromStack() {
-    if (waveTracks.length > 0) {
-      player.waveMood = activeMood;
-      player.playTrack(waveTracks[0], waveTracks, 0, true);
-    } else {
-      loadWave(true);
-    }
-  }
 </script>
 
 <div class="wave-view">
@@ -424,66 +482,59 @@
       </div>
     </div>
 
-    {#if stackCovers.t1}
-      <div
-        id="air-fan"
-        class="air-fan"
-        data-cover-tilt
-        style="transform: scale({1 + bass * 0.035});"
-      >
-        {#if stackCovers.t5}
-          <button
-            type="button"
-            class="jewel-case jc5"
-            onclick={() => stackCovers.t5 && player.playTrack(stackCovers.t5, waveTracks, 4, true)}
-            title={`${stackCovers.t5.title} — ${stackCovers.t5.artists.map((a) => a.name).join(', ')}`}
-          >
-            <i>{#if stackCovers.t5.cover_url}<img src={stackCovers.t5.cover_url} alt="" />{/if}</i>
+    {#if fanCards.length > 0}
+      <div class="air-fan-stage">
+        <div id="air-fan" class="air-fan" data-cover-tilt>
+          {#each fanCards as card (card.key)}
+            {@const isCenter = card.slot === 0}
+            {@const isCardPlaying = player.isPlaying && player.currentTrack?.id === card.track.id && player.currentTrack?.source === card.track.source}
+            <button
+              type="button"
+              class="jewel-case"
+              class:center={isCenter}
+              data-slot={card.slot}
+              onclick={() => activateFanCard(card)}
+              title={`${card.track.title} — ${card.track.artists.map((a) => a.name).join(', ')}`}
+            >
+              {#if isCenter}
+                <span class="cd-peek" aria-hidden="true"></span>
+              {/if}
+              <i>
+                {#if card.track.cover_url}
+                  <img src={card.track.cover_url} alt={card.track.title} decoding="async" />
+                {/if}
+              </i>
+              {#if isCenter}
+                <span class="jc-center-orb" aria-hidden="true">
+                  {#if isCardPlaying}
+                    <Pause size={18} fill="currentColor" />
+                  {:else}
+                    <Play size={18} fill="currentColor" style="margin-left:2px" />
+                  {/if}
+                </span>
+              {:else}
+                <span class="jc-side-pill" aria-hidden="true">
+                  <Play size={11} fill="currentColor" />
+                  <span>{card.track.title}</span>
+                </span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+
+        <div class="air-fan-controls">
+          <button type="button" class="fan-nav-btn" onclick={() => stepFan(-1)} title="Предыдущий трек">
+            <ChevronLeft size={16} />
           </button>
-        {/if}
-        {#if stackCovers.t4}
-          <button
-            type="button"
-            class="jewel-case jc4"
-            onclick={() => stackCovers.t4 && player.playTrack(stackCovers.t4, waveTracks, 3, true)}
-            title={`${stackCovers.t4.title} — ${stackCovers.t4.artists.map((a) => a.name).join(', ')}`}
-          >
-            <i>{#if stackCovers.t4.cover_url}<img src={stackCovers.t4.cover_url} alt="" />{/if}</i>
+          <div class="fan-dots" aria-hidden="true">
+            {#each [-2, -1, 0, 1, 2] as d}
+              <i class:active={d === 0}></i>
+            {/each}
+          </div>
+          <button type="button" class="fan-nav-btn" onclick={() => stepFan(1)} title="Следующий трек">
+            <ChevronRight size={16} />
           </button>
-        {/if}
-        {#if stackCovers.t3}
-          <button
-            type="button"
-            class="jewel-case jc3"
-            onclick={() => stackCovers.t3 && player.playTrack(stackCovers.t3, waveTracks, 2, true)}
-            title={`${stackCovers.t3.title} — ${stackCovers.t3.artists.map((a) => a.name).join(', ')}`}
-          >
-            <i>{#if stackCovers.t3.cover_url}<img src={stackCovers.t3.cover_url} alt="" />{/if}</i>
-          </button>
-        {/if}
-        {#if stackCovers.t2}
-          <button
-            type="button"
-            class="jewel-case jc2"
-            onclick={() => stackCovers.t2 && player.playTrack(stackCovers.t2, waveTracks, 1, true)}
-            title={`${stackCovers.t2.title} — ${stackCovers.t2.artists.map((a) => a.name).join(', ')}`}
-          >
-            <i>{#if stackCovers.t2.cover_url}<img src={stackCovers.t2.cover_url} alt="" />{/if}</i>
-          </button>
-        {/if}
-        <button
-          type="button"
-          class="jewel-case jc1"
-          onclick={launchWaveFromStack}
-          title="Включить волну"
-        >
-          <span class="cd-peek" aria-hidden="true"></span>
-          <i>
-            {#if stackCovers.t1.cover_url}
-              <img src={stackCovers.t1.cover_url} alt={stackCovers.t1.title} />
-            {/if}
-          </i>
-        </button>
+        </div>
       </div>
     {/if}
   </section>
@@ -891,15 +942,24 @@
     transform: translateY(-1px);
   }
 
-  /* ── 5-Card 3D Jewel-Case Carousel ── */
-  .air-fan {
+  /* ── 5-Card 3D Jewel-Case Carousel (60fps GPU-composited) ── */
+  .air-fan-stage {
     position: relative;
-    width: 470px;
-    max-width: 48%;
-    height: 292px;
+    width: 490px;
+    max-width: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
     flex-shrink: 0;
     z-index: 4;
-    transition: transform 0.08s linear;
+  }
+
+  .air-fan {
+    position: relative;
+    width: 100%;
+    height: 274px;
+    background: radial-gradient(ellipse at 50% 94%, rgba(108, 134, 255, 0.22), transparent 62%);
   }
 
   .jewel-case {
@@ -907,7 +967,7 @@
     width: 214px;
     aspect-ratio: 1.15;
     left: 50%;
-    bottom: 24px;
+    bottom: 18px;
     margin-left: -107px;
     padding: 6px 8px 7px 24px;
     background: linear-gradient(130deg, rgba(255, 255, 255, 0.58), rgba(166, 164, 177, 0.35) 28%, rgba(255, 255, 255, 0.55) 60%, rgba(119, 118, 129, 0.58));
@@ -916,11 +976,11 @@
     box-shadow:
       inset 0 0 0 2px rgba(40, 41, 56, 0.85),
       inset 0 0 0 3px rgba(255, 255, 255, 0.78),
-      0 8px 18px rgba(0, 0, 0, 0.65),
-      0 14px 32px -14px rgba(131, 142, 255, 0.48);
+      0 12px 24px rgba(0, 0, 0, 0.55),
+      0 16px 32px -14px rgba(131, 142, 255, 0.42);
     cursor: pointer;
-    -webkit-box-reflect: below 2px linear-gradient(transparent 88%, rgba(0, 0, 0, 0.32));
-    transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.4s ease;
+    will-change: transform, opacity;
+    transition: transform 0.52s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.38s ease, box-shadow 0.3s ease;
   }
 
   .jewel-case::before,
@@ -938,8 +998,8 @@
   .jewel-case::after {
     inset: 0;
     background:
-      linear-gradient(127deg, rgba(255, 255, 255, 0.55), transparent 16%, transparent 62%, rgba(255, 255, 255, 0.14) 68%, transparent 78%),
-      linear-gradient(90deg, transparent 9%, rgba(255, 255, 255, 0.55) 9.5%, transparent 10%, transparent 97%, rgba(255, 255, 255, 0.6) 98%, transparent);
+      linear-gradient(127deg, rgba(255, 255, 255, 0.52), transparent 16%, transparent 62%, rgba(255, 255, 255, 0.14) 68%, transparent 78%),
+      linear-gradient(90deg, transparent 9%, rgba(255, 255, 255, 0.5) 9.5%, transparent 10%, transparent 97%, rgba(255, 255, 255, 0.56) 98%, transparent);
   }
 
   .jewel-case i {
@@ -957,32 +1017,150 @@
     display: block;
   }
 
-  .jewel-case.jc1 {
+  .jewel-case[data-slot="0"] {
+    z-index: 6;
+    transform: translate3d(0, 0, 0) perspective(680px) rotateY(-3deg) scale(1);
+    opacity: 1;
+  }
+  .jewel-case[data-slot="0"]:hover {
+    transform: translate3d(0, -6px, 0) perspective(680px) rotateY(-1deg) scale(1.03);
+  }
+  .jewel-case[data-slot="1"] {
+    z-index: 4;
+    transform: translate3d(96px, 0, 0) perspective(680px) rotateY(-18deg) scale(0.86);
+    opacity: 0.92;
+  }
+  .jewel-case[data-slot="1"]:hover {
     z-index: 5;
-    transform: translateX(0) perspective(680px) rotateY(-4deg) scale(1);
+    transform: translate3d(96px, -6px, 0) perspective(680px) rotateY(-12deg) scale(0.9);
+    opacity: 1;
   }
-  .jewel-case.jc1:hover {
-    transform: translateX(0) translateY(-6px) perspective(680px) rotateY(-2deg) scale(1.03);
-  }
-  .jewel-case.jc2 {
+  .jewel-case[data-slot="-1"] {
     z-index: 4;
-    transform: translateX(92px) perspective(680px) rotateY(-18deg) scale(0.86);
+    transform: translate3d(-96px, 0, 0) perspective(680px) rotateY(18deg) scale(0.86);
     opacity: 0.92;
   }
-  .jewel-case.jc3 {
-    z-index: 4;
-    transform: translateX(-92px) perspective(680px) rotateY(18deg) scale(0.86);
-    opacity: 0.92;
+  .jewel-case[data-slot="-1"]:hover {
+    z-index: 5;
+    transform: translate3d(-96px, -6px, 0) perspective(680px) rotateY(12deg) scale(0.9);
+    opacity: 1;
   }
-  .jewel-case.jc4 {
+  .jewel-case[data-slot="2"] {
     z-index: 2;
-    transform: translateX(166px) perspective(680px) rotateY(-30deg) scale(0.72);
+    transform: translate3d(172px, 0, 0) perspective(680px) rotateY(-30deg) scale(0.72);
     opacity: 0.72;
   }
-  .jewel-case.jc5 {
+  .jewel-case[data-slot="2"]:hover {
+    z-index: 5;
+    transform: translate3d(172px, -5px, 0) perspective(680px) rotateY(-22deg) scale(0.78);
+    opacity: 0.95;
+  }
+  .jewel-case[data-slot="-2"] {
     z-index: 2;
-    transform: translateX(-166px) perspective(680px) rotateY(30deg) scale(0.72);
+    transform: translate3d(-172px, 0, 0) perspective(680px) rotateY(30deg) scale(0.72);
     opacity: 0.72;
+  }
+  .jewel-case[data-slot="-2"]:hover {
+    z-index: 5;
+    transform: translate3d(-172px, -5px, 0) perspective(680px) rotateY(22deg) scale(0.78);
+    opacity: 0.95;
+  }
+
+  .jc-center-orb {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-42%, -50%) scale(0.85);
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.94);
+    color: #0b0d18;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 8;
+  }
+  .jewel-case.center:hover .jc-center-orb {
+    opacity: 1;
+    transform: translate(-42%, -50%) scale(1);
+  }
+
+  .jc-side-pill {
+    position: absolute;
+    left: 26px;
+    right: 10px;
+    bottom: 10px;
+    padding: 5px 9px;
+    border-radius: 999px;
+    background: rgba(10, 12, 20, 0.84);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    opacity: 0;
+    transform: translateY(4px);
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    z-index: 8;
+  }
+  .jc-side-pill span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .jewel-case:not(.center):hover .jc-side-pill {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .air-fan-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 7;
+  }
+  .fan-nav-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+  }
+  .fan-nav-btn:hover {
+    border-color: var(--accent-bright);
+    color: var(--accent-bright);
+    transform: scale(1.08);
+  }
+  .fan-dots {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .fan-dots i {
+    display: block;
+    width: 5px;
+    height: 5px;
+    border-radius: 99px;
+    background: var(--line);
+    transition: width 0.2s ease, background-color 0.2s ease;
+  }
+  .fan-dots i.active {
+    width: 16px;
+    background: var(--accent-bright);
   }
 
   .cd-peek {

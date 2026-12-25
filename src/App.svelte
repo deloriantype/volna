@@ -164,6 +164,7 @@
   let historyCache = $state<string[]>([]);
   let quickTimer: ReturnType<typeof setTimeout> | null = null;
   let quickSeq = 0;
+  const quickCache = new Map<string, Track[]>();
   let searchWrapEl: HTMLDivElement | undefined = $state();
 
   function loadSearchHints() {
@@ -176,9 +177,11 @@
         }
       }
     } catch {}
-    invoke<Track[]>('get_recent_tracks')
-      .then((r) => (recentCache = r))
-      .catch(() => {});
+    if (recentCache.length === 0) {
+      invoke<Track[]>('get_recent_tracks')
+        .then((r) => (recentCache = r))
+        .catch(() => {});
+    }
   }
 
   const quickHistory = $derived.by(() => {
@@ -190,9 +193,24 @@
   const quickRecent = $derived.by(() => {
     const q = player.globalSearchQuery.trim().toLowerCase();
     if (!q) return recentCache.slice(0, 4);
-    return recentCache
-      .filter((t) => `${t.title} ${t.artists.map((a) => a.name).join(' ')}`.toLowerCase().includes(q))
-      .slice(0, 3);
+    const out: Track[] = [];
+    const seen = new Set<string>();
+    const scan = (arr: Track[]) => {
+      for (const t of arr) {
+        if (out.length >= 4) return;
+        const k = `${t.source}:${t.id}`;
+        if (seen.has(k)) continue;
+        if (`${t.title} ${t.artists.map((a) => a.name).join(' ')}`.toLowerCase().includes(q)) {
+          seen.add(k);
+          out.push(t);
+        }
+      }
+    };
+    scan(recentCache);
+    scan(player.likedYm);
+    scan(player.likedSp);
+    scan(player.likedSc);
+    return out;
   });
 
   function onGlobalSearchInput(e: Event) {
@@ -212,28 +230,27 @@
       searchDropOpen = false;
       return;
     }
+    const cacheKey = q.toLowerCase();
+    const cached = quickCache.get(cacheKey);
+    if (cached) {
+      quickTracks = cached;
+      quickLoading = false;
+      return;
+    }
     quickLoading = true;
     const seq = ++quickSeq;
     quickTimer = setTimeout(async () => {
       try {
-        const res = await invoke<{
-          yandex_tracks: Track[];
-          soundcloud_tracks: Track[];
-          spotify_tracks?: Track[];
-        }>('search_all', { query: q });
+        const res = await invoke<Track[]>('search_quick', { query: q });
         if (seq !== quickSeq) return;
-        const merged = [
-          ...(res.yandex_tracks ?? []).slice(0, 3),
-          ...(res.spotify_tracks ?? []).slice(0, 2),
-          ...(res.soundcloud_tracks ?? []).slice(0, 2),
-        ];
-        quickTracks = merged.slice(0, 6);
+        quickCache.set(cacheKey, res);
+        quickTracks = res;
       } catch {
         if (seq === quickSeq) quickTracks = [];
       } finally {
         if (seq === quickSeq) quickLoading = false;
       }
-    }, 240);
+    }, 110);
   }
 
   function submitGlobalSearch(e?: Event) {

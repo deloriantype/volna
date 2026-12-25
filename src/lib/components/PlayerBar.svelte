@@ -236,24 +236,6 @@
     </div>
   {/if}
 
-  <!-- Полоса прогресса по всей ширине верхнего края плеера (как в десктопной ЯМ) -->
-  <div class="top-progress">
-    <div class="top-prog-fill" style="width: {progressPct}%;">
-      <span class="top-prog-thumb"></span>
-    </div>
-    <input
-      type="range"
-      min="0"
-      max={Math.max(1, duration)}
-      step="0.2"
-      value={progress}
-      oninput={onSeekInput}
-      onchange={onSeekCommit}
-      class="top-prog-input"
-      aria-label="Перемотка"
-    />
-  </div>
-
   <div class="bar-body">
     <div class="left-info">
       {#if track}
@@ -396,10 +378,25 @@
         </button>
       </div>
 
-      <div class="time-readout">
-        <span>{formatTime(progress)}</span>
-        <span class="sep">/</span>
-        <span>{formatTime(duration)}</span>
+      <div class="air-timeline">
+        <span class="air-time">{formatTime(progress)}</span>
+        <div class="air-scrub">
+          <div class="air-scrub-fill" style="width: {progressPct}%;">
+            <span class="air-scrub-thumb"></span>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max={Math.max(1, duration)}
+            step="0.2"
+            value={progress}
+            oninput={onSeekInput}
+            onchange={onSeekCommit}
+            class="air-scrub-input"
+            aria-label="Перемотка"
+          />
+        </div>
+        <span class="air-time">{formatTime(duration)}</span>
       </div>
     </div>
 
@@ -553,7 +550,7 @@
     overflow: visible;
     width: 100%;
     margin: 0 auto;
-    height: 84px;
+    height: 90px;
     flex-shrink: 0;
     border-radius: 26px;
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -589,7 +586,7 @@
     color: #131316;
   }
   :global(html[data-air-theme="light"]) .playerbar .artist,
-  :global(html[data-air-theme="light"]) .playerbar .time-readout {
+  :global(html[data-air-theme="light"]) .playerbar .air-time {
     color: #69696f;
   }
 
@@ -621,70 +618,16 @@
     background: linear-gradient(90deg, rgba(var(--dw-a), 0.18), rgba(var(--dw-a), 0.85) 85%, rgba(var(--dw-b), 1));
   }
 
-  /* Верхняя полоса прогресса внутри скруглённых границ плеера */
-  .top-progress {
-    position: relative;
-    margin: 0 22px;
-    width: calc(100% - 44px);
-    height: 4px;
-    border-radius: 99px;
-    background: rgba(137, 137, 155, 0.26);
-    z-index: 5;
-    cursor: pointer;
-    transition: height 0.15s ease, background-color 0.15s ease;
-    flex-shrink: 0;
-  }
-
-  .top-progress:hover {
-    height: 6px;
-    background: rgba(137, 137, 155, 0.36);
-  }
-
-  .top-prog-fill {
-    position: relative;
-    height: 100%;
-    border-radius: 99px;
-    background: linear-gradient(90deg, #526eff, #a1ccff);
-    pointer-events: none;
-  }
-
-  .top-prog-thumb {
-    position: absolute;
-    right: -5px;
-    top: 50%;
-    transform: translateY(-50%) scale(0);
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    background: #d3dfff;
-    box-shadow: 0 0 10px #7191ff;
-    transition: transform 0.14s ease;
-  }
-
-  .top-progress:hover .top-prog-thumb {
-    transform: translateY(-50%) scale(1);
-  }
-
-  .top-prog-input {
-    position: absolute;
-    inset: -6px 0 -2px 0;
-    width: 100%;
-    height: auto;
-    opacity: 0;
-    cursor: pointer;
-    margin: 0;
-  }
-
   .bar-body {
     position: relative;
     z-index: 1;
     flex: 1;
     min-height: 0;
-    padding: 4px 18px 10px;
+    padding: 8px 20px;
     display: grid;
-    grid-template-columns: minmax(120px, 1fr) auto minmax(max-content, 1fr);
+    grid-template-columns: minmax(140px, 1fr) minmax(260px, 1.45fr) minmax(max-content, 1fr);
     align-items: center;
-    gap: 14px;
+    gap: 16px;
   }
 
   .pb-more-wrap {
@@ -742,16 +685,16 @@
 
   .cover-wrap {
     position: relative;
-    width: 48px;
-    height: 48px;
-    border-radius: 9px;
+    width: 56px;
+    height: 56px;
+    border-radius: 15px;
     overflow: hidden;
     border: none;
     padding: 0;
     background: rgba(255, 255, 255, 0.08);
     cursor: pointer;
     flex-shrink: 0;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
     transition: transform 0.07s linear;
   }
 
@@ -896,15 +839,18 @@
   .center-controls {
     position: relative;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 6px;
     height: 100%;
+    width: 100%;
   }
 
   .transport {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 14px;
   }
 
   .play-btn {
@@ -940,24 +886,70 @@
     cursor: default;
   }
 
-  .time-readout {
-    position: absolute;
-    bottom: -4px;
-    left: 50%;
-    transform: translateX(-50%);
+  .air-timeline {
+    width: 100%;
+    max-width: 520px;
     display: flex;
     align-items: center;
-    gap: 4px;
-    font-size: 9.5px;
-    line-height: 1;
-    color: rgba(255, 255, 255, 0.5);
+    gap: 11px;
+  }
+
+  .air-time {
+    font: 11.5px Consolas, monospace;
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    min-width: 36px;
+    text-align: center;
     pointer-events: none;
   }
 
-  .time-readout .sep {
-    opacity: 0.5;
+  .air-scrub {
+    position: relative;
+    flex: 1;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(137, 137, 155, 0.28);
+    cursor: pointer;
+    transition: height 0.14s ease;
+  }
+
+  .air-scrub:hover {
+    height: 6px;
+  }
+
+  .air-scrub-fill {
+    position: relative;
+    height: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #526eff, #a1ccff);
+    pointer-events: none;
+  }
+
+  .air-scrub-thumb {
+    position: absolute;
+    right: -5px;
+    top: 50%;
+    transform: translateY(-50%) scale(0.85);
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #d3dfff;
+    box-shadow: 0 0 9px #7191ff;
+    transition: transform 0.14s ease;
+  }
+
+  .air-scrub:hover .air-scrub-thumb {
+    transform: translateY(-50%) scale(1.15);
+  }
+
+  .air-scrub-input {
+    position: absolute;
+    inset: -7px 0;
+    width: 100%;
+    height: auto;
+    opacity: 0;
+    cursor: pointer;
+    margin: 0;
   }
 
   .slider {
