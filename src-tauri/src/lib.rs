@@ -4733,6 +4733,9 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
         setTimeout(tryGrab, 1200);
       })();
     "#;
+    let handled = Arc::new(AtomicBool::new(false));
+    let handled_nav = handled.clone();
+    let app_h2 = app.clone();
     tauri::WebviewWindowBuilder::new(&app, "vk-auth", tauri::WebviewUrl::External(parsed))
         .title("Вход в VK Музыку — Volna")
         .inner_size(940.0, 720.0)
@@ -4743,6 +4746,9 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
             if s.starts_with("https://volna.local/vk-token") {
                 for (k, v) in url.query_pairs() {
                     if k == "token" && !v.trim().is_empty() {
+                        if handled_nav.swap(true, Ordering::SeqCst) {
+                            return false;
+                        }
                         let tok = v.trim().to_string();
                         let st: State<'_, AppState> = app_h.state();
                         let mut vk_cookies_hdr = String::new();
@@ -4771,7 +4777,7 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
                         *st.vk_liked_cache.lock().unwrap() = None;
                         let _ = app_h.emit("vk-auth-done", serde_json::json!({ "token": tok }));
                         if let Some(w) = app_h.get_webview_window("vk-auth") {
-                            let _ = w.close();
+                            let _ = w.destroy();
                         }
                         return false;
                     }
@@ -4781,6 +4787,102 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
         })
         .build()
         .map_err(|e| e.to_string())?;
+
+    let handled_poll = handled.clone();
+    tauri::async_runtime::spawn(async move {
+        let web_client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_default();
+        for _ in 0..240 {
+            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+            if handled_poll.load(Ordering::SeqCst) {
+                break;
+            }
+            let Some(w) = app_h2.get_webview_window("vk-auth") else {
+                break;
+            };
+            let Ok(list) = w.cookies() else { continue; };
+            let mut ru_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+            let mut com_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+            let mut all_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+            let mut has_sid = false;
+            for c in list {
+                let val = c.value().trim();
+                if val.is_empty() {
+                    continue;
+                }
+                let dom = c.domain().unwrap_or("").to_ascii_lowercase();
+                if !dom.ends_with("vk.ru") && !dom.ends_with("vk.com") {
+                    continue;
+                }
+                let name = c.name().to_string();
+                if matches!(name.as_str(), "remixsid" | "remixdsid" | "remixnsid") {
+                    has_sid = true;
+                }
+                if dom.ends_with("vk.ru") {
+                    ru_map.entry(name.clone()).or_insert_with(|| val.to_string());
+                } else {
+                    com_map.entry(name.clone()).or_insert_with(|| val.to_string());
+                }
+                all_map.entry(name).or_insert_with(|| val.to_string());
+            }
+            if !has_sid || all_map.is_empty() {
+                continue;
+            }
+            let build_hdr = |m: &std::collections::HashMap<String, String>| -> String {
+                m.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+            };
+            let all_hdr = build_hdr(&all_map);
+            let ru_hdr = if ru_map.is_empty() { all_hdr.clone() } else { build_hdr(&ru_map) };
+            let com_hdr = if com_map.is_empty() { all_hdr.clone() } else { build_hdr(&com_map) };
+
+            for (login_url, origin, referer, hdr) in [
+                ("https://login.vk.ru/?act=web_token&v=1&app_id=6287487", "https://vk.ru", "https://vk.ru/", &ru_hdr),
+                ("https://login.vk.com/?act=web_token&v=1&app_id=6287487", "https://vk.com", "https://vk.com/", &com_hdr),
+            ] {
+                if hdr.is_empty() || handled_poll.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let Ok(resp) = web_client
+                    .post(login_url)
+                    .header("Cookie", hdr)
+                    .header("Origin", origin)
+                    .header("Referer", referer)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .header("User-Agent", vkmusic::VK_WEB_UA)
+                    .body("version=1&app_id=6287487")
+                    .send()
+                    .await
+                else {
+                    continue;
+                };
+                let json: serde_json::Value = resp.json().await.unwrap_or_default();
+                let tok = json
+                    .pointer("/data/access_token")
+                    .or_else(|| json.get("access_token"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                if tok.len() > 20 && !handled_poll.swap(true, Ordering::SeqCst) {
+                    let st: State<'_, AppState> = app_h2.state();
+                    {
+                        let mut s_guard = st.settings.lock().unwrap();
+                        s_guard.vk_token = tok.clone();
+                        s_guard.vk_cookies = hdr.clone();
+                        let _ = st.db.save_settings(&s_guard);
+                    }
+                    *st.vk_liked_cache.lock().unwrap() = None;
+                    let _ = app_h2.emit("vk-auth-done", serde_json::json!({ "token": tok }));
+                    if let Some(win) = app_h2.get_webview_window("vk-auth") {
+                        let _ = win.destroy();
+                    }
+                    return;
+                }
+            }
+        }
+    });
     Ok(())
 }
 
