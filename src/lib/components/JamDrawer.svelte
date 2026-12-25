@@ -1,12 +1,25 @@
 <script lang="ts">
-  import { X, Radio, Copy, LogOut, Users, MessageCircle, Send, Mic, MicOff, ListMusic, Plus, Trash2 } from 'lucide-svelte';
+  import { X, Radio, Copy, LogOut, Users, MessageCircle, Send, Mic, MicOff, ListMusic, Plus, Trash2, UserPlus, ChevronDown } from 'lucide-svelte';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { cloud } from '../stores/cloud.svelte';
   import { player } from '../stores/player.svelte';
 
   let chatInput = $state('');
   let joinInput = $state('');
+  let inviteOpen = $state(false);
   let chatFeed: HTMLDivElement | undefined = $state();
+
+  const invitableFriends = $derived.by(() => {
+    const memberIds = new Set(cloud.jamMembers.map((m) => m.id).filter(Boolean));
+    const memberNames = new Set(
+      cloud.jamMembers.map((m) => m.name.trim().toLowerCase()).filter(Boolean)
+    );
+    return cloud.friends.filter((f) => {
+      if (f.id && memberIds.has(f.id)) return false;
+      if (f.username && memberNames.has(f.username.trim().toLowerCase())) return false;
+      return true;
+    });
+  });
 
   $effect(() => {
     const _len = cloud.jamMessages.length;
@@ -214,14 +227,18 @@
 
     {#if cloud.jamActiveTab === 'members'}
       {#if cloud.jamIsHost}
-        <label class="jd-check">
-          <input
-            type="checkbox"
-            checked={cloud.jamAllowGuestsControl}
-            onchange={(e) => cloud.setJamGuestControl(e.currentTarget.checked)}
-          />
+        <button
+          type="button"
+          class="jd-toggle-row"
+          role="switch"
+          aria-checked={cloud.jamAllowGuestsControl}
+          onclick={() => cloud.setJamGuestControl(!cloud.jamAllowGuestsControl)}
+        >
           <span>Гости могут управлять плеером</span>
-        </label>
+          <span class="jd-switch" class:on={cloud.jamAllowGuestsControl}>
+            <span class="jd-knob"></span>
+          </span>
+        </button>
       {/if}
 
       <div class="jd-sec">
@@ -253,25 +270,45 @@
       </div>
 
       {#if cloud.friends.length > 0}
-        <div class="jd-sec jd-friends-sec">
-          <div class="jd-lbl">ПОЗВАТЬ ДРУЗЕЙ</div>
-          <div class="jd-members">
-            {#each cloud.friends as f (f.id)}
-              {@const isOn = !!(cloud.onlineMap[f.id]?.online || f.online)}
-              <div class="jd-mem">
-                <span class="jd-fname">
-                  <span class="jd-dot" class:on={isOn}></span>
-                  <span class="jd-fname-txt">{f.username}</span>
-                </span>
-                <button type="button" class="jd-btn" onclick={() => cloud.inviteFriendToJam(f.id, f.username)}>
-                  Позвать
-                </button>
-              </div>
-            {/each}
-          </div>
+        <div class="jd-invite-wrap">
+          <button
+            type="button"
+            class="jd-invite-toggle"
+            class:open={inviteOpen}
+            onclick={() => (inviteOpen = !inviteOpen)}
+          >
+            <span class="jd-invite-lbl">
+              <UserPlus size={13} />
+              Позвать друзей
+              {#if invitableFriends.length > 0}
+                <span class="jd-invite-cnt">{invitableFriends.length}</span>
+              {/if}
+            </span>
+            <ChevronDown size={14} class="jd-chev" />
+          </button>
+          {#if inviteOpen}
+            <div class="jd-invite-list">
+              {#if invitableFriends.length === 0}
+                <div class="jd-invite-empty">Все друзья уже в комнате</div>
+              {:else}
+                {#each invitableFriends as f (f.id)}
+                  {@const isOn = !!(cloud.onlineMap[f.id]?.online || f.online)}
+                  <div class="jd-mem">
+                    <span class="jd-fname">
+                      <span class="jd-dot" class:on={isOn}></span>
+                      <span class="jd-fname-txt">{f.username}</span>
+                    </span>
+                    <button type="button" class="jd-btn" onclick={() => cloud.inviteFriendToJam(f.id, f.username)}>
+                      Позвать
+                    </button>
+                  </div>
+                {/each}
+              {/if}
+            </div>
+          {/if}
         </div>
       {/if}
-    {:else}
+    {:else if cloud.jamActiveTab === 'chat'}
       <div class="jd-chat-wrap">
         <div class="jd-chat-feed" bind:this={chatFeed}>
           {#if cloud.jamMessages.length === 0}
@@ -426,7 +463,54 @@
   .jd-now-info { min-width: 0; flex: 1; }
   .jd-now-title { font-size: 12.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .jd-now-art { font-size: 11px; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .jd-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255,255,255,0.85); cursor: pointer; }
+  .jd-toggle-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 11px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.045);
+    color: rgba(255, 255, 255, 0.88);
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .jd-toggle-row:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  .jd-switch {
+    position: relative;
+    width: 34px;
+    height: 19px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    flex-shrink: 0;
+    transition: background-color 0.18s ease;
+  }
+  .jd-switch.on {
+    background: rgb(var(--dw-a));
+  }
+  .jd-knob {
+    position: absolute;
+    top: 2.5px;
+    left: 2.5px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    transition: transform 0.18s ease;
+  }
+  .jd-switch.on .jd-knob {
+    transform: translateX(15px);
+  }
   .jd-sec { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
   .jd-members { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; padding-right: 2px; }
   .jd-mem {
@@ -441,13 +525,65 @@
     background: rgba(239,68,68,0.16); color: #fca5a5; font-size: 10px; font-weight: 800;
     cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0;
   }
-  .jd-friends-sec { flex: 0 1 168px; min-height: 76px; }
+  .jd-invite-wrap { display: flex; flex-direction: column; gap: 7px; flex-shrink: 0; }
+  .jd-invite-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 11px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+  .jd-invite-toggle:hover { background: rgba(255, 255, 255, 0.11); }
+  .jd-invite-lbl { display: inline-flex; align-items: center; gap: 6px; }
+  .jd-invite-cnt {
+    min-width: 17px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(var(--dw-a), 0.75);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .jd-invite-toggle :global(.jd-chev) {
+    transition: transform 0.18s ease;
+    opacity: 0.75;
+  }
+  .jd-invite-toggle.open :global(.jd-chev) {
+    transform: rotate(180deg);
+  }
+  .jd-invite-list {
+    max-height: 150px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-right: 2px;
+  }
+  .jd-invite-empty {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.5);
+    text-align: center;
+    padding: 8px 6px;
+  }
   .jd-fname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
   .jd-fname-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .jd-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.22); flex-shrink: 0; }
   .jd-dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
   .jd-tabs {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
     padding: 4px; border-radius: 12px; background: rgba(255,255,255,0.05);
   }
   .jd-tab {
