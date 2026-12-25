@@ -3576,7 +3576,7 @@ async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Re
 #[tauri::command]
 async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
     let tok = state.settings.lock().unwrap().vk_token.clone();
-    vkmusic::get_liked_tracks(&state.ym_client, &tok, 100).await
+    vkmusic::get_liked_tracks(&state.ym_client, &tok, 5000).await
 }
 
 #[tauri::command]

@@ -102,27 +102,58 @@ pub async fn get_liked_tracks(
     if tok.is_empty() {
         return Ok(Vec::new());
     }
-    let resp = client
-        .get(format!("{VK_API_BASE}/audio.get"))
-        .header("User-Agent", VK_WEB_UA)
-        .header("Origin", "https://vk.com")
-        .header("Referer", "https://vk.com/")
-        .query(&[
-            ("access_token", tok),
-            ("v", VK_API_VER),
-            ("count", &limit.to_string()),
-        ])
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let json: Value = resp.json().await.map_err(|e| e.to_string())?;
-    if let Some(err) = json.pointer("/error/error_msg").and_then(|v| v.as_str()) {
-        return Err(format!("VK API: {err}"));
+    let mut all: Vec<Track> = Vec::new();
+    let mut offset: usize = 0;
+    let page_size: usize = 200;
+
+    while all.len() < limit {
+        let count = page_size.min(limit - all.len());
+        let resp = client
+            .get(format!("{VK_API_BASE}/audio.get"))
+            .header("User-Agent", VK_WEB_UA)
+            .header("Origin", "https://vk.com")
+            .header("Referer", "https://vk.com/")
+            .query(&[
+                ("access_token", tok),
+                ("v", VK_API_VER),
+                ("count", &count.to_string()),
+                ("offset", &offset.to_string()),
+            ])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+        if let Some(err) = json.pointer("/error/error_msg").and_then(|v| v.as_str()) {
+            if !all.is_empty() {
+                break;
+            }
+            return Err(format!("VK API: {err}"));
+        }
+        let total = json
+            .pointer("/response/count")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as usize);
+        let items = json
+            .pointer("/response/items")
+            .and_then(|v| v.as_array())
+            .map(|a| a.as_slice())
+            .unwrap_or(&[]);
+        if items.is_empty() {
+            break;
+        }
+        let fetched_raw = items.len();
+        all.extend(parse_vk_items(items));
+        offset += fetched_raw;
+        if let Some(t) = total {
+            if offset >= t {
+                break;
+            }
+        }
+        if fetched_raw < count || all.len() >= limit {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
     }
-    let items = json
-        .pointer("/response/items")
-        .and_then(|v| v.as_array())
-        .map(|a| a.as_slice())
-        .unwrap_or(&[]);
-    Ok(parse_vk_items(items))
+
+    Ok(all)
 }
