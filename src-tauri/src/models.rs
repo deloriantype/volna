@@ -244,6 +244,12 @@ pub struct AppSettings {
     pub yandex_token: String,
     #[serde(default)]
     pub vk_token: String,
+    #[serde(default)]
+    pub ytmusic_standalone: bool,
+    #[serde(default)]
+    pub ytmusic_cookies: String,
+    #[serde(default)]
+    pub ytmusic_account: String,
     pub soundcloud_client_id: String,
     pub soundcloud_oauth_token: String,
     #[serde(default)]
@@ -364,6 +370,9 @@ impl Default for AppSettings {
         Self {
             yandex_token: String::new(),
             vk_token: String::new(),
+            ytmusic_standalone: false,
+            ytmusic_cookies: String::new(),
+            ytmusic_account: String::new(),
             soundcloud_client_id: String::new(),
             soundcloud_oauth_token: String::new(),
             soundcloud_cookies: String::new(),

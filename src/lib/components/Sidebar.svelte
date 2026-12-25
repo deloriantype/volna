@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, Users, Radio, Bug } from 'lucide-svelte';
-  import { player, formatDurationReadable } from '../stores/player.svelte';
+  import { Search, Home, Library, Heart, Flame, Disc, Settings, User, ShieldCheck, Users, Radio, Bug } from 'lucide-svelte';
+  import { player } from '../stores/player.svelte';
   import { cloud } from '../stores/cloud.svelte';
   import { thumbCover } from '../utils/covers';
 
@@ -220,16 +220,6 @@
   </div>
 
   <div class="sidebar-footer">
-    {#if player.addons.ym_time.enabled}
-      <div class="time-card" title="YandexMusicTime — время прослушивания">
-        <div class="time-row">
-          <Clock size={14} />
-          <span>Сегодня: <b>{formatDurationReadable(player.stats.today_seconds)}</b></span>
-        </div>
-        <div class="time-sub">Всего: {formatDurationReadable(player.stats.total_seconds)}</div>
-      </div>
-    {/if}
-
     <button
       class="dpi-pill"
       class:on={player.settings?.dpi_bypass_enabled ?? true}

@@ -29,6 +29,20 @@
   --volna-tracking: -0.02em;
 }
 
+:root[data-air-theme="adaptive"] {
+  --bg: rgba(7, 8, 13, 0.56);
+  --bg-elevated: #111219;
+  --surface: rgba(18, 19, 28, 0.72);
+  --surface-hover: rgba(28, 30, 44, 0.86);
+  --glass: rgba(255, 255, 255, 0.06);
+  --line: rgba(255, 255, 255, 0.10);
+  --ink: #f7f7fa;
+  --muted: #a0a2b0;
+  --accent: rgb(var(--dw-b));
+  --accent-bright: rgb(var(--dw-b));
+  --accent-deep: rgb(var(--dw-a));
+}
+
 :root[data-air-theme="pearl"],
 :root[data-air-theme="light"] {
   --bg: #f6f5f4;
@@ -117,7 +131,7 @@ h1, h2, h3 {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
+  background: #060609;
   color: var(--ink);
   border-radius: 14px;
   border: none;

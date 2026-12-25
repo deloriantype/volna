@@ -324,9 +324,11 @@
       <button class:active={filter === 'soundcloud'} onclick={() => (filter = 'soundcloud')}>
         SoundCloud ({scTracks.length})
       </button>
-      <button class:active={filter === 'youtube'} onclick={() => (filter = 'youtube')}>
-        YouTube ({ytTracks.length})
-      </button>
+      {#if ytTracks.length > 0 || player.settings?.ytmusic_standalone || !!player.settings?.ytmusic_account}
+        <button class:active={filter === 'youtube'} onclick={() => (filter = 'youtube')}>
+          YouTube ({ytTracks.length})
+        </button>
+      {/if}
       {#if vkTracks.length > 0 || player.settings?.vk_token?.trim()}
         <button class:active={filter === 'vk'} onclick={() => (filter = 'vk')}>
           VK ({vkTracks.length})

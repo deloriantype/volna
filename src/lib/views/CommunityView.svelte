@@ -630,6 +630,10 @@
               <h1>{cloud.user.username}</h1>
             </button>
             <div class="u-sub">Volna ID подключён • синхронизация ачивок, лайков и плейлистов</div>
+            <div class="u-listen-stat" title="Время прослушивания">
+              <Clock size={12} />
+              <span>Сегодня: <b>{formatDurationReadable(player.stats.today_seconds)}</b> · Всего: <b>{formatDurationReadable(player.stats.total_seconds)}</b></span>
+            </div>
             {#if (cloud.user.custom_badges?.length ?? 0) > 0 || resolveEquipped(achievements.equipped.length ? achievements.equipped : cloud.user.equipped_badges).length > 0}
               <div class="badges-row">
                 {#each cloud.user.custom_badges ?? [] as cb}
@@ -1394,7 +1398,20 @@
   .hero-left { flex: 1; min-width: 280px; display: flex; flex-direction: column; gap: 8px; }
   .kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: rgb(var(--dw-b)); }
   h1 { margin: 0; font-size: 28px; font-weight: 900; }
-  .u-sub { font-size: 13px; color: rgba(255,255,255,0.68); line-height: 1.45; }
+  .u-sub { font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .u-listen-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--glass);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .u-listen-stat b { color: var(--ink); }
   .user-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .user-btns { display: flex; gap: 6px; flex-wrap: wrap; }
   .u-av {

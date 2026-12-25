@@ -10,9 +10,10 @@ import {
   type AddonsConfig,
 } from './addons';
 
-export type AirThemeId = 'obsidian' | 'pearl' | 'cobalt' | 'sakura' | 'emerald';
+export type AirThemeId = 'adaptive' | 'obsidian' | 'pearl' | 'cobalt' | 'sakura' | 'emerald';
 
 export const AIR_THEMES: { id: AirThemeId; name: string; desc: string; swatch: string; mode: 'dark' | 'light' }[] = [
+  { id: 'adaptive', name: 'Адаптивная', desc: 'Подстраивается под цвета обложки трека', swatch: 'linear-gradient(135deg, #6c86ff, #ec4899)', mode: 'dark' },
   { id: 'obsidian', name: 'Obsidian Air', desc: 'Глубокий тёмный неон и кобальт', swatch: '#030304', mode: 'dark' },
   { id: 'pearl', name: 'Pearl Air', desc: 'Светлая студийная бумага', swatch: '#f6f5f4', mode: 'light' },
   { id: 'cobalt', name: 'Midnight Cobalt', desc: 'Ночной сапфир и синий градиент', swatch: '#070b1a', mode: 'dark' },
@@ -186,6 +187,9 @@ export interface HotkeysConfig {
 export interface AppSettings {
   yandex_token: string;
   vk_token?: string;
+  ytmusic_standalone?: boolean;
+  ytmusic_cookies?: string;
+  ytmusic_account?: string;
   soundcloud_client_id: string;
   soundcloud_oauth_token: string;
   soundcloud_cookies?: string;
@@ -361,10 +365,10 @@ class PlayerStore {
 
   activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'>('wave');
   globalSearchQuery = $state<string>('');
-  airTheme = $state<AirThemeId>('obsidian');
+  airTheme = $state<AirThemeId>('adaptive');
   collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements'>('overview');
   upNext = $state<Track[]>([]);
-  settingsInitialTab = $state<'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates'>('addons');
+  settingsInitialTab = $state<'addons' | 'skins' | 'features' | 'accounts' | 'hotkeys' | 'updates'>('addons');
   skin = $state<'apple-dark' | 'apple-light' | 'persona-dark' | 'persona-light'>('apple-dark');
   selectedAlbumId = $state<string | null>(null);
   selectedArtist = $state<{ source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null>(null);
@@ -470,7 +474,13 @@ class PlayerStore {
 
   setAirTheme(theme: AirThemeId | 'dark' | 'light') {
     const mapped: AirThemeId =
-      theme === 'dark' ? 'obsidian' : theme === 'light' ? 'pearl' : theme;
+      theme === 'dark'
+        ? 'obsidian'
+        : theme === 'light'
+          ? 'pearl'
+          : AIR_THEMES.some((t) => t.id === theme)
+            ? theme
+            : 'adaptive';
     this.airTheme = mapped;
     try {
       localStorage.setItem('volna_air_theme', mapped);
@@ -506,9 +516,9 @@ class PlayerStore {
     this.initialized = true;
     try {
       const savedAir = localStorage.getItem('volna_air_theme') as AirThemeId | 'dark' | 'light' | null;
-      this.setAirTheme(savedAir ?? 'obsidian');
+      this.setAirTheme(savedAir ?? 'adaptive');
     } catch {
-      this.setAirTheme('obsidian');
+      this.setAirTheme('adaptive');
     }
     try {
       const savedSkin = localStorage.getItem('volna-skin') as typeof this.skin | null;
@@ -684,6 +694,24 @@ class PlayerStore {
 
     await listen<string>('spotify-auth-error', (ev) => {
       this.showToast(`Ошибка входа Spotify: ${ev.payload}`);
+    });
+
+    await listen<{ token: string }>('vk-auth-done', (ev) => {
+      if (this.settings) {
+        this.settings = { ...this.settings, vk_token: ev.payload.token };
+      }
+      this.showToast('VK Музыка подключена!');
+    });
+
+    await listen<{ account: string }>('ytmusic-auth-done', (ev) => {
+      if (this.settings) {
+        this.settings = {
+          ...this.settings,
+          ytmusic_standalone: true,
+          ytmusic_account: ev.payload.account || 'YouTube Music',
+        };
+      }
+      this.showToast('YouTube Music подключён!');
     });
 
     await listen<Partial<AppSettings>>('spotify-settings-updated', (ev) => {
@@ -1002,7 +1030,7 @@ class PlayerStore {
     this.navigate('collection', { sub, playlist: null });
   }
 
-  openSettings(tab: 'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates' = 'addons') {
+  openSettings(tab: 'addons' | 'skins' | 'features' | 'accounts' | 'hotkeys' | 'updates' = 'addons') {
     this.settingsInitialTab = tab;
     this.settingsOpen = true;
   }

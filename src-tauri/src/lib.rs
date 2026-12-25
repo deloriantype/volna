@@ -1567,10 +1567,19 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         .unwrap_or_default()
     };
 
-    let yt_fut = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        ytmusic::search_tracks(&sp_client, &query, 15),
-    );
+    let yt_enabled = settings.ytmusic_standalone || !settings.ytmusic_account.trim().is_empty();
+    let yt_fut = async {
+        if !yt_enabled {
+            return Ok(Vec::new());
+        }
+        tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            ytmusic::search_tracks(&sp_client, &query, 15),
+        )
+        .await
+        .map_err(|_| "timeout".to_string())
+        .and_then(|r| r)
+    };
     let vk_fut = tokio::time::timeout(
         std::time::Duration::from_secs(4),
         vkmusic::search_tracks(&state.ym_client, &settings.vk_token, &query, 15),
@@ -1592,7 +1601,7 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
     let soundcloud_artists = sc_art_res.ok().and_then(|r| r.ok()).unwrap_or_default();
     let (spotify_tracks, spotify_error) = sp_res.ok().unwrap_or((Vec::new(), None));
     let spotify_artists = spotify_artists.ok().unwrap_or_default();
-    let youtube_tracks = yt_res.ok().and_then(|r| r.ok()).unwrap_or_default();
+    let youtube_tracks = yt_res.unwrap_or_default();
     let vk_tracks = vk_res.ok().and_then(|r| r.ok()).unwrap_or_default();
 
     enrich_tracks(&state, &settings, &mut yandex_tracks).await;
@@ -4030,6 +4039,107 @@ async fn complete_browser_auth(
 static YM_DEVICE_AUTH_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
+async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("vk-auth") {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+    let auth_url = "https://oauth.vk.com/authorize?client_id=2685278&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&v=5.131";
+    let parsed: tauri::Url = auth_url.parse().map_err(|e| format!("{e}"))?;
+    let app_h = app.clone();
+    tauri::WebviewWindowBuilder::new(&app, "vk-auth", tauri::WebviewUrl::External(parsed))
+        .title("Вход в VK Музыку — Volna")
+        .inner_size(540.0, 680.0)
+        .resizable(true)
+        .on_navigation(move |url| {
+            let s = url.as_str();
+            if s.contains("access_token=") {
+                let frag = url.fragment().unwrap_or("");
+                let q = url.query().unwrap_or("");
+                let combined = format!("{frag}&{q}");
+                for pair in combined.split('&') {
+                    if let Some((k, v)) = pair.split_once('=') {
+                        if k == "access_token" && !v.trim().is_empty() {
+                            let tok = v.trim().to_string();
+                            let st: State<'_, AppState> = app_h.state();
+                            {
+                                let mut s_guard = st.settings.lock().unwrap();
+                                s_guard.vk_token = tok.clone();
+                                let _ = st.db.save_settings(&s_guard);
+                            }
+                            let _ = app_h.emit("vk-auth-done", serde_json::json!({ "token": tok }));
+                            if let Some(w) = app_h.get_webview_window("vk-auth") {
+                                let _ = w.close();
+                            }
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_ytmusic_auth(app: AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("ytmusic-auth") {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+    let parsed: tauri::Url = "https://music.youtube.com".parse().map_err(|e| format!("{e}"))?;
+    let app_h = app.clone();
+    let init_js = r#"
+      (function(){
+        const injectBar = () => {
+          if (document.getElementById('volna-yt-bar')) return;
+          const bar = document.createElement('div');
+          bar.id = 'volna-yt-bar';
+          bar.style.cssText = 'position:fixed;top:10px;right:14px;z-index:999999;display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;background:#161822;color:#fff;font:600 12.5px Segoe UI,sans-serif;border:1px solid rgba(255,255,255,0.2);box-shadow:0 10px 28px rgba(0,0,0,0.55)';
+          bar.innerHTML = '<span>Войдите в Google и нажмите:</span>';
+          const btn = document.createElement('button');
+          btn.textContent = 'Готово — подключить';
+          btn.style.cssText = 'padding:6px 12px;border-radius:999px;border:none;background:#526eff;color:#fff;font:700 12px Segoe UI,sans-serif;cursor:pointer';
+          btn.onclick = () => { location.href = 'https://volna.local/ytmusic-done'; };
+          bar.appendChild(btn);
+          document.body && document.body.appendChild(bar);
+        };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectBar);
+        else injectBar();
+        setInterval(injectBar, 1500);
+      })();
+    "#;
+    tauri::WebviewWindowBuilder::new(&app, "ytmusic-auth", tauri::WebviewUrl::External(parsed))
+        .title("Вход в YouTube Music — Volna")
+        .inner_size(920.0, 720.0)
+        .resizable(true)
+        .initialization_script(init_js)
+        .on_navigation(move |url| {
+            let s = url.as_str();
+            if s.starts_with("https://volna.local/ytmusic-done") {
+                let st: State<'_, AppState> = app_h.state();
+                {
+                    let mut s_guard = st.settings.lock().unwrap();
+                    s_guard.ytmusic_standalone = true;
+                    s_guard.ytmusic_account = "YouTube Music".to_string();
+                    let _ = st.db.save_settings(&s_guard);
+                }
+                let _ = app_h.emit("ytmusic-auth-done", serde_json::json!({ "account": "YouTube Music" }));
+                if let Some(w) = app_h.get_webview_window("ytmusic-auth") {
+                    let _ = w.close();
+                }
+                return false;
+            }
+            true
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 async fn open_yandex_auth(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -4369,6 +4479,21 @@ fn decrypt_chromium_cookie_val(plain: &str, enc: &[u8], master_key: Option<&[u8]
 }
 
 #[cfg(target_os = "windows")]
+fn copy_file_shared(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    use std::io::{Read, Write};
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut f_in = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x7) // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+        .open(src)?;
+    let mut buf = Vec::new();
+    f_in.read_to_end(&mut buf)?;
+    let mut f_out = std::fs::File::create(dst)?;
+    f_out.write_all(&buf)?;
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 fn read_chromium_cookies_for_host(host_like: &str) -> Vec<(String, String, String)> {
     use base64::Engine as _;
     let mut results = Vec::new();
@@ -4383,9 +4508,17 @@ fn read_chromium_cookies_for_host(host_like: &str) -> Vec<(String, String, Strin
             .and_then(|raw| raw.strip_prefix(b"DPAPI").map(|s| s.to_vec()))
             .and_then(|enc| dpapi_unprotect(&enc));
 
+        let mut profile_dirs = vec![root.clone(), root.join("Default")];
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            for ent in entries.flatten() {
+                let name = ent.file_name().to_string_lossy().to_string();
+                if name.starts_with("Profile ") && ent.path().is_dir() {
+                    profile_dirs.push(ent.path());
+                }
+            }
+        }
         let mut cookie_dbs = Vec::new();
-        for prof in ["Default", "Profile 1", "Profile 2", "Profile 3", "."] {
-            let base = if prof == "." { root.clone() } else { root.join(prof) };
+        for base in profile_dirs {
             for sub in [&["Network", "Cookies"][..], &["Cookies"][..]] {
                 let mut cp = base.clone();
                 for s in sub {
@@ -4398,8 +4531,18 @@ fn read_chromium_cookies_for_host(host_like: &str) -> Vec<(String, String, Strin
         }
         for (c_idx, db_path) in cookie_dbs.into_iter().enumerate() {
             let tmp = std::env::temp_dir().join(format!("volna-chr-{pid}-{r_idx}-{c_idx}.sqlite"));
-            if std::fs::copy(&db_path, &tmp).is_err() {
+            let wal_src = db_path.with_file_name("Cookies-wal");
+            let shm_src = db_path.with_file_name("Cookies-shm");
+            let wal_tmp = tmp.with_file_name(format!("volna-chr-{pid}-{r_idx}-{c_idx}.sqlite-wal"));
+            let shm_tmp = tmp.with_file_name(format!("volna-chr-{pid}-{r_idx}-{c_idx}.sqlite-shm"));
+            if copy_file_shared(&db_path, &tmp).is_err() {
                 continue;
+            }
+            if wal_src.exists() {
+                let _ = copy_file_shared(&wal_src, &wal_tmp);
+            }
+            if shm_src.exists() {
+                let _ = copy_file_shared(&shm_src, &shm_tmp);
             }
             if let Ok(conn) = rusqlite::Connection::open(&tmp) {
                 if let Ok(mut stmt) = conn.prepare(
@@ -4423,6 +4566,8 @@ fn read_chromium_cookies_for_host(host_like: &str) -> Vec<(String, String, Strin
                 }
             }
             let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::remove_file(&wal_tmp);
+            let _ = std::fs::remove_file(&shm_tmp);
         }
     }
     results
@@ -8156,6 +8301,8 @@ pub fn run() {
             sync_cloud_stats,
             discover_sc_client_id,
             open_yandex_auth,
+            open_vk_auth,
+            open_ytmusic_auth,
             logout_yandex,
             open_soundcloud_auth,
             import_soundcloud_from_browser,
