@@ -5,7 +5,7 @@
   const dw = $derived(player.addons.drainwave);
   const isPersona = $derived(player.skin.startsWith('persona'));
   const isLight = $derived(player.skin.endsWith('light'));
-  const wantAppBg = $derived((dw.enabled && dw.appBg) || player.airTheme === 'adaptive');
+  const wantAppBg = $derived((dw.enabled && dw.appBg) || player.airTheme === 'adaptive' || player.airTheme === 'classic');
   const hasAppBg = $derived(!!(wantAppBg && player.currentTrack?.cover_url));
 
   let glCanvas: HTMLCanvasElement;
@@ -19,7 +19,7 @@
   // Pre-bake blurred cover once per track/setting change -> 0ms blur cost per frame!
   $effect(() => {
     const url = player.currentTrack?.cover_url;
-    const enabled = (dw.enabled && dw.appBg) || player.airTheme === 'adaptive';
+    const enabled = (dw.enabled && dw.appBg) || player.airTheme === 'adaptive' || player.airTheme === 'classic';
     const blurVal = dw.bgBlur ?? 15;
     const satVal = (dw.bgSaturate ?? 150) / 100;
     const briVal = (dw.bgBrightness ?? 25) / 100;

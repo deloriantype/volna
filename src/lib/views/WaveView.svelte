@@ -747,8 +747,18 @@
     border-bottom: 1px solid var(--line);
     background:
       linear-gradient(to bottom, transparent 81%, rgba(255, 255, 255, 0.06) 82%, var(--bg) 100%),
-      radial-gradient(ellipse at 68% 82%, rgba(40, 62, 148, 0.56), transparent 52%),
+      radial-gradient(ellipse at 68% 82%, rgba(var(--dw-b), 0.34), transparent 54%),
       linear-gradient(120deg, #030304 20%, #101015 58%, #030304);
+  }
+
+  :global(html[data-air-theme="adaptive"]) .air-hero,
+  :global(html[data-air-theme="classic"]) .air-hero {
+    background:
+      linear-gradient(to bottom, transparent 78%, rgba(255, 255, 255, 0.05) 80%, transparent 100%),
+      radial-gradient(ellipse at 68% 82%, rgba(var(--dw-b), 0.42), transparent 56%),
+      radial-gradient(ellipse at 20% 22%, rgba(var(--dw-a), 0.32), transparent 58%),
+      rgba(10, 11, 18, 0.42);
+    backdrop-filter: blur(22px);
   }
 
   :global(html[data-air-theme="light"]) .air-hero {
@@ -899,10 +909,10 @@
     padding: 0 22px;
     border: none;
     border-radius: 13px;
-    background: linear-gradient(#526eff, #182cff);
+    background: linear-gradient(135deg, rgb(var(--dw-a)), rgb(var(--dw-b)));
     box-shadow:
-      inset 0 1px 2px rgba(255, 255, 255, 0.58),
-      0 4px 20px rgba(41, 71, 255, 0.38);
+      inset 0 1px 2px rgba(255, 255, 255, 0.52),
+      0 4px 20px rgba(var(--dw-b), 0.42);
     color: #fff;
     font-size: 14px;
     font-weight: 700;
@@ -959,7 +969,7 @@
     position: relative;
     width: 100%;
     height: 300px;
-    background: radial-gradient(ellipse at 50% 94%, rgba(108, 134, 255, 0.24), transparent 62%);
+    background: radial-gradient(ellipse at 50% 94%, rgba(var(--dw-b), 0.28), transparent 62%);
   }
 
   .jewel-case {

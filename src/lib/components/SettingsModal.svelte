@@ -692,23 +692,6 @@
           </div>
 
           <div class="set-card" style="margin-top:14px">
-            <div class="set-row">
-              <div class="set-meta">
-                <b>Стиль сцены по умолчанию (Stage Mode)</b>
-                <small>Оформление полноэкранного режима сцены</small>
-              </div>
-              <select
-                class="v-select"
-                value={player.addons.drainwave.stageLayout ?? 'crt'}
-                onchange={(e) => player.updateAddon('drainwave', { stageLayout: (e.currentTarget as HTMLSelectElement).value })}
-              >
-                <option value="crt">CRT Монитор</option>
-                <option value="vinyl">Виниловая пластинка</option>
-                <option value="visualizer">Спектр-визуалайзер</option>
-                <option value="minimal">Минимализм</option>
-              </select>
-            </div>
-
             <label class="set-row">
               <div class="set-meta">
                 <b>Адаптивный шейдер фона</b>
@@ -880,7 +863,7 @@
                         }
                       }}
                     >
-                      Подтянуть из Firefox
+                      Подтянуть из браузера
                     </button>
                     <button type="button" class="link-fallback" onclick={() => player.loginSoundCloud(true)}>
                       Открыть во встроенном окне
@@ -950,7 +933,7 @@
                         }
                       }}
                     >
-                      Подтянуть из Firefox
+                      Подтянуть из браузера
                     </button>
                     <button type="button" class="link-fallback" onclick={() => player.loginSpotify(true)}>
                       Открыть во встроенном окне
@@ -1196,8 +1179,8 @@
                     <LogOut size={14} /> Выйти
                   </button>
                 {:else}
-                  <button class="auth-btn" onclick={() => invoke('open_ytmusic_auth').catch((e) => player.showToast(String(e)))}>
-                    <LogIn size={14} /> Войти
+                  <button class="yt-login-btn" onclick={() => invoke('open_ytmusic_auth').catch((e) => player.showToast(String(e)))}>
+                    <LogIn size={15} /> Войти в YT Music
                   </button>
                   <button
                     class="sec-btn"
@@ -1244,8 +1227,8 @@
                     <LogOut size={14} /> Выйти
                   </button>
                 {:else}
-                  <button class="auth-btn" onclick={() => invoke('open_vk_auth').catch((e) => player.showToast(String(e)))}>
-                    <LogIn size={14} /> Войти в VK
+                  <button class="vk-login-btn" onclick={() => invoke('open_vk_auth').catch((e) => player.showToast(String(e)))}>
+                    <LogIn size={15} /> Войти в VK
                   </button>
                   <button
                     class="sec-btn"
@@ -1564,8 +1547,10 @@
   }
   .set-row {
     display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: space-between;
+    text-align: left;
     gap: 16px;
     padding: 13px 0;
     border-bottom: 1px solid var(--line);
@@ -1788,7 +1773,7 @@
     padding-right: 0;
   }
 
-  label {
+  label:not(.set-row):not(.chk) {
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -2085,25 +2070,40 @@
   }
 
   .sc-login-btn,
-  .sp-login-btn {
+  .sp-login-btn,
+  .yt-login-btn,
+  .vk-login-btn {
     display: inline-flex;
     align-items: center;
     gap: 7px;
     padding: 9px 16px;
-    border-radius: 10px;
+    border-radius: 11px;
     border: none;
     background: #ff5500;
     color: #fff;
     font-weight: 700;
-    font-size: 12px;
+    font-size: 12.5px;
     font-family: inherit;
     cursor: pointer;
     flex-shrink: 0;
+    transition: filter 0.16s ease, transform 0.12s ease;
   }
 
   .sp-login-btn {
     background: #1db954;
     color: #06180d;
+  }
+
+  .yt-login-btn {
+    background: linear-gradient(135deg, #ff1e42, #cc0022);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(255, 30, 66, 0.3);
+  }
+
+  .vk-login-btn {
+    background: linear-gradient(135deg, #0077ff, #0055cc);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(0, 119, 255, 0.3);
   }
 
   .sc-login-btn:hover {
@@ -2112,6 +2112,12 @@
 
   .sp-login-btn:hover {
     background: #1ed760;
+  }
+
+  .yt-login-btn:hover,
+  .vk-login-btn:hover {
+    filter: brightness(1.1);
+    transform: translateY(-1px);
   }
 
   .manual-token {

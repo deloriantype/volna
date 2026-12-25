@@ -44,17 +44,24 @@
 }
 
 :root[data-air-theme="classic"] {
-  --bg: #08090e;
-  --bg-elevated: #0f1119;
-  --surface: rgba(22, 25, 38, 0.78);
-  --surface-hover: rgba(34, 38, 56, 0.92);
-  --glass: rgba(255, 255, 255, 0.055);
+  --bg: transparent;
+  --bg-elevated: rgba(16, 17, 26, 0.72);
+  --surface: rgba(18, 20, 32, 0.56);
+  --surface-hover: rgba(255, 255, 255, 0.10);
+  --glass: rgba(255, 255, 255, 0.06);
   --line: rgba(255, 255, 255, 0.11);
-  --ink: #f2f4f8;
-  --muted: #8e94a8;
-  --accent: #7c5cff;
-  --accent-bright: #987dff;
-  --accent-deep: #5a38e6;
+  --ink: #f4f5f8;
+  --muted: rgba(255, 255, 255, 0.62);
+  --accent: rgb(var(--dw-b));
+  --accent-bright: rgb(var(--dw-b));
+  --accent-deep: rgb(var(--dw-a));
+}
+
+:root[data-air-theme="classic"] .liquid-glass {
+  background: rgba(16, 18, 28, 0.52);
+  backdrop-filter: blur(28px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
 }
 
 :root[data-air-theme="pearl"],

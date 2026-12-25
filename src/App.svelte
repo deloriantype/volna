@@ -484,6 +484,7 @@
                 </button>
               </div>
 
+              {#if player.activeTab !== 'search'}
               <div class="air-search-wrap" bind:this={searchWrapEl}>
                 <form class="air-search-box" onsubmit={submitGlobalSearch}>
                   <Search size={15} class="air-search-ico" />
@@ -510,7 +511,7 @@
                   {/if}
                 </form>
 
-                {#if searchDropOpen && player.activeTab !== 'search' && (player.globalSearchQuery.trim() || quickHistory.length > 0 || quickRecent.length > 0)}
+                {#if searchDropOpen && (player.globalSearchQuery.trim() || quickHistory.length > 0 || quickRecent.length > 0)}
                   <div class="air-search-drop liquid-glass">
                     {#if player.globalSearchQuery.trim()}
                       <div class="asd-head">
@@ -594,6 +595,7 @@
                   </div>
                 {/if}
               </div>
+              {/if}
             </div>
 
             <div class="topbar-actions">

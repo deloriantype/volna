@@ -51,20 +51,50 @@
 
 <aside class="sidebar NavbarDesktop_root">
   <div class="brand-wrap" data-tauri-drag-region role="presentation">
-    <button
-      type="button"
-      class="brand-btn"
-      class:playing={player.isPlaying}
-      onclick={() => player.navigate('wave')}
-      title="На главную"
-    >
-      <img
-        class="air-wordmark"
-        src="/brand/wordmark-transparent.png"
-        alt="Volna"
-        draggable="false"
-      />
-    </button>
+    {#if player.airTheme === 'classic'}
+      <button
+        type="button"
+        class="brand-btn classic-brand"
+        class:playing={player.isPlaying}
+        onclick={() => player.navigate('wave')}
+        title="На главную"
+      >
+        <div class="classic-logo-box">
+          <svg class="classic-logo" viewBox="0 0 40 40" aria-label="Volna">
+            <defs>
+              <linearGradient id="volnaClassicLg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" style="stop-color: rgb(var(--dw-b))" />
+                <stop offset="1" style="stop-color: rgb(var(--dw-c))" />
+              </linearGradient>
+              <clipPath id="volnaClassicClip"><rect x="2" y="2" width="36" height="36" rx="11" /></clipPath>
+            </defs>
+            <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#volnaClassicLg)" />
+            <g clip-path="url(#volnaClassicClip)">
+              <path class="lw lw1" d="M-12 24 C-6 12 0 12 6 24 S18 36 24 24 S36 12 42 24 S54 36 60 24" />
+              <path class="lw lw2" d="M-12 19 C-6 8 0 8 6 19 S18 30 24 19 S36 8 42 19 S54 30 60 19" />
+              <path class="lw lw3" d="M-12 29 C-6 18 0 18 6 29 S18 40 24 29 S36 18 42 29 S54 40 60 29" />
+            </g>
+            <rect x="2" y="2" width="36" height="36" rx="11" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1" />
+          </svg>
+        </div>
+        <span class="classic-brand-name">Volna</span>
+      </button>
+    {:else}
+      <button
+        type="button"
+        class="brand-btn"
+        class:playing={player.isPlaying}
+        onclick={() => player.navigate('wave')}
+        title="На главную"
+      >
+        <img
+          class="air-wordmark"
+          src="/brand/wordmark-transparent.png"
+          alt="Volna"
+          draggable="false"
+        />
+      </button>
+    {/if}
   </div>
 
   <nav class="nav-list">
@@ -324,6 +354,44 @@
     50% { filter: drop-shadow(0 8px 24px rgba(168, 125, 255, 0.64)); }
   }
 
+  .classic-brand {
+    gap: 11px;
+    padding: 4px 8px;
+  }
+  .classic-logo-box {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 6px 14px rgba(var(--dw-a), 0.55));
+  }
+  .classic-logo {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .lw {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    animation: lwDrift 3.4s linear infinite;
+  }
+  .lw2 { opacity: 0.55; animation-duration: 4.6s; animation-direction: reverse; }
+  .lw3 { opacity: 0.35; animation-duration: 5.8s; }
+  @keyframes lwDrift {
+    to { transform: translateX(-24px); }
+  }
+  .classic-brand-name {
+    font-size: 21px;
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    background: linear-gradient(95deg, #fff 20%, rgb(var(--dw-b)) 70%, rgb(var(--dw-c)) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
   .air-wordmark:hover {
     transform: scale(1.03);
   }
@@ -360,8 +428,16 @@
   }
 
   .nav-item.active {
-    background: rgba(130, 154, 255, 0.13);
-    color: var(--accent-bright);
+    background: color-mix(in srgb, var(--accent) 28%, rgba(255, 255, 255, 0.14));
+    color: #ffffff;
+    font-weight: 700;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.18));
+  }
+
+  :global(html[data-air-mode="light"]) .nav-item.active {
+    background: color-mix(in srgb, var(--accent) 16%, rgba(15, 23, 42, 0.08));
+    color: var(--accent-deep);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
   }
 
   .nav-item.active::before {
