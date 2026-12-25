@@ -278,8 +278,8 @@
               </span>
             </div>
             {#if showSourceBadge}
-              <span class="badge-src {track.source === 'yandex' ? 'ym' : track.source === 'spotify' ? 'sp' : 'sc'}">
-                {track.source === 'yandex' ? 'YM' : track.source === 'spotify' ? 'SP' : 'SC'}
+              <span class="badge-src {track.source === 'yandex' ? 'ym' : track.source === 'spotify' ? 'sp' : track.source === 'youtube' ? 'yt' : track.source === 'vk' ? 'vk' : 'sc'}">
+                {track.source === 'yandex' ? 'YM' : track.source === 'spotify' ? 'SP' : track.source === 'youtube' ? 'YT' : track.source === 'vk' ? 'VK' : 'SC'}
               </span>
             {/if}
             {#if slopless?.is_ai && player.addons.slopless.enabled && player.addons.slopless.showLabels}
