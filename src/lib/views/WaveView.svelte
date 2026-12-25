@@ -26,7 +26,7 @@
   const forYouCache = new Map<string, Playlist[]>();
   let forYouSeq = 0;
 
-  const hasYmAuth = $derived(!!player.settings?.yandex_token?.trim());
+  const hasYmAuth = $derived(!!(player.account || player.settings?.yandex_token?.trim()));
   const hasSpAuth = $derived(
     !!(
       player.spAccount ||
@@ -35,6 +35,10 @@
       player.settings?.spotify_refresh_token?.trim()
     )
   );
+  const hasScAuth = $derived(!!(player.scAccount || player.settings?.soundcloud_oauth_token?.trim()));
+  const hasYtAuth = $derived(!!(player.settings?.ytmusic_account?.trim() || player.settings?.ytmusic_standalone));
+  const hasVkAuth = $derived(!!player.settings?.vk_token?.trim());
+  const hasAnyWaveAuth = $derived(hasYmAuth || hasSpAuth || hasScAuth || hasYtAuth || hasVkAuth);
 
   function forYouDisabledReason(p: ForYouPlatform): string | null {
     if (p === 'yandex' && !hasYmAuth) return 'Войдите в Яндекс Музыку';
@@ -263,7 +267,13 @@
     const nextSp = src === 'sp' ? !mixSp : mixSp;
     const nextYt = src === 'yt' ? !mixYt : mixYt;
     const nextVk = src === 'vk' ? !mixVk : mixVk;
-    if (!nextYm && !nextSc && !nextSp && !nextYt && !nextVk) {
+    const activeVisibleCount =
+      (hasYmAuth && nextYm ? 1 : 0) +
+      (hasSpAuth && nextSp ? 1 : 0) +
+      (hasScAuth && nextSc ? 1 : 0) +
+      (hasYtAuth && nextYt ? 1 : 0) +
+      (hasVkAuth && nextVk ? 1 : 0);
+    if (activeVisibleCount === 0) {
       player.showToast('Оставьте хотя бы один источник');
       return;
     }
@@ -457,23 +467,35 @@
         <p class="air-hero-sub">Бесконечный поток ЯМ · SoundCloud · Spotify</p>
       {/if}
 
-      <div class="air-sources">
-        <button type="button" class="air-src-pill" class:chosen={mixYm} onclick={() => toggleMixSource('ym')}>
-          <span class="sdot ym"></span> Яндекс
-        </button>
-        <button type="button" class="air-src-pill" class:chosen={mixSp} onclick={() => toggleMixSource('sp')}>
-          <span class="sdot sp"></span> Spotify
-        </button>
-        <button type="button" class="air-src-pill" class:chosen={mixSc} onclick={() => toggleMixSource('sc')}>
-          <span class="sdot sc"></span> SoundCloud
-        </button>
-        <button type="button" class="air-src-pill" class:chosen={mixYt} onclick={() => toggleMixSource('yt')}>
-          <span class="sdot yt"></span> YouTube
-        </button>
-        <button type="button" class="air-src-pill" class:chosen={mixVk} onclick={() => toggleMixSource('vk')}>
-          <span class="sdot vk"></span> VK
-        </button>
-      </div>
+      {#if hasAnyWaveAuth}
+        <div class="air-sources">
+          {#if hasYmAuth}
+            <button type="button" class="air-src-pill" class:chosen={mixYm} onclick={() => toggleMixSource('ym')}>
+              <span class="sdot ym"></span> Яндекс
+            </button>
+          {/if}
+          {#if hasSpAuth}
+            <button type="button" class="air-src-pill" class:chosen={mixSp} onclick={() => toggleMixSource('sp')}>
+              <span class="sdot sp"></span> Spotify
+            </button>
+          {/if}
+          {#if hasScAuth}
+            <button type="button" class="air-src-pill" class:chosen={mixSc} onclick={() => toggleMixSource('sc')}>
+              <span class="sdot sc"></span> SoundCloud
+            </button>
+          {/if}
+          {#if hasYtAuth}
+            <button type="button" class="air-src-pill" class:chosen={mixYt} onclick={() => toggleMixSource('yt')}>
+              <span class="sdot yt"></span> YouTube
+            </button>
+          {/if}
+          {#if hasVkAuth}
+            <button type="button" class="air-src-pill" class:chosen={mixVk} onclick={() => toggleMixSource('vk')}>
+              <span class="sdot vk"></span> VK
+            </button>
+          {/if}
+        </div>
+      {/if}
 
       <div class="air-moods">
         {#each moods as m}
