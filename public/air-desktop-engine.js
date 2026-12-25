@@ -689,6 +689,11 @@ window.__airSyncState = function(st){
       if(t.__liked) liked.add(i);
     });
     order = [...all];
+    // Rebuild cached 3D jewel-case DOM nodes so they display real cover_url images
+    for(const s of motion.items.values()){ try{ s.anim?.cancel(); s.el?.remove(); }catch{} }
+    motion.items.clear();
+    motion.signature = '';
+    if($('fan')) $('fan').innerHTML = '';
   }
   if(typeof st.curIdx === 'number' && st.curIdx >= 0 && st.curIdx < tracks.length) cur = st.curIdx;
   if(typeof st.playing === 'boolean') playing = st.playing;
@@ -703,6 +708,7 @@ window.__airSyncState = function(st){
   if(typeof st.dur === 'number' && st.dur > 0) window.__airDur = st.dur;
 
   baseUpdate();
+  document.querySelector('.air-root')?.classList.toggle('playing', playing);
   const ct = d.currentTrack;
   if(ct){
     const cov = ct.cover_url ? 'background-image:url("'+esc(ct.cover_url)+'");background-size:cover;background-position:center' : art(cur);
@@ -726,13 +732,12 @@ window.__airSyncState = function(st){
   if(!st.skipRender) render();
 };
 
-const _origArt = window.art;
 window.art = function(n){
   const list = window.__airRealTracks;
   if(Array.isArray(list) && list[n] && list[n].cover_url){
     return 'background-image:url("' + list[n].cover_url.replace(/"/g,'') + '");background-size:cover;background-position:center';
   }
-  return _origArt ? _origArt(n) : '';
+  return 'background:linear-gradient(135deg,#253370,#11131b)';
 };
 window.duration = function(){
   if(window.__airDur > 0) return window.__airDur;

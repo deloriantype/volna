@@ -14,10 +14,20 @@
   let recentTracks = $state.raw<Track[]>([]);
   let chartTracks = $state.raw<Track[]>([]);
 
+  function fixCoverUrl(u?: string): string | undefined {
+    if (!u) return undefined;
+    let out = u.trim();
+    if (!out) return undefined;
+    if (out.startsWith('//')) out = 'https:' + out;
+    out = out.replace('%%', '400x400');
+    return out;
+  }
+
   function toEngineTrack(t: Track) {
     const liked = player.likedIds.has(`${t.source}:${t.id}`);
     return {
       ...t,
+      cover_url: fixCoverUrl(t.cover_url),
       __liked: liked,
       artist: t.artists?.map((a) => a.name).filter(Boolean).join(', ') || 'Исполнитель',
     };
@@ -41,7 +51,7 @@
             artists: Array.isArray(x.artists) && x.artists.length
               ? x.artists
               : [{ id: '', name: String(x.artist || 'Исполнитель') }],
-            cover_url: x.cover_url || undefined,
+            cover_url: fixCoverUrl(x.cover_url),
             duration_ms: Number(x.duration_ms || 180000),
             available: true,
           }));
@@ -172,15 +182,15 @@
       likesSp: player.likedSp.map(toEngineTrack),
       likesSc: player.likedSc.map(toEngineTrack),
       playlists: [
-        ...player.customPlaylists.map((p) => ({ id: p.id, title: p.title, cover_url: p.cover_url, tracks: p.tracks })),
-        ...player.ymPlaylists.map((p) => ({ ...p, source: 'yandex' })),
-        ...player.spPlaylists.map((p) => ({ ...p, source: 'spotify' })),
+        ...player.customPlaylists.map((p) => ({ id: p.id, title: p.title, cover_url: fixCoverUrl(p.cover_url), tracks: p.tracks })),
+        ...player.ymPlaylists.map((p) => ({ ...p, cover_url: fixCoverUrl(p.cover_url), source: 'yandex' })),
+        ...player.spPlaylists.map((p) => ({ ...p, cover_url: fixCoverUrl(p.cover_url), source: 'spotify' })),
       ],
       pinnedArtists: [
         ...player.pinnedArtists,
         ...player.spPinnedArtists,
         ...player.scPinnedArtists,
-      ],
+      ].map((a) => ({ ...a, cover_url: fixCoverUrl(a.cover_url) })),
       queue: player.queue.map(toEngineTrack),
       jamMembers: cloud.jamMembers,
       user: cloud.user,
@@ -219,6 +229,13 @@
   });
 </script>
 
-<div class="air-root" bind:this={hostEl}>
+<div
+  class="air-root dark"
+  class:playing={player.isPlaying}
+  data-skin="0"
+  data-look="1"
+  data-orbit="1"
+  bind:this={hostEl}
+>
   {@html BODY_HTML}
 </div>
