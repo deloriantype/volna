@@ -323,9 +323,20 @@ const server = Bun.serve<WsUpgradeData>({
       headers.set('CF-Connecting-IP', peerIp);
     }
 
-    // Reconstruct request with normalized headers (preserving body for non-GET/HEAD)
+    // Reconstruct request with normalized headers & HTTPS proto behind Caddy
+    const parsedUrl = new URL(req.url);
+    if (isLocalProxy) {
+      const proto = headers.get('X-Forwarded-Proto')?.split(',')[0]?.trim().toLowerCase();
+      if (proto === 'https' || proto === 'http') {
+        parsedUrl.protocol = proto + ':';
+      }
+      const fwdHost = headers.get('X-Forwarded-Host')?.split(',')[0]?.trim();
+      if (fwdHost) {
+        parsedUrl.host = fwdHost;
+      }
+    }
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-    const wrappedReq = new Request(req.url, {
+    const wrappedReq = new Request(parsedUrl.toString(), {
       method: req.method,
       headers,
       body: hasBody ? req.body : undefined,

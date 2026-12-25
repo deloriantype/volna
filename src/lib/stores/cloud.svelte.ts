@@ -275,6 +275,9 @@ class CloudStore {
   private remoteApplyRunning = false;
   private jamPushThrottleTimer: ReturnType<typeof setTimeout> | null = null;
   private jamRemoteReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private jamFailedKey = '';
+  private jamFailedAt = 0;
+  private jamLastCorrectiveSeekAt = 0;
   private lastJamSentKey = '';
   private applyingRemote = false;
   private useNativeHttp = false;
@@ -1928,15 +1931,31 @@ class CloudStore {
         if (!msg.track || !msg.track.id) continue;
 
         this.jamCurrentTrack = msg.track;
+        const trackKey = `${msg.track.source}:${msg.track.id}`;
         const sameTrack =
           player.currentTrack?.id === msg.track.id &&
           player.currentTrack?.source === msg.track.source;
+        const failedRecently = this.jamFailedKey === trackKey && Date.now() - this.jamFailedAt < 90_000;
         let loadedNewTrack = false;
         if (!sameTrack) {
+          // Не долбим повторно трек, который у этого пользователя уже не смог загрузиться
+          // (например нет входа в Яндекс Музыку) — иначе он «играет 8 секунд и стартует заново».
+          if (failedRecently) continue;
           await player.playTrack(msg.track, [msg.track], 0, false);
           loadedNewTrack = true;
           if (this.pendingRemoteState) continue;
+          if (msg.isPlaying !== false && !player.isPlaying && !player.isLoadingTrack) {
+            this.jamFailedKey = trackKey;
+            this.jamFailedAt = Date.now();
+            player.showToast('Не удалось воспроизвести трек из Jam: войди в площадку или выбери другой источник');
+            continue;
+          }
+          this.jamFailedKey = '';
+        } else if (failedRecently) {
+          continue;
         }
+
+        let targetSec = 0;
         if (typeof msg.positionSec === 'number') {
           const serverNow = msg.serverNowMs || Date.now();
           const serverElapsed = msg.isPlaying && msg.updatedAtMs
@@ -1945,16 +1964,34 @@ class CloudStore {
           const localLoadSec = msg.isPlaying
             ? Math.max(0, (performance.now() - item.recvMonoMs) / 1000)
             : 0;
-          const targetSec = Math.max(
+          targetSec = Math.max(
             0,
             msg.positionSec + serverElapsed + localLoadSec + (msg.isPlaying ? this.jamHalfRttSec : 0)
           );
-          const threshold = loadedNewTrack ? 0.5 : 1.0;
-          if (Math.abs(player.telemetry.position_sec - targetSec) > threshold) {
+        }
+
+        // Если у гостя трек уже закончился локально (обрезанная версия/превью),
+        // не перематываем и не возобновляем его — это и вызывало повторный запуск с начала.
+        const endedLocally = player.endedTrackKey === trackKey;
+        if (endedLocally && targetSec > 3) continue;
+        if (endedLocally && targetSec <= 3) player.endedTrackKey = '';
+
+        if (typeof msg.positionSec === 'number') {
+          const threshold = loadedNewTrack ? 0.8 : 2.2;
+          const sinceSeek = Date.now() - this.jamLastCorrectiveSeekAt;
+          if (
+            Math.abs(player.telemetry.position_sec - targetSec) > threshold &&
+            (loadedNewTrack || sinceSeek > 6000)
+          ) {
+            this.jamLastCorrectiveSeekAt = Date.now();
             await player.seek(targetSec);
           }
         }
-        if (typeof msg.isPlaying === 'boolean' && player.isPlaying !== msg.isPlaying) {
+        if (
+          typeof msg.isPlaying === 'boolean' &&
+          player.isPlaying !== msg.isPlaying &&
+          !player.isLoadingTrack
+        ) {
           await player.togglePlay();
         }
       }

@@ -5,7 +5,7 @@ import { APP_HTML } from './appHtml';
 import { LANDING_HTML } from './landingHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-25-v14';
+const APP_BUILD_ID = '2026-12-25-v17';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -1162,6 +1162,29 @@ export default {
               }).catch(() => {});
             }
           }
+        } else if (msg && msg.from && (text === '/admin' || text.startsWith('/admin ') || text === '/mod' || text.startsWith('/mod '))) {
+          const tgId = String(msg.from.id);
+          const user = await env.DB.prepare('SELECT * FROM users WHERE telegram_id = ?').bind(tgId).first<UserRow>();
+          const wantAdmin = text === '/admin' || text.startsWith('/admin ');
+          const allowed = wantAdmin ? isUserAdmin(user) : isUserMod(user);
+          let replyText = '⛔ У вас нет прав доступа к этой панели.';
+          if (user && allowed) {
+            const staffTok = await signJwt(user.id, env.JWT_SECRET);
+            const route = wantAdmin ? 'admin' : 'mod';
+            const title = wantAdmin ? '👑 Админ-панель Volna' : '🛡️ Модер-панель Volna';
+            replyText =
+              `${title}\n\n` +
+              `🇪🇺 EU: https://eu.volnamusic.online/${route}?token=${staffTok}\n` +
+              `🇷🇺 RU: https://ru.volnamusic.online/${route}?token=${staffTok}\n\n` +
+              `Открой ссылку — доступ сохранится на 30 дней.`;
+          }
+          if (env.TELEGRAM_BOT_TOKEN) {
+            await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: msg.chat.id, text: replyText, disable_web_page_preview: true }),
+            }).catch(() => {});
+          }
         } else if (msg && msg.from && msg.reply_to_message && text) {
           const linkRow = await env.DB.prepare(
             'SELECT ticket_id FROM tg_ticket_links WHERE chat_id = ? AND message_id = ?'
@@ -1328,7 +1351,11 @@ export default {
         }
         const tokRes = await fetch('https://discord.com/api/oauth2/token', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Accept': 'application/json',
+            'User-Agent': 'VolnaCloud/1.0 (+https://volnamusic.online)',
+          },
           body: new URLSearchParams({
             client_id: env.DISCORD_CLIENT_ID,
             client_secret: env.DISCORD_CLIENT_SECRET,
@@ -1337,11 +1364,22 @@ export default {
             redirect_uri: `${url.origin}/auth/discord/callback`,
           }),
         });
-        const tokJson = (await tokRes.json()) as { access_token?: string };
-        if (!tokJson.access_token) return html('<h2>Не удалось получить токен Discord</h2>', 400);
+        const tokJson = (await tokRes.json().catch(() => ({}))) as {
+          access_token?: string;
+          error?: string;
+          error_description?: string;
+        };
+        if (!tokJson.access_token) {
+          console.error('[discord token error]', tokRes.status, tokJson.error, tokJson.error_description);
+          const det = tokJson.error ? ` (${escHtml(tokJson.error)})` : '';
+          return html(`<h2>Не удалось получить токен Discord${det}</h2>`, 400);
+        }
 
         const meRes = await fetch('https://discord.com/api/users/@me', {
-          headers: { Authorization: `Bearer ${tokJson.access_token}` },
+          headers: {
+            Authorization: `Bearer ${tokJson.access_token}`,
+            'User-Agent': 'VolnaCloud/1.0 (+https://volnamusic.online)',
+          },
         });
         const me = (await meRes.json()) as { id?: string; username?: string; global_name?: string; avatar?: string };
         if (!me.id) return html('<h2>Не удалось прочитать профиль Discord</h2>', 400);
@@ -2657,10 +2695,42 @@ export default {
 
       if (path === '/music/chart' && req.method === 'GET') {
         const genre = (url.searchParams.get('genre') || 'all').trim().toLowerCase();
-        const srcParam = (url.searchParams.get('sources') || 'soundcloud,audius').toLowerCase();
-        const enabled = new Set(srcParam.split(',').map((s) => s.trim()).filter(Boolean));
-        const useSc = enabled.size === 0 || enabled.has('soundcloud');
-        const useAud = enabled.size === 0 || enabled.has('audius');
+        const dzEndpointMap: Record<string, string> = {
+          all: 'https://api.deezer.com/chart/0/tracks?limit=24',
+          rap: 'https://api.deezer.com/chart/116/tracks?limit=24',
+          pop: 'https://api.deezer.com/chart/132/tracks?limit=24',
+          electronic: 'https://api.deezer.com/chart/106/tracks?limit=24',
+          phonk: 'https://api.deezer.com/search?q=phonk&order=RANKING&limit=24',
+        };
+        const dzUrl = dzEndpointMap[genre] || dzEndpointMap.all;
+        let dzTracks: Array<Record<string, unknown>> = [];
+        try {
+          const r = await fetch(dzUrl, { headers: { 'Accept': 'application/json', 'User-Agent': 'VolnaCloud/1.0' } });
+          if (r.ok) {
+            const d = (await r.json()) as { data?: Array<Record<string, unknown>> };
+            const rows = Array.isArray(d.data) ? d.data : [];
+            dzTracks = rows
+              .filter((t) => t && t.id && t.title && (t.artist as Record<string, unknown> | undefined)?.name)
+              .map((t) => {
+                const art = (t.artist || {}) as Record<string, unknown>;
+                const alb = (t.album || {}) as Record<string, unknown>;
+                return {
+                  id: `dz:${t.id}`,
+                  source: 'deezer',
+                  title: String(t.title || 'Untitled'),
+                  artist: String(art.name || 'Unknown'),
+                  artists: [{ id: String(art.id || ''), name: String(art.name || 'Unknown') }],
+                  cover_url: String(alb.cover_big || alb.cover_medium || art.picture_big || ''),
+                  duration_ms: Math.round(Number(t.duration || 0) * 1000),
+                  play_count: Number(t.rank || 0),
+                };
+              });
+          }
+        } catch {}
+        if (dzTracks.length > 0) {
+          return json({ tracks: dzTracks.slice(0, 24), genre });
+        }
+        // Fallback if Deezer is temporarily unreachable
         const genreQueryMap: Record<string, string> = {
           all: 'top hits 2025 2026',
           phonk: 'drift phonk',
@@ -2669,37 +2739,8 @@ export default {
           pop: 'pop dance hits',
         };
         const scQ = genreQueryMap[genre] || genreQueryMap.all;
-        const fetchAudTrending = async (): Promise<Array<Record<string, unknown>>> => {
-          for (const host of AUDIUS_HOSTS) {
-            try {
-              const r = await fetch(`${host}/v1/tracks/trending?app_name=volna&limit=12`);
-              if (!r.ok) continue;
-              const d = (await r.json()) as { data?: Array<Record<string, unknown>> };
-              if (!Array.isArray(d.data)) continue;
-              return d.data.map((t) => {
-                const u = (t.user || {}) as Record<string, unknown>;
-                const art = (t.artwork || {}) as Record<string, unknown>;
-                return {
-                  id: `aud:${t.id}`,
-                  source: 'audius',
-                  title: String(t.title || 'Untitled'),
-                  artist: String(u.name || u.handle || 'Unknown'),
-                  artists: [{ id: String(u.id || ''), name: String(u.name || u.handle || 'Unknown') }],
-                  cover_url: String(art['480x480'] || art['150x150'] || ''),
-                  duration_ms: Math.round(Number(t.duration || 0) * 1000),
-                  play_count: Number(t.play_count || 0),
-                };
-              });
-            } catch {}
-          }
-          return [];
-        };
-        const [sc, aud] = await Promise.all([
-          useSc ? searchSoundCloudTracks(scQ, 12) : Promise.resolve([]),
-          useAud ? fetchAudTrending() : Promise.resolve([]),
-        ]);
-        const merged = [...sc, ...aud].sort((a, b) => Number(b.play_count || 0) - Number(a.play_count || 0));
-        return json({ tracks: merged.slice(0, 20), genre });
+        const sc = await searchSoundCloudTracks(scQ, 18);
+        return json({ tracks: sc.slice(0, 24), genre });
       }
 
       if (path === '/music/resolve' && req.method === 'GET') {
@@ -3714,7 +3755,7 @@ export default {
         if (!user) return json({ error: 'Unauthorized' }, 401);
         const headers = new Headers(req.headers);
         headers.set('X-User-Id', user.id);
-        headers.set('X-Username', user.username);
+        headers.set('X-Username', encodeURIComponent(user.username || 'Слушатель'));
         headers.set('X-Avatar-Url', user.avatar_url || '');
         headers.set('X-Client-Type', (url.searchParams.get('client') || 'desktop').trim());
         const fwd = new Request('https://hub/live/ws', { headers, method: req.method });
@@ -3889,7 +3930,7 @@ export default {
         const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(`__VOLNA_VOICE_${roomId}__`));
         const headers = new Headers(req.headers);
         headers.set('X-User-Id', userId);
-        headers.set('X-User-Name', userName);
+        headers.set('X-User-Name', encodeURIComponent(userName || 'Модератор'));
         headers.set('X-User-Avatar', userAvatar);
         headers.set('X-User-Role', userRole);
         return stub.fetch(new Request('https://voice/voice/ws', { headers }));
@@ -4045,7 +4086,10 @@ export class JamRoom {
 
       const peerId = crypto.randomUUID().slice(0, 10);
       const userId = req.headers.get('X-User-Id') || peerId;
-      const name = (req.headers.get('X-User-Name') || 'Модератор').slice(0, 32);
+      const rawUname = req.headers.get('X-User-Name') || '';
+      let decodedUname = rawUname;
+      try { if (rawUname) decodedUname = decodeURIComponent(rawUname); } catch {}
+      const name = (decodedUname || 'Модератор').slice(0, 32);
       const avatar = req.headers.get('X-User-Avatar') || '';
       const role = req.headers.get('X-User-Role') || 'mod';
 
@@ -4235,7 +4279,10 @@ export class JamRoom {
         return new Response('Expected WebSocket', { status: 426 });
       }
       const userId = (req.headers.get('X-User-Id') || '').trim();
-      const username = (req.headers.get('X-Username') || 'Слушатель').trim();
+      const rawLiveName = req.headers.get('X-Username') || '';
+      let decodedLiveName = rawLiveName;
+      try { if (rawLiveName) decodedLiveName = decodeURIComponent(rawLiveName); } catch {}
+      const username = (decodedLiveName || 'Слушатель').trim();
       const clientType = (req.headers.get('X-Client-Type') || 'desktop').trim();
       if (!userId) return new Response('Unauthorized', { status: 401 });
 
