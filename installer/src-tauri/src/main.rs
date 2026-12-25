@@ -186,6 +186,17 @@ async fn run_install(
                 create_shortcut(&lnk.to_string_lossy(), &exe_str, &dir_str, CREATE_NO_WINDOW);
             }
         }
+        if let Some(mut pinned) = dirs::data_dir() {
+            pinned.push("Microsoft");
+            pinned.push("Internet Explorer");
+            pinned.push("Quick Launch");
+            pinned.push("User Pinned");
+            pinned.push("TaskBar");
+            let lnk = pinned.join("Volna.lnk");
+            if lnk.exists() {
+                create_shortcut(&lnk.to_string_lossy(), &exe_str, &dir_str, CREATE_NO_WINDOW);
+            }
+        }
 
         write_registry(&dir_str, &exe_str, &setup_str, env!("CARGO_PKG_VERSION"));
 

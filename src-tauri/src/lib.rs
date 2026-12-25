@@ -639,10 +639,12 @@ async fn get_wave_tracks(
         let sp_tok = ensure_spotify_token(&state, &sp_c).await;
         let mut sp_seeds = base_sp_artist_seeds.clone();
         let mut sp_q = sp_queries;
+        let mut liked_backup: Vec<Track> = Vec::new();
 
-        if !sp_tok.is_empty() && sp_seeds.len() < 2 {
+        if !sp_tok.is_empty() {
             if let Ok(mut liked) = spotify::get_liked_tracks(&sp_c, &sp_tok).await {
                 shuffle_slice(&mut liked, 0x59_1001);
+                liked_backup = liked.iter().filter(|t| t.available).take(20).cloned().collect();
                 for t in liked.into_iter().take(12) {
                     if let Some(a) = t.artists.first() {
                         if !a.id.is_empty() && sp_seeds.len() < 4 && !sp_seeds.contains(&a.id) {
@@ -652,12 +654,22 @@ async fn get_wave_tracks(
                     }
                 }
             }
+            let sp_t = settings
+                .spotify_web_cookies
+                .split(';')
+                .filter_map(|p| p.trim().strip_prefix("sp_t="))
+                .next()
+                .unwrap_or("")
+                .to_string();
+            if let Ok(home_recs) = spotify::get_home_recommended_tracks(&sp_c, &sp_tok, &sp_t).await {
+                pool.extend(home_recs.into_iter().filter(|t| t.available));
+            }
         }
 
         shuffle_slice(&mut sp_seeds, 0x59_2002);
         shuffle_slice(&mut sp_q, 0x59_3003);
 
-        if !sp_tok.is_empty() {
+        if !sp_tok.is_empty() && pool.len() < 12 {
             for aid in sp_seeds.iter().take(2) {
                 if let Ok(rel) = spotify::get_related_tracks_for_artist(&sp_c, &sp_tok, aid).await {
                     pool.extend(rel.into_iter().filter(|t| t.available));
@@ -665,7 +677,7 @@ async fn get_wave_tracks(
             }
         }
 
-        for q in sp_q.iter().take(2) {
+        for q in sp_q.iter().take(3) {
             if pool.len() >= 18 {
                 break;
             }
@@ -686,6 +698,20 @@ async fn get_wave_tracks(
                 disc
             };
             pool.extend(extra.into_iter().filter(|t| t.available));
+        }
+
+        if pool.len() < 6 && !liked_backup.is_empty() {
+            pool.extend(liked_backup);
+        }
+        if pool.len() < 6 {
+            let disc_top = spotify::get_deezer_discovery(&sp_c, "top hits", 12)
+                .await
+                .unwrap_or_default();
+            if !disc_top.is_empty() {
+                pool.extend(disc_top.into_iter().filter(|t| t.available));
+            } else if let Ok(fb) = spotify::search_tracks_fallback(&sp_c, "top hits", 12).await {
+                pool.extend(fb.into_iter().filter(|t| t.available));
+            }
         }
         shuffle_slice(&mut pool, 0x59_0002);
         pool
@@ -8333,6 +8359,9 @@ pub fn run() {
 
                 if let Some(icon) = app.default_window_icon() {
                     tray_builder = tray_builder.icon(icon.clone());
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.set_icon(icon.clone());
+                    }
                 }
                 let _ = tray_builder.build(app)?;
             }

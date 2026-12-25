@@ -39,6 +39,8 @@
   );
   let tcPreamp = $state(0);
   let tcBassBoost = $state(0);
+  let tcTrebleBoost = $state(0);
+  let tcBypass = $state(false);
   let tcRawBands = $state<number[]>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   let tcNewPresetName = $state('');
   let tcCanvas: HTMLCanvasElement | undefined = $state();
@@ -50,12 +52,20 @@
     } catch {}
   }
 
-  function pushTuneCraftToEngine(raw: number[], preamp: number, bass: number, presetKey = 'custom', turnOn = true) {
+  function pushTuneCraftToEngine(
+    raw: number[],
+    preamp: number,
+    bass: number,
+    treble = tcTrebleBoost,
+    presetKey = 'custom',
+    turnOn = true
+  ) {
     const bassWeights = [1.0, 0.75, 0.4, 0.1, 0, 0, 0, 0, 0, 0];
+    const trebleWeights = [0, 0, 0, 0, 0, 0.1, 0.35, 0.65, 0.9, 1.0];
     const computed = raw.map((v, i) =>
-      Math.max(-12, Math.min(12, Math.round(v + preamp + bass * bassWeights[i])))
+      Math.max(-12, Math.min(12, Math.round(v + preamp + bass * bassWeights[i] + treble * trebleWeights[i])))
     );
-    player.setEq(turnOn, computed, presetKey, speed, reverb);
+    player.setEq(turnOn && !tcBypass, computed, presetKey, speed, reverb);
   }
 
   function applyTcPreset(key: string) {
@@ -64,14 +74,23 @@
     tcRawBands = [...p.bands];
     tcPreamp = 0;
     tcBassBoost = p.bass ?? 0;
-    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, key, true);
+    tcTrebleBoost = 0;
+    tcBypass = false;
+    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost, key, true);
   }
 
   function resetTc() {
     tcRawBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     tcPreamp = 0;
     tcBassBoost = 0;
-    pushTuneCraftToEngine(tcRawBands, 0, 0, 'flat', true);
+    tcTrebleBoost = 0;
+    tcBypass = false;
+    pushTuneCraftToEngine(tcRawBands, 0, 0, 0, 'flat', true);
+  }
+
+  function toggleTcBypass() {
+    tcBypass = !tcBypass;
+    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost, preset, true);
   }
 
   function saveTcCustom() {
@@ -90,7 +109,7 @@
     tcRawBands = [...p.bands];
     tcPreamp = p.preamp;
     tcBassBoost = p.bassBoost;
-    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, `tc:${p.name}`, true);
+    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost, `tc:${p.name}`, true);
   }
 
   function exportTcJson() {
@@ -108,7 +127,7 @@
         tcPreamp = Number(parsed.preamp) || 0;
         tcBassBoost = Number(parsed.bassBoost) || 0;
         if (Array.isArray(parsed.custom)) saveTcPresets(parsed.custom);
-        pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, 'custom', true);
+        pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost, 'custom', true);
         player.showToast('Пресет TuneCraft импортирован');
       }
     } catch {
@@ -235,29 +254,108 @@
             <span class="eq-icon-badge tc-badge"><Sliders size={16} /></span>
             <div>
               <h3>TuneCraft · Audio EQ &amp; Bass</h3>
-              <p>Персональный студийный эквалайзер, Bass Boost и спектральный анализатор</p>
+              <p>Студийный EQ, Bass/Treble Boost, спектральный анализатор и Slowed + Reverb</p>
             </div>
           </div>
           <div class="eq-actions">
+            <button
+              class="preset-btn"
+              class:active={tcBypass}
+              onclick={toggleTcBypass}
+              title="Мгновенное сравнение с оригинальным звуком (A/B)"
+            >
+              {tcBypass ? 'A/B: Оригинал' : 'A/B: EQ'}
+            </button>
             <button class="reset-btn" onclick={resetTc} title="Сброс"><RotateCcw size={13} /> Сброс</button>
             <button
               class="toggle-pill"
-              class:on={enabled}
-              onclick={() => pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, preset, !enabled)}
+              class:on={enabled && !tcBypass}
+              onclick={() => pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost, preset, !enabled)}
             >
-              {enabled ? 'Вкл' : 'Выкл'}
+              {enabled && !tcBypass ? 'Вкл' : 'Выкл'}
             </button>
             <button class="btn-ghost" onclick={() => (player.eqOpen = false)} title="Закрыть"><X size={18} /></button>
           </div>
         </div>
 
-        <div class="tc-spec-box">
-          <canvas bind:this={tcCanvas} width="600" height="72" class="tc-spec-canvas"></canvas>
+        <div class="qual-sec">
+          <div class="sec-label">Качество аудиопотока</div>
+          <div class="qual-pills">
+            <button class:active={quality === 'lossless'} onclick={() => player.setAudioQuality('lossless')}>
+              <Sparkles size={13} /> Lossless (FLAC)
+            </button>
+            <button class:active={quality === 'high'} onclick={() => player.setAudioQuality('high')}>
+              Высокое (320 kbps)
+            </button>
+            <button class:active={quality === 'normal'} onclick={() => player.setAudioQuality('normal')}>
+              Обычное (192 kbps)
+            </button>
+          </div>
         </div>
 
-        <div class="tc-knobs">
-          <label class="fx-row">
-            <span class="fx-name">Preamp (усиление)</span>
+        <div class="fx-card">
+          <div class="eq-sec-head">
+            <div class="sec-label" style="margin:0"><Waves size={12} /> Эффекты · Slowed + Reverb</div>
+            <div class="fx-pills">
+              {#each FX_MODES as mode}
+                {@const active = Math.abs(speed - mode.speed) < 0.02 && Math.abs(reverb - mode.reverb) < 0.03}
+                <button class="preset-btn" class:active onclick={() => applyFx(mode.speed, mode.reverb)}>
+                  {mode.label}
+                </button>
+              {/each}
+            </div>
+          </div>
+          <div class="fx-sliders">
+            <label class="fx-row">
+              <span class="fx-name">Скорость / Pitch</span>
+              <input
+                type="range"
+                min="0.70"
+                max="1.30"
+                step="0.01"
+                value={speed}
+                oninput={(e) => applyFx(Number((e.target as HTMLInputElement).value), reverb)}
+              />
+              <span class="fx-val">{speed.toFixed(2)}×</span>
+            </label>
+            <label class="fx-row">
+              <span class="fx-name">Reverb (эхо)</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.02"
+                value={reverb}
+                oninput={(e) => applyFx(speed, Number((e.target as HTMLInputElement).value))}
+              />
+              <span class="fx-val">{Math.round(reverb * 100)}%</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="tc-spec-box">
+          <canvas bind:this={tcCanvas} width="600" height="84" class="tc-spec-canvas"></canvas>
+          <svg class="tc-curve-overlay" viewBox="0 0 560 76" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="tcCurveGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#00f5a0" />
+                <stop offset="100%" stop-color="#00d9f5" />
+              </linearGradient>
+            </defs>
+            <line x1="16" y1="38" x2="544" y2="38" stroke="rgba(255,255,255,0.12)" stroke-dasharray="4 4" />
+            <path d={svgCurve.line} fill="none" stroke="url(#tcCurveGrad)" stroke-width="2.4" stroke-linecap="round" />
+            {#each svgCurve.pts as pt}
+              <circle cx={pt.x} cy={pt.y} r="3" fill="#fff" stroke="#00f5a0" stroke-width="1.5" />
+            {/each}
+          </svg>
+        </div>
+
+        <div class="tc-trio">
+          <div class="tc-knob-card">
+            <div class="tc-knob-head">
+              <span>Preamp</span>
+              <b>{tcPreamp > 0 ? `+${tcPreamp}` : tcPreamp} dB</b>
+            </div>
             <input
               type="range"
               min="-12"
@@ -266,13 +364,15 @@
               value={tcPreamp}
               oninput={(e) => {
                 tcPreamp = Number((e.target as HTMLInputElement).value);
-                pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost);
+                pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost);
               }}
             />
-            <span class="fx-val">{tcPreamp > 0 ? `+${tcPreamp}` : tcPreamp} dB</span>
-          </label>
-          <label class="fx-row">
-            <span class="fx-name">Bass Boost (саб-бас)</span>
+          </div>
+          <div class="tc-knob-card">
+            <div class="tc-knob-head">
+              <span>Bass Boost</span>
+              <b>+{tcBassBoost} dB</b>
+            </div>
             <input
               type="range"
               min="0"
@@ -281,11 +381,27 @@
               value={tcBassBoost}
               oninput={(e) => {
                 tcBassBoost = Number((e.target as HTMLInputElement).value);
-                pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost);
+                pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost);
               }}
             />
-            <span class="fx-val">+{tcBassBoost} dB</span>
-          </label>
+          </div>
+          <div class="tc-knob-card">
+            <div class="tc-knob-head">
+              <span>Treble Boost</span>
+              <b>{tcTrebleBoost > 0 ? `+${tcTrebleBoost}` : tcTrebleBoost} dB</b>
+            </div>
+            <input
+              type="range"
+              min="-6"
+              max="12"
+              step="1"
+              value={tcTrebleBoost}
+              oninput={(e) => {
+                tcTrebleBoost = Number((e.target as HTMLInputElement).value);
+                pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost);
+              }}
+            />
+          </div>
         </div>
 
         <div class="preset-row">
@@ -300,7 +416,7 @@
           {/each}
         </div>
 
-        <div class="bands-grid" class:disabled={!enabled}>
+        <div class="bands-grid" class:disabled={!enabled || tcBypass}>
           {#each BAND_LABELS as lbl, i}
             {@const pct = ((bands[i] + 12) / 24) * 100}
             <div class="band-col">
@@ -319,7 +435,7 @@
                     const next = [...tcRawBands];
                     next[i] = Number((e.target as HTMLInputElement).value);
                     tcRawBands = next;
-                    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost);
+                    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, tcTrebleBoost);
                   }}
                   aria-label="{lbl} Гц"
                 />
@@ -817,24 +933,58 @@
     color: #00f5a0;
   }
   .tc-spec-box {
+    position: relative;
     border-radius: 14px;
-    background: rgba(0, 0, 0, 0.38);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(6, 10, 14, 0.65);
+    border: 1px solid rgba(0, 245, 160, 0.16);
     padding: 8px 10px 4px;
+    overflow: hidden;
   }
   .tc-spec-canvas {
     width: 100%;
-    height: 72px;
+    height: 84px;
     display: block;
+    opacity: 0.72;
   }
-  .tc-knobs {
+  .tc-curve-overlay {
+    position: absolute;
+    inset: 6px 8px 4px;
+    width: calc(100% - 16px);
+    height: calc(100% - 10px);
+    pointer-events: none;
+  }
+  .tc-trio {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tc-knob-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
     padding: 10px 12px;
     border-radius: 14px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+  }
+  .tc-knob-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  .tc-knob-head span {
+    color: rgba(255, 255, 255, 0.68);
+    font-weight: 600;
+  }
+  .tc-knob-head b {
+    color: #00f5a0;
+    font-variant-numeric: tabular-nums;
+  }
+  .tc-knob-card input[type='range'] {
+    width: 100%;
+    accent-color: #00f5a0;
+    cursor: pointer;
   }
   .tc-level {
     background: linear-gradient(to top, #00f5a0, #00d9f5);
