@@ -4084,6 +4084,154 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn grab_vk_browser_token(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let cookies: Vec<(String, String, String)> = tokio::task::spawn_blocking(|| {
+        let mut all = Vec::new();
+        #[cfg(target_os = "windows")]
+        {
+            all.extend(read_chromium_cookies_for_host("%vk.com"));
+            all.extend(read_chromium_cookies_for_host("%vk.ru"));
+        }
+        let pid = std::process::id();
+        let mut idx = 0usize;
+        for profiles_dir in gecko_profile_dirs() {
+            let Ok(entries) = std::fs::read_dir(&profiles_dir) else { continue; };
+            for entry in entries.flatten() {
+                let db_path = entry.path().join("cookies.sqlite");
+                if !db_path.exists() { continue; }
+                idx += 1;
+                let tmp_db = std::env::temp_dir().join(format!("volna-ff-vk-{pid}-{idx}.sqlite"));
+                if std::fs::copy(&db_path, &tmp_db).is_err() { continue; }
+                if let Ok(conn) = rusqlite::Connection::open(&tmp_db) {
+                    if let Ok(mut stmt) = conn.prepare("SELECT host, name, value FROM moz_cookies WHERE (host LIKE '%vk.com' OR host LIKE '%vk.ru') AND value != ''") {
+                        if let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))) {
+                            for row in rows.flatten() {
+                                all.push(row);
+                            }
+                        }
+                    }
+                }
+                let _ = std::fs::remove_file(&tmp_db);
+            }
+        }
+        all
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if cookies.is_empty() {
+        return Err("В браузерах не найдена сессия VK (Chrome 127+/Edge шифруют куки через App-Bound v20). Нажмите «Войти в VK» для входа через встроенное окно.".into());
+    }
+
+    let mut cookie_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for (_, name, val) in cookies {
+        if !val.is_empty() {
+            cookie_map.entry(name).or_insert(val);
+        }
+    }
+    let cookie_header: String = cookie_map
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+
+    let no_redir_client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let auth_url = "https://oauth.vk.com/authorize?client_id=2685278&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&v=5.131";
+    let resp = no_redir_client
+        .get(auth_url)
+        .header("Cookie", &cookie_header)
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let loc = resp
+        .headers()
+        .get("location")
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    let mut found_tok = String::new();
+    if let Some(idx) = loc.find("access_token=") {
+        let rest = &loc[idx + "access_token=".len()..];
+        found_tok = rest.split('&').next().unwrap_or("").trim().to_string();
+    }
+
+    if found_tok.is_empty() {
+        return Err("Не удалось автоматически получить токен VK из браузера. Нажмите «Войти в VK» для подтверждения.".into());
+    }
+
+    {
+        let mut s_guard = state.settings.lock().unwrap();
+        s_guard.vk_token = found_tok.clone();
+        state.db.save_settings(&s_guard).map_err(|e| e.to_string())?;
+    }
+    let _ = app.emit("vk-auth-done", serde_json::json!({ "token": found_tok }));
+    Ok(found_tok)
+}
+
+#[tauri::command]
+async fn grab_ytmusic_browser_token(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let found = tokio::task::spawn_blocking(|| {
+        #[cfg(target_os = "windows")]
+        {
+            for (_, name, val) in read_chromium_cookies_for_host("%youtube.com") {
+                if matches!(name.as_str(), "SAPISID" | "__Secure-3PAPISID" | "SID") && !val.is_empty() {
+                    return true;
+                }
+            }
+        }
+        let pid = std::process::id();
+        let mut idx = 0usize;
+        for profiles_dir in gecko_profile_dirs() {
+            let Ok(entries) = std::fs::read_dir(&profiles_dir) else { continue; };
+            for entry in entries.flatten() {
+                let db_path = entry.path().join("cookies.sqlite");
+                if !db_path.exists() { continue; }
+                idx += 1;
+                let tmp_db = std::env::temp_dir().join(format!("volna-ff-yt-{pid}-{idx}.sqlite"));
+                if std::fs::copy(&db_path, &tmp_db).is_err() { continue; }
+                let ok = rusqlite::Connection::open(&tmp_db)
+                    .ok()
+                    .and_then(|conn| {
+                        conn.query_row(
+                            "SELECT 1 FROM moz_cookies WHERE host LIKE '%youtube.com' AND name IN ('SAPISID', '__Secure-3PAPISID', 'SID') AND value != '' LIMIT 1",
+                            [],
+                            |_| Ok(true),
+                        )
+                        .ok()
+                    })
+                    .unwrap_or(false);
+                let _ = std::fs::remove_file(&tmp_db);
+                if ok {
+                    return true;
+                }
+            }
+        }
+        false
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if !found {
+        return Err("В браузерах не найдена доступная сессия Google / YouTube Music (Chrome 127+/Edge шифруют куки через App-Bound v20). Нажмите «Войти» для входа через встроенное окно.".into());
+    }
+
+    {
+        let mut s_guard = state.settings.lock().unwrap();
+        s_guard.ytmusic_standalone = true;
+        s_guard.ytmusic_account = "YouTube Music (браузер)".to_string();
+        state.db.save_settings(&s_guard).map_err(|e| e.to_string())?;
+    }
+    let _ = app.emit("ytmusic-auth-done", serde_json::json!({ "account": "YouTube Music (браузер)" }));
+    Ok("YouTube Music (браузер)".to_string())
+}
+
+#[tauri::command]
 async fn open_ytmusic_auth(app: AppHandle) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("ytmusic-auth") {
         let _ = existing.set_focus();
@@ -4422,6 +4570,7 @@ fn chromium_user_data_roots() -> Vec<std::path::PathBuf> {
             &["BraveSoftware", "Brave-Browser", "User Data"][..],
             &["Vivaldi", "User Data"][..],
             &["Chromium", "User Data"][..],
+            &["TheBrowserCompany", "Arc", "User Data"][..],
         ] {
             let mut p = local.clone();
             for s in rel {
@@ -4500,8 +4649,14 @@ fn read_chromium_cookies_for_host(host_like: &str) -> Vec<(String, String, Strin
     let pid = std::process::id();
     for (r_idx, root) in chromium_user_data_roots().into_iter().enumerate() {
         let local_state_path = root.join("Local State");
-        let master_key = std::fs::read_to_string(&local_state_path)
-            .ok()
+        let local_state_txt = std::fs::read_to_string(&local_state_path).ok().or_else(|| {
+            let tmp_ls = std::env::temp_dir().join(format!("volna-ls-{pid}-{r_idx}.json"));
+            let _ = copy_file_shared(&local_state_path, &tmp_ls).ok()?;
+            let s = std::fs::read_to_string(&tmp_ls).ok();
+            let _ = std::fs::remove_file(&tmp_ls);
+            s
+        });
+        let master_key = local_state_txt
             .and_then(|txt| serde_json::from_str::<serde_json::Value>(&txt).ok())
             .and_then(|v| v.get("os_crypt")?.get("encrypted_key")?.as_str().map(|s| s.to_string()))
             .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64).ok())
@@ -4643,7 +4798,7 @@ async fn import_soundcloud_from_browser(app: AppHandle) -> Result<String, String
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| {
-            "Не удалось найти активную сессию SoundCloud в браузерах (Chrome/Edge/Yandex/Firefox). Войдите через встроенное окно или вставьте oauth_token.".to_string()
+            "Не удалось найти доступную сессию SoundCloud в браузерах (Chrome 127+/Edge шифруют куки через App-Bound v20; используйте расширение Volna для браузера или вход через встроенное окно).".to_string()
         })?;
     complete_soundcloud_token(&app, tok, String::new(), String::new()).await
 }
@@ -4782,7 +4937,7 @@ async fn import_spotify_from_browser(app: AppHandle) -> Result<String, String> {
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| {
-            "Не удалось найти активную сессию Spotify в браузерах (Chrome/Edge/Yandex/Firefox). Войдите через встроенное окно или вставьте sp_dc cookie.".to_string()
+            "Не удалось найти доступную сессию Spotify в браузерах (Chrome 127+/Edge шифруют куки через App-Bound v20; используйте расширение Volna для браузера или вход через встроенное окно).".to_string()
         })?;
     complete_spotify_sp_dc(&app, sp_dc, sp_key, cookie_header).await
 }
@@ -8302,7 +8457,9 @@ pub fn run() {
             discover_sc_client_id,
             open_yandex_auth,
             open_vk_auth,
+            grab_vk_browser_token,
             open_ytmusic_auth,
+            grab_ytmusic_browser_token,
             logout_yandex,
             open_soundcloud_auth,
             import_soundcloud_from_browser,

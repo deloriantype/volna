@@ -295,7 +295,8 @@ class CloudStore {
 
   constructor() {
     achievements.setCloudSyncHandler(() => this.pushAchievementsOnly());
-    player.setJamSyncHandler(() => this.pushJamState());
+    player.setJamSyncHandler((immediate) => this.pushJamState(immediate));
+    player.setJamVolumeHandler((vol) => this.setJamMusicVolume(vol));
     void this.initSecureSession();
     this.mePollTimer = setInterval(() => {
       if (!this.token) return;
@@ -2072,11 +2073,11 @@ class CloudStore {
     );
   }
 
-  pushJamState() {
+  pushJamState(immediate = false) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.applyingRemote) return;
     if (!this.jamIsHost && !this.jamAllowGuestsControl) return;
     const key = `${player.currentTrack?.source ?? ''}:${player.currentTrack?.id ?? ''}:${player.isPlaying}`;
-    if (key !== this.lastJamSentKey) {
+    if (immediate || key !== this.lastJamSentKey) {
       if (this.jamPushThrottleTimer) {
         clearTimeout(this.jamPushThrottleTimer);
         this.jamPushThrottleTimer = null;
@@ -2089,6 +2090,13 @@ class CloudStore {
       this.jamPushThrottleTimer = null;
       this.sendJamStateNow();
     }, 180);
+  }
+
+  setJamMusicVolume(v: number) {
+    const vol = Math.max(0, Math.min(1, v));
+    if (this.jamRelayRemoteAudio) {
+      this.jamRelayRemoteAudio.volume = vol;
+    }
   }
 
   setJamGuestControl(allow: boolean) {

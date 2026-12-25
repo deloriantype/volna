@@ -2226,6 +2226,7 @@ export default {
         if (!(await getAdminAuth(req, env)).ok) return json({ error: 'Forbidden' }, 403);
         const q = (url.searchParams.get('q') || '').trim().toLowerCase();
         const badgeMap = await loadBadgeMap(env);
+        const totalRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM users').first<{ cnt: number }>();
         const rows = q
           ? (await env.DB.prepare(
               'SELECT * FROM users WHERE LOWER(username) LIKE ? OR LOWER(id) LIKE ? ORDER BY created_at DESC LIMIT 50'
@@ -2233,6 +2234,7 @@ export default {
           : (await env.DB.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 50').all<UserRow>()).results;
         await backfillTgUsernames(env, rows);
         return json({
+          total_users: totalRow?.cnt ?? rows.length,
           users: rows.map((u) => ({
             id: u.id,
             username: u.username,
@@ -3452,12 +3454,14 @@ export default {
         if (!staff) return json({ error: 'Forbidden' }, 403);
         const q = (url.searchParams.get('q') || '').trim().toLowerCase();
         const badgeMap = await loadBadgeMap(env);
+        const totalRow = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM users').first<{ cnt: number }>();
         const rows = q
           ? (await env.DB.prepare(
               'SELECT * FROM users WHERE LOWER(username) LIKE ? OR LOWER(id) LIKE ? ORDER BY created_at DESC LIMIT 50'
             ).bind(`%${q}%`, `%${q}%`).all<UserRow>()).results
           : (await env.DB.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 50').all<UserRow>()).results;
         return json({
+          total_users: totalRow?.cnt ?? rows.length,
           users: rows.map((u) => ({
             id: u.id,
             username: u.username,

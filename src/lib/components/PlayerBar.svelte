@@ -293,10 +293,6 @@
           </div>
           </div>
         {/key}
-
-        <div class="quick-actions">
-          <LikeButton {track} size={17} />
-        </div>
       {:else}
         <div class="empty-track">Выбери трек или включи «Мою волну»</div>
       {/if}

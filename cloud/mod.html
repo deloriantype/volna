@@ -178,6 +178,7 @@
         <button class="tab" id="tabVoice" onclick="switchTab('voice')">🎙️ Голосовые (тест)</button>
       </div>
       <div class="row" id="searchWrap" style="display:none">
+        <span id="modTotalUsersBadge" class="chip" style="color:#93c5fd;background:rgba(59,130,246,0.16)">Всего: 0</span>
         <input id="q" style="width:240px" placeholder="Поиск по нику или ID..." onkeydown="if(event.key==='Enter')loadUsers()" />
         <button class="sec" onclick="loadUsers()">Найти</button>
       </div>
@@ -570,6 +571,11 @@ async function loadUsers() {
     const nowPlaying = onlineData.now_playing || {};
     const box = document.getElementById('usersPane');
     const list = data.users || [];
+    const totalUsers = data.total_users ?? list.length;
+    const modTotalEl = document.getElementById('modTotalUsersBadge');
+    if (modTotalEl) modTotalEl.textContent = 'Всего: ' + totalUsers;
+    const tabUsersEl = document.getElementById('tabUsers');
+    if (tabUsersEl) tabUsersEl.textContent = '👤 Пользователи (' + totalUsers + ')';
     window.__usersById = new Map(list.map(u => [u.id, u]));
     if (!list.length) { box.innerHTML = '<div class="card muted">Пользователи не найдены</div>'; return; }
     box.innerHTML = list.map(u => {

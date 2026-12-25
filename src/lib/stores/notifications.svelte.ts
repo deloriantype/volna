@@ -20,7 +20,9 @@ function loadStored(): AppNotification[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.slice(0, MAX_ITEMS) : [];
+    return Array.isArray(arr)
+      ? arr.filter((i: AppNotification) => i && i.kind !== 'update').slice(0, MAX_ITEMS)
+      : [];
   } catch {
     return [];
   }

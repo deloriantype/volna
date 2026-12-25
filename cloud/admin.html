@@ -247,6 +247,7 @@
         <div class="row">
           <h2 style="margin:0">⚡ Массовая рассылка (всем онлайн)</h2>
           <span id="onlineBadge" class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.14)">Онлайн: 0</span>
+          <span id="totalUsersBadge" class="badge-chip" style="color:#93c5fd;background:rgba(59,130,246,0.16)">Всего: 0</span>
         </div>
         <button class="sec" onclick="loadUsers()">Обновить онлайн</button>
       </div>
@@ -522,6 +523,11 @@ async function loadUsers() {
   checkSirenAlerts(nowPlaying, onlineMap);
   const badgeEl = document.getElementById('onlineBadge');
   if (badgeEl) badgeEl.textContent = 'Онлайн: ' + (onlineData.online_count || onlineSet.size || 0);
+  const totalUsers = data.total_users ?? (data.users ? data.users.length : 0);
+  const totalEl = document.getElementById('totalUsersBadge');
+  if (totalEl) totalEl.textContent = 'Всего: ' + totalUsers;
+  const tabUsersEl = document.getElementById('tabUsers');
+  if (tabUsersEl) tabUsersEl.textContent = 'Пользователи (' + totalUsers + ')';
   const jamsEl = document.getElementById('activeJamsRow');
   if (jamsEl) {
     jamsEl.innerHTML = activeJams.length

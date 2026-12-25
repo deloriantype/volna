@@ -59,10 +59,10 @@
   <div class="ps-left">
     <div class="ps-search">
       <Search size={14} />
-      <input bind:value={search} placeholder="Поиск модуля..." />
+      <input bind:value={search} placeholder="Поиск функции..." />
     </div>
 
-    <div class="ps-cat-label">Модули Volna ({filteredAddons.length})</div>
+    <div class="ps-cat-label">Функции Volna ({filteredAddons.length})</div>
 
     <div class="ps-list">
       {#each filteredAddons as addon}
@@ -248,7 +248,7 @@
 
       {#if activeMeta.sections.length === 0 && selectedId !== 'custom_fonts' && selectedId !== 'fckcensor'}
         <div class="ps-empty-set">
-          <p>У этого аддона нет дополнительных параметров — используй переключатель сверху или слева.</p>
+          <p>У этой функции нет дополнительных параметров — используй переключатель сверху или слева.</p>
         </div>
       {/if}
     </div>
@@ -719,6 +719,10 @@
     background: rgba(255, 255, 255, 0.9);
     border-color: rgba(15, 23, 42, 0.15);
     color: #0f172a;
+  }
+  .ps-select option {
+    background: #141620;
+    color: #f4f5f8;
   }
   :global(html[data-skin$='-light']) .ps-slider {
     accent-color: #0f172a;

@@ -1415,16 +1415,79 @@ pub async fn get_album_detail(
         .strip_prefix("spotify:album:")
         .unwrap_or_else(|| album_id.trim().strip_prefix("sp:").unwrap_or(album_id.trim()));
 
-    let resp = client
-        .get(format!("{SP_API}/albums/{clean_id}"))
+    let api_url = format!("{SP_API}/albums/{clean_id}");
+    let mut resp_opt = client
+        .get(&api_url)
         .header("Authorization", format!("Bearer {access_token}"))
         .timeout(API_TIMEOUT)
         .send()
-        .await?;
-    if !resp.status().is_success() {
-        return Err(api_error("spotify album", resp).await);
+        .await
+        .ok();
+
+    if let Some(ref r) = resp_opt {
+        if r.status().as_u16() == 429 {
+            let wait_ms = r
+                .headers()
+                .get("retry-after")
+                .and_then(|h| h.to_str().ok())
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .map(|sec| (sec * 1000).min(1500))
+                .unwrap_or(900);
+            tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
+            resp_opt = client
+                .get(&api_url)
+                .header("Authorization", format!("Bearer {access_token}"))
+                .timeout(API_TIMEOUT)
+                .send()
+                .await
+                .ok();
+        }
     }
-    let v: Value = resp.json().await?;
+
+    let need_eu_fallback = match &resp_opt {
+        Some(r) => !r.status().is_success(),
+        None => true,
+    };
+
+    if need_eu_fallback {
+        let mut enc = String::with_capacity(api_url.len() * 2);
+        for b in api_url.as_bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                enc.push(*b as char);
+            } else {
+                enc.push_str(&format!("%{:02X}", b));
+            }
+        }
+        let eu_url = format!("https://volnamusic.online/proxy/eu?url={enc}");
+        if let Ok(eu_resp) = client
+            .get(&eu_url)
+            .header("X-Volna-App", "desktop")
+            .header("Authorization", format!("Bearer {access_token}"))
+            .timeout(API_TIMEOUT)
+            .send()
+            .await
+        {
+            if eu_resp.status().is_success() {
+                resp_opt = Some(eu_resp);
+            }
+        }
+    }
+
+    let v: Value = match resp_opt {
+        Some(resp) if resp.status().is_success() => resp.json().await?,
+        Some(resp) => {
+            if let Some(embed_detail) = fetch_embed_album_detail(client, clean_id).await {
+                return Ok(embed_detail);
+            }
+            return Err(api_error("spotify album", resp).await);
+        }
+        None => {
+            if let Some(embed_detail) = fetch_embed_album_detail(client, clean_id).await {
+                return Ok(embed_detail);
+            }
+            return Err(anyhow!("spotify album: network error"));
+        }
+    };
 
     let title = v
         .get("name")
@@ -2381,5 +2444,117 @@ pub async fn get_color_lyrics(
         lines: if is_synced { lines } else { Vec::new() },
         plain: Some(plain_lines.join("\n")),
         source: "spotify".to_string(),
+    })
+}
+
+async fn fetch_embed_album_detail(client: &reqwest::Client, clean_id: &str) -> Option<AlbumDetail> {
+    let embed_url = format!("https://open.spotify.com/embed/album/{clean_id}");
+    let mut html_opt: Option<String> = None;
+    if let Ok(r) = client.get(&embed_url).timeout(API_TIMEOUT).send().await {
+        if r.status().is_success() {
+            html_opt = r.text().await.ok();
+        }
+    }
+    if html_opt.is_none() {
+        let eu_url = format!("https://volnamusic.online/proxy/eu?url=https%3A%2F%2Fopen.spotify.com%2Fembed%2Falbum%2F{clean_id}");
+        if let Ok(r) = client.get(&eu_url).header("X-Volna-App", "desktop").timeout(API_TIMEOUT).send().await {
+            if r.status().is_success() {
+                html_opt = r.text().await.ok();
+            }
+        }
+    }
+    let html = html_opt?;
+    let marker = "<script id=\"__NEXT_DATA__\" type=\"application/json\">";
+    let start = html.find(marker)? + marker.len();
+    let rest = &html[start..];
+    let end = rest.find("</script>")?;
+    let json: Value = serde_json::from_str(&rest[..end]).ok()?;
+    let entity = json.pointer("/props/pageProps/state/data/entity")?;
+
+    let title = entity.get("name").and_then(|v| v.as_str()).unwrap_or("Album").to_string();
+    let artist_name = entity
+        .get("artists")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.get("name").and_then(|n| n.as_str()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .filter(|s| !s.is_empty())
+        .or_else(|| entity.get("subtitle").and_then(|v| v.as_str()).map(|s| s.to_string()));
+    let cover_url = entity
+        .pointer("/visualIdentity/image/0/url")
+        .or_else(|| entity.pointer("/coverArt/sources/0/url"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let tracks_arr = entity.get("trackList").and_then(|v| v.as_array())?;
+    let mut tracks = Vec::with_capacity(tracks_arr.len());
+    for (_idx, item) in tracks_arr.iter().enumerate() {
+        let uri = item.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+        let tid = uri.rsplit(':').next().unwrap_or("").trim();
+        if tid.is_empty() {
+            continue;
+        }
+        let t_title = item.get("title").and_then(|v| v.as_str()).unwrap_or("Unknown").to_string();
+        let t_artists = item.get("subtitle").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let dur_ms = item.get("duration").and_then(|v| v.as_u64()).unwrap_or(0);
+        let artist_label = if t_artists.is_empty() {
+            artist_name.clone().unwrap_or_default()
+        } else {
+            t_artists
+        };
+        tracks.push(Track {
+            id: format!("sp:{tid}"),
+            source: TrackSource::Spotify,
+            title: t_title,
+            version: None,
+            artists: vec![Artist {
+                id: String::new(),
+                name: artist_label,
+                cover_url: None,
+            }],
+            album: Some(Album {
+                id: clean_id.to_string(),
+                title: title.clone(),
+                artist_name: artist_name.clone(),
+                year: None,
+                release_date: None,
+                genre: None,
+                cover_url: cover_url.clone(),
+                label: None,
+            }),
+            cover_url: cover_url.clone(),
+            duration_ms: dur_ms,
+            explicit: false,
+            available: true,
+            bitrate: None,
+            codec: None,
+            stream_url: None,
+            background_video_url: None,
+            share_url: Some(format!("https://open.spotify.com/track/{tid}")),
+            play_count: None,
+            fckcensor_applied: false,
+            slopless: None,
+        });
+    }
+
+    if tracks.is_empty() {
+        return None;
+    }
+
+    Some(AlbumDetail {
+        album: Album {
+            id: clean_id.to_string(),
+            title,
+            artist_name,
+            year: None,
+            release_date: None,
+            genre: None,
+            cover_url,
+            label: None,
+        },
+        tracks,
     })
 }

@@ -1727,26 +1727,41 @@ pub async fn set_artist_follow(
     let urls = [
         format!("{SC_API_V2}/me/followings/{raw_id}"),
         format!("{SC_API_V2}/users/{user_id}/followings/{raw_id}"),
+        format!("https://api-mobi.soundcloud.com/users/{user_id}/followings/{raw_id}"),
+        format!("https://api.soundcloud.com/me/followings/{raw_id}"),
     ];
     let mut last_err = anyhow!("SoundCloud follow error");
     for url in urls {
         let mut req = client
             .request(method.clone(), &url)
-            .header("Authorization", format!("OAuth {oauth_token}"));
+            .header("Authorization", format!("OAuth {oauth_token}"))
+            .header("Origin", "https://soundcloud.com")
+            .header("Referer", "https://soundcloud.com/")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         if !client_id.trim().is_empty() {
             req = req.query(&[("client_id", client_id)]);
         }
-        let resp = req.send().await?;
+        let resp = match req.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = anyhow!("SoundCloud follow network error: {e}");
+                continue;
+            }
+        };
         let status = resp.status();
         if status.is_success() {
             return Ok(());
         }
         let code = status.as_u16();
+        if !follow && code == 404 {
+            return Ok(());
+        }
         let body = resp.text().await.unwrap_or_default();
         last_err = anyhow!("SoundCloud follow HTTP {}: {}", code, body.chars().take(140).collect::<String>().trim());
-        if code != 404 && code != 405 {
-            break;
+        if matches!(code, 403 | 404 | 405 | 429) || code >= 500 {
+            continue;
         }
+        break;
     }
     Err(last_err)
 }

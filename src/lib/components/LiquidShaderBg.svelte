@@ -5,7 +5,8 @@
   const dw = $derived(player.addons.drainwave);
   const isPersona = $derived(player.skin.startsWith('persona'));
   const isLight = $derived(player.skin.endsWith('light'));
-  const hasAppBg = $derived(!!(dw.enabled && dw.appBg && player.currentTrack?.cover_url));
+  const wantAppBg = $derived((dw.enabled && dw.appBg) || player.airTheme === 'adaptive');
+  const hasAppBg = $derived(!!(wantAppBg && player.currentTrack?.cover_url));
 
   let glCanvas: HTMLCanvasElement;
   let partCanvas: HTMLCanvasElement;
@@ -18,7 +19,7 @@
   // Pre-bake blurred cover once per track/setting change -> 0ms blur cost per frame!
   $effect(() => {
     const url = player.currentTrack?.cover_url;
-    const enabled = dw.enabled && dw.appBg;
+    const enabled = (dw.enabled && dw.appBg) || player.airTheme === 'adaptive';
     const blurVal = dw.bgBlur ?? 15;
     const satVal = (dw.bgSaturate ?? 150) / 100;
     const briVal = (dw.bgBrightness ?? 25) / 100;
@@ -200,15 +201,14 @@
 
     const resize = () => {
       const eco = dw.perfProfile === 'eco';
-      const dpr = eco ? 0.75 : Math.min(window.devicePixelRatio || 1, 1.25);
-      const scale = eco ? 0.18 : 0.25;
-      glCanvas.width = Math.min(360, Math.max(120, Math.floor(window.innerWidth * scale)));
-      glCanvas.height = Math.min(202, Math.max(68, Math.floor(window.innerHeight * scale)));
+      const scale = eco ? 0.16 : 0.22;
+      glCanvas.width = Math.min(320, Math.max(120, Math.floor(window.innerWidth * scale)));
+      glCanvas.height = Math.min(180, Math.max(68, Math.floor(window.innerHeight * scale)));
       gl.viewport(0, 0, glCanvas.width, glCanvas.height);
       const wantPartBuf = dw.enabled && dw.particles && !eco && !isPersona && !isLight;
       if (wantPartBuf) {
-        partCanvas.width = Math.min(960, Math.max(160, Math.floor(window.innerWidth * 0.6)));
-        partCanvas.height = Math.min(540, Math.max(90, Math.floor(window.innerHeight * 0.6)));
+        partCanvas.width = Math.min(800, Math.max(160, Math.floor(window.innerWidth * 0.5)));
+        partCanvas.height = Math.min(450, Math.max(90, Math.floor(window.innerHeight * 0.5)));
       } else {
         partCanvas.width = 1;
         partCanvas.height = 1;
@@ -233,16 +233,19 @@
       const idleLow = !player.isPlaying && smoothBass < 0.004 && Math.abs(targetPx - curPx) < 0.1;
       const lim = dw.fpsLimit ?? 'native';
       let minStep =
-        lim === '30' ? 32.0
-        : lim === '60' ? 15.8
-        : lim === '120' ? 7.8
-        : lim === '144' ? 6.4
-        : 0;
+        lim === '30' ? 42.0
+        : lim === '60' ? 42.0
+        : lim === '120' ? 42.0
+        : lim === '144' ? 42.0
+        : 42.0;
+      if (!player.isPlaying) {
+        minStep = Math.max(minStep, 100.0);
+      }
       if (idleLow) {
         if (!enabled || isPersona || isLight) {
           minStep = Math.max(minStep, 250.0);
         } else {
-          minStep = Math.max(minStep, 125.0);
+          minStep = Math.max(minStep, 140.0);
         }
       }
       if (minStep > 0 && now - lastDraw < minStep) return;
@@ -264,7 +267,7 @@
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
 
-      if (coverWrapEl && enabled && dw.appBg) {
+      if (coverWrapEl && wantAppBg) {
         const panAlpha = 1 - Math.exp(-dt * 8);
         curPx += (targetPx - curPx) * panAlpha;
         curPy += (targetPy - curPy) * panAlpha;
@@ -276,11 +279,10 @@
         }
       }
 
-      const wantParticles = !!(pCtx && enabled && dw.particles && dw.perfProfile !== 'eco' && !isPersona && !isLight);
+      const wantParticles = !!(pCtx && enabled && dw.particles && dw.perfProfile !== 'eco' && player.isPlaying && !isPersona && !isLight);
       if (wantParticles && pCtx) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
-        const pw = Math.floor(window.innerWidth * dpr);
-        const ph = Math.floor(window.innerHeight * dpr);
+        const pw = Math.min(800, Math.max(160, Math.floor(window.innerWidth * 0.5)));
+        const ph = Math.min(450, Math.max(90, Math.floor(window.innerHeight * 0.5)));
         if (partCanvas.width !== pw || partCanvas.height !== ph) {
           partCanvas.width = pw;
           partCanvas.height = ph;

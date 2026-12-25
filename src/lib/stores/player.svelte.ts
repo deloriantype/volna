@@ -10,10 +10,11 @@ import {
   type AddonsConfig,
 } from './addons';
 
-export type AirThemeId = 'adaptive' | 'obsidian' | 'pearl' | 'cobalt' | 'sakura' | 'emerald';
+export type AirThemeId = 'adaptive' | 'obsidian' | 'pearl' | 'cobalt' | 'sakura' | 'emerald' | 'classic';
 
 export const AIR_THEMES: { id: AirThemeId; name: string; desc: string; swatch: string; mode: 'dark' | 'light' }[] = [
-  { id: 'adaptive', name: 'Адаптивная', desc: 'Подстраивается под цвета обложки трека', swatch: 'linear-gradient(135deg, #6c86ff, #ec4899)', mode: 'dark' },
+  { id: 'adaptive', name: 'Адаптивная', desc: 'Прозрачный фон с размытой обложкой и цветами трека', swatch: 'linear-gradient(135deg, #6c86ff, #ec4899)', mode: 'dark' },
+  { id: 'classic', name: 'Классический дизайн Volna', desc: 'Оригинальный тёмный стиль со стеклом', swatch: '#0c0e17', mode: 'dark' },
   { id: 'obsidian', name: 'Obsidian Air', desc: 'Глубокий тёмный неон и кобальт', swatch: '#030304', mode: 'dark' },
   { id: 'pearl', name: 'Pearl Air', desc: 'Светлая студийная бумага', swatch: '#f6f5f4', mode: 'light' },
   { id: 'cobalt', name: 'Midnight Cobalt', desc: 'Ночной сапфир и синий градиент', swatch: '#070b1a', mode: 'dark' },
@@ -419,14 +420,20 @@ class PlayerStore {
   updateBannerVisible = $state(false);
   installingUpdate = $state(false);
   private updateBannerTimer: ReturnType<typeof setTimeout> | null = null;
-  private jamSyncHandler: (() => void) | null = null;
 
-  setJamSyncHandler(fn: () => void) {
+  private jamSyncHandler: ((immediate?: boolean) => void) | null = null;
+  private jamVolumeHandler: ((vol: number) => void) | null = null;
+
+  setJamSyncHandler(fn: (immediate?: boolean) => void) {
     this.jamSyncHandler = fn;
   }
 
-  private notifyJamSync() {
-    this.jamSyncHandler?.();
+  setJamVolumeHandler(fn: (vol: number) => void) {
+    this.jamVolumeHandler = fn;
+  }
+
+  private notifyJamSync(immediate = false) {
+    this.jamSyncHandler?.(immediate);
   }
   ymDeviceCode = $state<{ user_code: string; verification_url: string; expires_in?: number } | null>(null);
   likedIds = $state.raw<Set<string>>(new Set());
@@ -1535,20 +1542,6 @@ class PlayerStore {
       }>('check_github_update');
       if (res.has_update && res.download_url) {
         this.availableUpdate = { version: res.latest_version, downloadUrl: res.download_url };
-        this.updateBannerVisible = true;
-        if (this.updateBannerTimer) clearTimeout(this.updateBannerTimer);
-        this.updateBannerTimer = setTimeout(() => {
-          this.updateBannerVisible = false;
-          this.updateBannerTimer = null;
-        }, 8000);
-        notifications.push({
-          kind: 'update',
-          title: `Доступно обновление v${res.latest_version}`,
-          body: 'Нажмите, чтобы установить новую версию Volna',
-          actionLabel: 'Обновить',
-          actionData: { downloadUrl: res.download_url, version: res.latest_version },
-          dedupeKey: `update:${res.latest_version}`,
-        });
       }
     } catch {
       // Тихо игнорируем сетевые ошибки автопроверки при старте
@@ -1845,15 +1838,20 @@ class PlayerStore {
   }
 
   async seek(sec: number) {
-    await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
     this.telemetry = { ...this.telemetry, position_sec: sec };
-    this.notifyJamSync();
+    this.notifyJamSync(true);
+    try {
+      await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
+    } catch {}
   }
 
   private volSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
   async setVolume(vol: number) {
-    await invoke('audio_volume', { volume: vol });
+    this.jamVolumeHandler?.(vol);
+    try {
+      await invoke('audio_volume', { volume: vol });
+    } catch {}
     if (vol <= 0.001 && (this.settings?.volume ?? 0.8) > 0.001) {
       achievements.recordEvent('volume_mute');
     } else if (vol >= 0.99 && (this.settings?.volume ?? 0.8) < 0.99) {

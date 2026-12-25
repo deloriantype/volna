@@ -103,6 +103,7 @@
   let deleteAccOpen = $state(false);
   let deleteAccConfirm = $state('');
   let deleteAccBusy = $state(false);
+  let confirmRemoveFriend = $state<{ id: string; username: string } | null>(null);
 
   const linkedProvidersCount = $derived(
     (cloud.user?.has_telegram ? 1 : 0) +
@@ -518,7 +519,7 @@
               <button type="button" class="cta sm" onclick={() => cloud.openDm(prof.user)}>
                 <MessageSquare size={14} /> Написать в ЛС
               </button>
-              <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(prof.user.id)}>
+              <button type="button" class="sec-btn" onclick={() => (confirmRemoveFriend = { id: prof.user.id, username: prof.user.username })}>
                 <UserCheck size={14} /> В друзьях
               </button>
             {:else if prof.friend_status === 'outgoing'}
@@ -539,6 +540,21 @@
                 <UserPlus size={14} /> Добавить в друзья
               </button>
             {/if}
+          {:else if cloud.user && cloud.user.id === prof.user.id}
+            <div class="user-btns">
+              <button type="button" class="sec-btn" onclick={openEditProfile}>
+                <Edit3 size={14} /> Редактировать профиль
+              </button>
+              <button type="button" class="sec-btn" onclick={shareFriendInvite} title="Скопировать ссылку-приглашение в Volna и в друзья">
+                <UserPlus size={14} /> Ссылка дружбы
+              </button>
+              <button type="button" class="sec-btn" disabled={cloud.syncingLikes} onclick={() => cloud.syncLikedTracks(true)} title="Обновить мои лайки в облаке">
+                <RefreshCw size={14} /> {cloud.syncingLikes ? 'Синхр...' : 'Синхр. лайки'}
+              </button>
+              <button type="button" class="sec-btn" onclick={() => { cloud.viewingProfile = null; cloud.logout(); }} title="Выйти">
+                <LogOut size={14} /> Выйти
+              </button>
+            </div>
           {/if}
         </div>
       </div>
@@ -648,17 +664,8 @@
             {/if}
           </div>
           <div class="user-btns">
-            <button type="button" class="sec-btn" onclick={shareFriendInvite} title="Скопировать ссылку-приглашение в Volna и в друзья">
-              <UserPlus size={14} /> Ссылка дружбы
-            </button>
-            <button type="button" class="sec-btn" onclick={openEditProfile}>
-              <Edit3 size={14} /> Профиль
-            </button>
-            <button type="button" class="sec-btn" disabled={cloud.syncingLikes} onclick={() => cloud.syncLikedTracks(true)} title="Обновить мои лайки в облаке">
-              <RefreshCw size={14} /> {cloud.syncingLikes ? 'Синхр...' : 'Лайки'}
-            </button>
-            <button type="button" class="sec-btn" onclick={() => cloud.logout()} title="Выйти">
-              <LogOut size={14} />
+            <button type="button" class="cta sm" onclick={() => cloud.openUserProfile(cloud.user!.id)}>
+              <UserCheck size={14} /> Мой профиль
             </button>
           </div>
         </div>
@@ -850,7 +857,7 @@
                     <Radio size={13} /> Jam
                   </button>
                 {/if}
-                <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="Удалить из друзей">
+                <button type="button" class="sec-btn" onclick={() => (confirmRemoveFriend = { id: u.id, username: u.username })} title="Удалить из друзей">
                   <UserCheck size={14} />
                 </button>
               </div>
@@ -931,7 +938,7 @@
               {#if cloud.user && cloud.user.id !== u.id}
                 <div class="uc-actions">
                   {#if st === 'friends'}
-                    <button type="button" class="sec-btn" onclick={() => cloud.removeFriend(u.id)} title="В друзьях">
+                    <button type="button" class="sec-btn" onclick={() => (confirmRemoveFriend = { id: u.id, username: u.username })} title="Удалить из друзей">
                       <UserCheck size={13} /> В друзьях
                     </button>
                   {:else if st === 'outgoing'}
@@ -1225,6 +1232,31 @@
       <button type="button" class="cta" disabled={editBusy} onclick={submitEditProfile}>
         {editBusy ? 'Сохранение...' : 'Сохранить профиль'}
       </button>
+    </div>
+  </div>
+{/if}
+
+{#if confirmRemoveFriend}
+  <div class="modal-bg" role="dialog" tabindex="-1" onclick={() => (confirmRemoveFriend = null)} onkeydown={(e) => e.key === 'Escape' && (confirmRemoveFriend = null)}>
+    <div class="modal liquid-glass" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <h2>Удалить из друзей?</h2>
+      <p style="font-size:13.5px;color:var(--muted);line-height:1.45;margin:0">
+        Вы уверены, что хотите удалить <b>{confirmRemoveFriend.username}</b> из списка друзей?
+      </p>
+      <div class="user-btns" style="justify-content:flex-end;margin-top:8px">
+        <button type="button" class="sec-btn" onclick={() => (confirmRemoveFriend = null)}>Отмена</button>
+        <button
+          type="button"
+          class="sec-btn danger-btn"
+          onclick={() => {
+            const id = confirmRemoveFriend!.id;
+            confirmRemoveFriend = null;
+            cloud.removeFriend(id);
+          }}
+        >
+          Удалить
+        </button>
+      </div>
     </div>
   </div>
 {/if}

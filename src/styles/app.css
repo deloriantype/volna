@@ -30,17 +30,31 @@
 }
 
 :root[data-air-theme="adaptive"] {
-  --bg: rgba(7, 8, 13, 0.56);
-  --bg-elevated: #111219;
-  --surface: rgba(18, 19, 28, 0.72);
-  --surface-hover: rgba(28, 30, 44, 0.86);
+  --bg: rgba(8, 9, 14, 0.34);
+  --bg-elevated: rgba(17, 18, 25, 0.78);
+  --surface: rgba(18, 19, 28, 0.56);
+  --surface-hover: rgba(28, 30, 44, 0.76);
   --glass: rgba(255, 255, 255, 0.06);
-  --line: rgba(255, 255, 255, 0.10);
+  --line: rgba(255, 255, 255, 0.11);
   --ink: #f7f7fa;
   --muted: #a0a2b0;
   --accent: rgb(var(--dw-b));
   --accent-bright: rgb(var(--dw-b));
   --accent-deep: rgb(var(--dw-a));
+}
+
+:root[data-air-theme="classic"] {
+  --bg: #08090e;
+  --bg-elevated: #0f1119;
+  --surface: rgba(22, 25, 38, 0.78);
+  --surface-hover: rgba(34, 38, 56, 0.92);
+  --glass: rgba(255, 255, 255, 0.055);
+  --line: rgba(255, 255, 255, 0.11);
+  --ink: #f2f4f8;
+  --muted: #8e94a8;
+  --accent: #7c5cff;
+  --accent-bright: #987dff;
+  --accent-deep: #5a38e6;
 }
 
 :root[data-air-theme="pearl"],

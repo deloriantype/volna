@@ -569,12 +569,26 @@ fn run_playback_thread(
     }
 
     let mut decoder = symphonia::default::get_codecs().make(&codec_params, &DecoderOptions::default())?;
-
     let host = cpal::default_host();
-    let device = host
-        .default_output_device()
-        .ok_or_else(|| anyhow!("No audio output device"))?;
-    let default_cfg = device.default_output_config()?;
+    let mut planner = FftPlanner::<f32>::new();
+    let fft = planner.plan_fft_forward(FFT_SIZE);
+    let hann: Vec<f32> = (0..FFT_SIZE)
+        .map(|i| 0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / (FFT_SIZE - 1) as f32).cos()))
+        .collect();
+    let mut resume_ms: Option<u64> = None;
+
+    'device_loop: loop {
+        if generation.load(Ordering::SeqCst) != my_gen {
+            break 'device_loop;
+        }
+        if let Some(ms) = resume_ms.take() {
+            *seek_req.lock().unwrap() = Some(ms);
+        }
+        let device = host
+            .default_output_device()
+            .ok_or_else(|| anyhow!("No audio output device"))?;
+        let initial_dev_name = device.name().unwrap_or_default();
+        let default_cfg = device.default_output_config()?;
     let out_sr = default_cfg.sample_rate().0;
     let out_ch = (default_cfg.channels() as usize).max(1);
     let config: cpal::StreamConfig = default_cfg.into();
@@ -594,6 +608,9 @@ fn run_playback_thread(
     let flush_ring_cb = flush_ring.clone();
     let speed_bits_cb = speed_bits.clone();
     let reverb_bits_cb = reverb_bits.clone();
+    let eq_enabled_cb = eq_enabled.clone();
+    let eq_bands_cb = eq_bands.clone();
+    let eq_version_cb = eq_version.clone();
     let mut biquads = [BiquadBand::default(); 10];
     let mut reverb = StereoReverb::new(out_sr);
     let mut local_eq_ver = 0u64;
@@ -610,11 +627,11 @@ fn run_playback_thread(
                 data.fill(0.0);
                 return;
             }
-            let eq_on = eq_enabled.load(Ordering::Relaxed);
+            let eq_on = eq_enabled_cb.load(Ordering::Relaxed);
             if eq_on {
-                let ver = eq_version.load(Ordering::Relaxed);
+                let ver = eq_version_cb.load(Ordering::Relaxed);
                 if ver != local_eq_ver {
-                    if let Ok(g) = eq_bands.try_lock() {
+                    if let Ok(g) = eq_bands_cb.try_lock() {
                         for (i, b) in biquads.iter_mut().enumerate() {
                             b.update_peaking(EQ_FREQS[i], out_sr as f32, g[i]);
                         }
@@ -684,15 +701,9 @@ fn run_playback_thread(
         None,
     )?;
 
-    // FFT planner
-    let mut planner = FftPlanner::<f32>::new();
-    let fft = planner.plan_fft_forward(FFT_SIZE);
-    let hann: Vec<f32> = (0..FFT_SIZE)
-        .map(|i| 0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / (FFT_SIZE - 1) as f32).cos()))
-        .collect();
-
     let mut last_emit = Instant::now();
     let mut last_stats_flush = Instant::now();
+    let mut last_dev_check = Instant::now();
     let mut bass_avg = 0.0f32;
     let mut decode_eof = false;
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
@@ -868,14 +879,34 @@ fn run_playback_thread(
             let _ = db.add_listening_seconds(10);
         }
 
+        if last_dev_check.elapsed() >= Duration::from_millis(1200) {
+            last_dev_check = Instant::now();
+            let cur_dev_name = host
+                .default_output_device()
+                .and_then(|d| d.name().ok())
+                .unwrap_or_default();
+            if !cur_dev_name.is_empty() && cur_dev_name != initial_dev_name {
+                let cur_ms = position_ms.load(Ordering::Relaxed);
+                resume_ms = Some(cur_ms);
+                drop(stream);
+                continue 'device_loop;
+            }
+        }
+
         if decode_eof && prod.is_empty() {
             if generation.load(Ordering::SeqCst) == my_gen {
                 let _ = app.emit_to("main", "track-ended", ());
             }
-            break;
+            break 'device_loop;
         }
 
         std::thread::sleep(Duration::from_millis(8));
+    }
+
+    if generation.load(Ordering::SeqCst) == my_gen {
+        break 'device_loop;
+    }
+    break 'device_loop;
     }
 
     if generation.load(Ordering::SeqCst) == my_gen {

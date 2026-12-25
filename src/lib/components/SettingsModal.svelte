@@ -12,6 +12,7 @@
   } from '../stores/player.svelte';
   import { cloud } from '../stores/cloud.svelte';
   import { achievements } from '../stores/achievements.svelte';
+  import AddonsView from '../views/AddonsView.svelte';
 
   interface DpiStatus {
     running: boolean;
@@ -578,13 +579,14 @@
 
       <div class="modal-body">
         {#if tab === 'addons'}
-          <div class="air-settings-list">
-            <div class="air-set-row">
-              <div>
+          <div class="set-card">
+            <div class="set-row">
+              <div class="set-meta">
                 <b>Качество аудио</b>
                 <small>Предпочтительный битрейт аудиопотока</small>
               </div>
               <select
+                class="v-select"
                 value={draft.audio_quality}
                 onchange={(e) => {
                   if (!draft) return;
@@ -602,14 +604,14 @@
               </select>
             </div>
 
-            <label class="air-set-row">
-              <div>
-                <b>Обход DPI (SoundCloud / Spotify / YT)</b>
-                <small>Встроенный обход блокировок при пустом ручном прокси</small>
+            <label class="set-row">
+              <div class="set-meta">
+                <b>Обход DPI (EU-сервер Амстердам)</b>
+                <small>Проксирование и обход блокировок для SoundCloud / Spotify / YT при пустом ручном прокси</small>
               </div>
               <input
                 type="checkbox"
-                class="air-switch"
+                class="v-switch"
                 checked={draft.dpi_bypass_enabled}
                 onchange={() => {
                   if (!draft) return;
@@ -620,14 +622,14 @@
               />
             </label>
 
-            <label class="air-set-row">
-              <div>
+            <label class="set-row">
+              <div class="set-meta">
                 <b>Приоритет текстов LRCLIB</b>
                 <small>Брать синхронизированные тексты из открытой базы в первую очередь</small>
               </div>
               <input
                 type="checkbox"
-                class="air-switch"
+                class="v-switch"
                 checked={draft.prefer_lrclib_lyrics ?? true}
                 onchange={(e) => {
                   if (!draft) return;
@@ -638,183 +640,27 @@
               />
             </label>
 
-            <label class="air-set-row">
-              <div>
-                <b>Восстановление оригиналов (FckCensor)</b>
-                <small>Заменять цензурные версии треков на оригиналы без запикивания</small>
-              </div>
-              <input
-                type="checkbox"
-                class="air-switch"
-                checked={player.addons.fckcensor.enabled}
-                onchange={(e) => player.toggleAddon('fckcensor', (e.currentTarget as HTMLInputElement).checked)}
-              />
-            </label>
-
-            <label class="air-set-row">
-              <div>
-                <b>Фильтр ИИ-музыки (Slopless)</b>
-                <small>Определять сгенерированные нейросетью треки</small>
-              </div>
-              <input
-                type="checkbox"
-                class="air-switch"
-                checked={player.addons.slopless.enabled}
-                onchange={(e) => player.toggleAddon('slopless', (e.currentTarget as HTMLInputElement).checked)}
-              />
-            </label>
-
-            {#if player.addons.slopless.enabled}
-              <div class="air-set-row">
-                <div>
-                  <b>Действие при обнаружении ИИ-трека</b>
-                  <small>Помечать бейджем или автоматически пропускать</small>
-                </div>
-                <select
-                  value={player.addons.slopless.behavior}
-                  onchange={(e) => player.updateAddon('slopless', { behavior: (e.currentTarget as HTMLSelectElement).value })}
-                >
-                  <option value="mark">Только помечать</option>
-                  <option value="skip">Пропускать автоматически</option>
-                </select>
-              </div>
-            {/if}
-          </div>
-        {:else if tab === 'skins'}
-          <p class="hint">Выберите тему оформления. «Адаптивная» автоматически окрашивает фон в цвета текущей обложки.</p>
-          <div class="air-theme-list">
-            {#each AIR_THEMES as th (th.id)}
-              <button
-                type="button"
-                class="air-theme-row"
-                class:active={player.airTheme === th.id}
-                onclick={() => player.setAirTheme(th.id)}
-              >
-                <span class="atr-swatch" style="background:{th.swatch}"></span>
-                <div class="atr-meta">
-                  <b>{th.name}</b>
-                  <span>{th.desc}</span>
-                </div>
-                <span class="atr-tag">{th.mode === 'light' ? 'Светлая' : 'Тёмная'}</span>
-              </button>
-            {/each}
-          </div>
-
-          <div class="air-settings-list" style="margin-top:14px">
-            <div class="air-set-row">
-              <div>
-                <b>Стиль сцены по умолчанию (Stage Mode)</b>
-                <small>Оформление полноэкранного режима сцены</small>
-              </div>
-              <select
-                value={player.addons.drainwave.stageLayout ?? 'crt'}
-                onchange={(e) => player.updateAddon('drainwave', { stageLayout: (e.currentTarget as HTMLSelectElement).value })}
-              >
-                <option value="crt">CRT Монитор</option>
-                <option value="vinyl">Виниловая пластинка</option>
-                <option value="visualizer">Спектр-визуалайзер</option>
-                <option value="minimal">Минимализм</option>
-              </select>
-            </div>
-
-            <label class="air-set-row">
-              <div>
-                <b>Адаптивный шейдер фона</b>
-                <small>Плавное переливание цветов обложки позади интерфейса</small>
-              </div>
-              <input
-                type="checkbox"
-                class="air-switch"
-                checked={draft.shader_bg}
-                onchange={(e) => {
-                  if (!draft) return;
-                  const next: AppSettings = { ...draft, shader_bg: (e.currentTarget as HTMLInputElement).checked };
-                  draft = next;
-                  player.saveSettings(next);
-                }}
-              />
-            </label>
-
-            <label class="air-set-row">
-              <div>
-                <b>Реакция на бас (Cover Pulse)</b>
-                <small>Пульсация обложки и визуализации в такт низким частотам</small>
-              </div>
-              <input
-                type="checkbox"
-                class="air-switch"
-                checked={draft.cover_pulse}
-                onchange={(e) => {
-                  if (!draft) return;
-                  const next: AppSettings = { ...draft, cover_pulse: (e.currentTarget as HTMLInputElement).checked };
-                  draft = next;
-                  player.saveSettings(next);
-                }}
-              />
-            </label>
-
-            <label class="air-set-row">
-              <div>
-                <b>Скрывать кнопки окна (Свернуть / Закрыть)</b>
-                <small>Появляются при наведении на верхний правый угол</small>
-              </div>
-              <input
-                type="checkbox"
-                class="air-switch"
-                checked={player.addons.hide_titlebar.enabled}
-                onchange={(e) => player.toggleAddon('hide_titlebar', (e.currentTarget as HTMLInputElement).checked)}
-              />
-            </label>
-          </div>
-        {:else if tab === 'features'}
-          <div class="air-settings-list">
-            <label class="air-set-row">
-              <div>
-                <b>Discord Rich Presence</b>
-                <small>Показывать текущий трек в вашем статусе Discord</small>
-              </div>
-              <input
-                type="checkbox"
-                class="air-switch"
-                checked={player.addons.discord_rpc.enabled}
-                onchange={(e) => player.toggleAddon('discord_rpc', (e.currentTarget as HTMLInputElement).checked)}
-              />
-            </label>
-
-            <label class="air-set-row">
-              <div>
-                <b>Расширенная информация о треках (BetterInfo)</b>
-                <small>Показывать номера треков, битрейт, кодек и обложку в высоком качестве</small>
-              </div>
-              <input
-                type="checkbox"
-                class="air-switch"
-                checked={player.addons.betterinfo.enabled}
-                onchange={(e) => player.toggleAddon('betterinfo', (e.currentTarget as HTMLInputElement).checked)}
-              />
-            </label>
-
-            <label class="air-set-row">
-              <div>
+            <label class="set-row">
+              <div class="set-meta">
                 <b>Скрывать всплывающие ачивки</b>
                 <small>Собирать достижения только в уведомлениях без баннера</small>
               </div>
               <input
                 type="checkbox"
-                class="air-switch"
+                class="v-switch"
                 checked={achievements.muteToasts}
                 onchange={(e) => achievements.setMuteToasts((e.currentTarget as HTMLInputElement).checked)}
               />
             </label>
 
-            <label class="air-set-row">
-              <div>
+            <label class="set-row">
+              <div class="set-meta">
                 <b>Сворачивать в трей при закрытии</b>
                 <small>Продолжать воспроизведение в фоне, управление через иконку в трее</small>
               </div>
               <input
                 type="checkbox"
-                class="air-switch"
+                class="v-switch"
                 checked={draft.minimize_to_tray}
                 onchange={(e) => {
                   if (!draft) return;
@@ -825,6 +671,95 @@
               />
             </label>
           </div>
+        {:else if tab === 'skins'}
+          <p class="hint">Выберите тему оформления. «Адаптивная» автоматически окрашивает фон в цвета текущей обложки.</p>
+          <div class="theme-grid">
+            {#each AIR_THEMES as th (th.id)}
+              <button
+                type="button"
+                class="theme-card"
+                class:active={player.airTheme === th.id}
+                onclick={() => player.setAirTheme(th.id)}
+              >
+                <span class="tc-swatch" style="background:{th.swatch}"></span>
+                <div class="tc-meta">
+                  <b>{th.name}</b>
+                  <span>{th.desc}</span>
+                </div>
+                <span class="tc-tag">{th.mode === 'light' ? 'Светлая' : 'Тёмная'}</span>
+              </button>
+            {/each}
+          </div>
+
+          <div class="set-card" style="margin-top:14px">
+            <div class="set-row">
+              <div class="set-meta">
+                <b>Стиль сцены по умолчанию (Stage Mode)</b>
+                <small>Оформление полноэкранного режима сцены</small>
+              </div>
+              <select
+                class="v-select"
+                value={player.addons.drainwave.stageLayout ?? 'crt'}
+                onchange={(e) => player.updateAddon('drainwave', { stageLayout: (e.currentTarget as HTMLSelectElement).value })}
+              >
+                <option value="crt">CRT Монитор</option>
+                <option value="vinyl">Виниловая пластинка</option>
+                <option value="visualizer">Спектр-визуалайзер</option>
+                <option value="minimal">Минимализм</option>
+              </select>
+            </div>
+
+            <label class="set-row">
+              <div class="set-meta">
+                <b>Адаптивный шейдер фона</b>
+                <small>Плавное переливание цветов обложки позади интерфейса</small>
+              </div>
+              <input
+                type="checkbox"
+                class="v-switch"
+                checked={draft.shader_bg}
+                onchange={(e) => {
+                  if (!draft) return;
+                  const next: AppSettings = { ...draft, shader_bg: (e.currentTarget as HTMLInputElement).checked };
+                  draft = next;
+                  player.saveSettings(next);
+                }}
+              />
+            </label>
+
+            <label class="set-row">
+              <div class="set-meta">
+                <b>Реакция на бас (Cover Pulse)</b>
+                <small>Пульсация обложки и визуализации в такт низким частотам</small>
+              </div>
+              <input
+                type="checkbox"
+                class="v-switch"
+                checked={draft.cover_pulse}
+                onchange={(e) => {
+                  if (!draft) return;
+                  const next: AppSettings = { ...draft, cover_pulse: (e.currentTarget as HTMLInputElement).checked };
+                  draft = next;
+                  player.saveSettings(next);
+                }}
+              />
+            </label>
+
+            <label class="set-row">
+              <div class="set-meta">
+                <b>Скрывать кнопки окна (Свернуть / Закрыть)</b>
+                <small>Появляются при наведении на верхний правый угол</small>
+              </div>
+              <input
+                type="checkbox"
+                class="v-switch"
+                checked={player.addons.hide_titlebar.enabled}
+                onchange={(e) => player.toggleAddon('hide_titlebar', (e.currentTarget as HTMLInputElement).checked)}
+              />
+            </label>
+          </div>
+        {:else if tab === 'features'}
+          <AddonsView />
         {:else if tab === 'accounts'}
           <div class="ym-auth-card">
             {#if player.account}
@@ -898,68 +833,6 @@
               </label>
             </details>
           </div>
-
-          <div class="ym-auth-card">
-            <div class="ym-user">
-              <div style="min-width:0">
-                <div class="ym-name">Куда сохранять лайки</div>
-                <div class="ym-sub">
-                  {#if draft.like_priority_enabled}
-                    Все лайки дублируются в выбранный аккаунт — с какой бы площадки трек ни был.
-                  {:else}
-                    Лайк сохраняется на площадке, где найден трек: ЯМ → Яндекс Музыка, SP → Spotify, SC → SoundCloud.
-                  {/if}
-                </div>
-              </div>
-              <button
-                type="button"
-                class="sec-btn prio-select"
-                class:open={prioOpen}
-                class:off={!draft.like_priority_enabled}
-                data-prio-btn
-                bind:this={prioBtn}
-                onclick={togglePrioMenu}
-              >
-                <span class="prio-val">{draft.like_priority_account ? prioLabel(draft.like_priority_account) : 'Выбрать аккаунт'}</span>
-                <ChevronDown size={14} />
-              </button>
-            </div>
-            <label class="prio-check">
-              <input
-                type="checkbox"
-                style="width:16px; height:16px; flex:none; margin:0; accent-color:#ff3b6b"
-                checked={draft.like_priority_enabled}
-                onchange={(e) => onPriorityToggle(e.currentTarget.checked)}
-              />
-              <span>Приоритетный аккаунт для всех лайков</span>
-            </label>
-          </div>
-
-          {#if prioOpen && draft}
-            <div
-              use:portal
-              data-prio-pop
-              class="prio-pop"
-              style={`right:${prioPos.right}px; top:${prioPos.top}px; min-width:${prioPos.width}px`}
-            >
-              {#each prioOptions() as opt}
-                <button
-                  type="button"
-                  class="prio-opt"
-                  class:active={draft.like_priority_account === opt.id}
-                  onclick={() => choosePrio(opt.id)}
-                >
-                  <span class="prio-opt-name">{opt.label}</span>
-                  {#if !opt.connected}
-                    <span class="prio-opt-note">не подключён</span>
-                  {/if}
-                  {#if draft.like_priority_account === opt.id}
-                    <span class="prio-opt-tick">✓</span>
-                  {/if}
-                </button>
-              {/each}
-            </div>
-          {/if}
 
           <div class="ym-auth-card">
             {#if player.scAccount}
@@ -1306,10 +1179,10 @@
                 <div class="ym-sub">
                   {draft.ytmusic_account
                     ? `Подключён (${draft.ytmusic_account})`
-                    : 'Фоновая подмена работает всегда; включите переключатель для отдельного поиска'}
+                    : 'Используется для поиска и фоновой подмены треков'}
                 </div>
               </div>
-              <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+              <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                 {#if draft.ytmusic_account}
                   <button
                     class="sec-btn"
@@ -1326,26 +1199,24 @@
                   <button class="auth-btn" onclick={() => invoke('open_ytmusic_auth').catch((e) => player.showToast(String(e)))}>
                     <LogIn size={14} /> Войти
                   </button>
+                  <button
+                    class="sec-btn"
+                    onclick={() =>
+                      invoke<string>('grab_ytmusic_browser_token')
+                        .then((acc) => {
+                          if (draft) {
+                            draft = { ...draft, ytmusic_account: acc, ytmusic_standalone: true };
+                          }
+                          player.showToast(`Подключён: ${acc}`);
+                        })
+                        .catch((e) => player.showToast(String(e)))
+                    }
+                  >
+                    Из браузера
+                  </button>
                 {/if}
               </div>
             </div>
-            <label class="air-set-row" style="border-bottom:none;padding:10px 0 2px">
-              <div>
-                <b>Использовать как отдельную площадку</b>
-                <small>Показывать вкладку YouTube Music в поиске (иначе используется только для подмены)</small>
-              </div>
-              <input
-                type="checkbox"
-                class="air-switch"
-                checked={!!draft.ytmusic_standalone}
-                onchange={(e) => {
-                  if (!draft) return;
-                  const next: AppSettings = { ...draft, ytmusic_standalone: (e.currentTarget as HTMLInputElement).checked };
-                  draft = next;
-                  player.saveSettings(next);
-                }}
-              />
-            </label>
           </div>
 
           <div class="ym-auth-card" style="margin-top:10px">
@@ -1356,10 +1227,10 @@
               <div>
                 <div class="ym-name">VK Музыка</div>
                 <div class="ym-sub">
-                  {draft.vk_token ? 'Аккаунт VK подключён' : 'Вход через окно ВКонтакте или ручной access_token'}
+                  {draft.vk_token ? 'Аккаунт VK подключён' : 'Вход через окно ВКонтакте или подхват из браузера'}
                 </div>
               </div>
-              <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
+              <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                 {#if draft.vk_token}
                   <button
                     class="sec-btn"
@@ -1376,6 +1247,21 @@
                   <button class="auth-btn" onclick={() => invoke('open_vk_auth').catch((e) => player.showToast(String(e)))}>
                     <LogIn size={14} /> Войти в VK
                   </button>
+                  <button
+                    class="sec-btn"
+                    onclick={() =>
+                      invoke<string>('grab_vk_browser_token')
+                        .then((tok) => {
+                          if (draft) {
+                            draft = { ...draft, vk_token: tok };
+                          }
+                          player.showToast('VK Музыка подключена из браузера');
+                        })
+                        .catch((e) => player.showToast(String(e)))
+                    }
+                  >
+                    Из браузера
+                  </button>
                 {/if}
               </div>
             </div>
@@ -1389,6 +1275,70 @@
               />
             </details>
           </div>
+
+          <div class="ym-auth-card" style="margin-top:10px">
+            <div class="ym-user">
+              <div style="min-width:0">
+                <div class="ym-name">Куда сохранять лайки</div>
+                <div class="ym-sub">
+                  {#if draft.like_priority_enabled}
+                    Все лайки дублируются в выбранный аккаунт — с какой бы площадки трек ни был.
+                  {:else}
+                    Лайк сохраняется на площадке, где найден трек: ЯМ → Яндекс Музыка, SP → Spotify, SC → SoundCloud.
+                  {/if}
+                </div>
+              </div>
+              <button
+                type="button"
+                class="sec-btn prio-select"
+                class:open={prioOpen}
+                class:off={!draft.like_priority_enabled}
+                data-prio-btn
+                bind:this={prioBtn}
+                onclick={togglePrioMenu}
+              >
+                <span class="prio-val">{draft.like_priority_account ? prioLabel(draft.like_priority_account) : 'Выбрать аккаунт'}</span>
+                <ChevronDown size={14} />
+              </button>
+            </div>
+            <label class="set-row" style="padding:10px 0 2px;border-bottom:none">
+              <div class="set-meta">
+                <b>Приоритетный аккаунт для всех лайков</b>
+              </div>
+              <input
+                type="checkbox"
+                class="v-switch"
+                checked={draft.like_priority_enabled}
+                onchange={(e) => onPriorityToggle(e.currentTarget.checked)}
+              />
+            </label>
+          </div>
+
+          {#if prioOpen && draft}
+            <div
+              use:portal
+              data-prio-pop
+              class="prio-pop"
+              style={`right:${prioPos.right}px; top:${prioPos.top}px; min-width:${prioPos.width}px`}
+            >
+              {#each prioOptions() as opt}
+                <button
+                  type="button"
+                  class="prio-opt"
+                  class:active={draft.like_priority_account === opt.id}
+                  onclick={() => choosePrio(opt.id)}
+                >
+                  <span class="prio-opt-name">{opt.label}</span>
+                  {#if !opt.connected}
+                    <span class="prio-opt-note">не подключён</span>
+                  {/if}
+                  {#if draft.like_priority_account === opt.id}
+                    <span class="prio-opt-tick">✓</span>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
 
           <div class="sc-proxy">
             <button
@@ -1411,44 +1361,16 @@
             </div>
           </div>
 
-          <label class="chk" style="margin-top:6px">
-            <input type="checkbox" bind:checked={draft.minimize_to_tray} />
-            <span><b>Сворачивать в трей при закрытии окна</b> (управление по ПКМ на иконке в трее)</span>
-          </label>
-
-          <label class="chk" style="margin-top:6px">
-            <input
-              type="checkbox"
-              checked={achievements.muteToasts}
-              onchange={(e) => achievements.setMuteToasts((e.currentTarget as HTMLInputElement).checked)}
-            />
-            <span><b>Скрывать всплывающие ачивки</b> (собираются в уведомлениях 🔔 сверху, без баннера)</span>
-          </label>
-
-          <label class="chk" style="margin-top:6px">
-            <input
-              type="checkbox"
-              checked={draft.prefer_lrclib_lyrics ?? true}
-              onchange={(e) => {
-                if (!draft) return;
-                const val = (e.currentTarget as HTMLInputElement).checked;
-                draft = { ...draft, prefer_lrclib_lyrics: val };
-                player.saveSettings(draft);
-              }}
-            />
-            <span><b>Приоритетно брать текст песен из LRCLIB</b> (синхронизированные тексты из открытой базы в первую очередь)</span>
-          </label>
-
           <div class="hint">
             Яндекс Музыка всегда работает напрямую. Для SoundCloud / Spotify / Deezer при пустом поле ручного прокси автоматически используется встроенный DPI-обход Volna (ручной прокси имеет приоритет).
           </div>
         {:else if tab === 'hotkeys'}
-          <label class="air-set-row" style="margin-bottom:6px">
-            <div>
+          <label class="set-row" style="margin-bottom:6px;padding:10px 4px">
+            <div class="set-meta">
               <b>Глобальные хоткеи</b>
               <small>По умолчанию выключены; работают даже когда окно свёрнуто</small>
             </div>
-            <input type="checkbox" class="air-switch" bind:checked={draft.hotkeys.enabled} onchange={persistHotkeysNow} />
+            <input type="checkbox" class="v-switch" bind:checked={draft.hotkeys.enabled} onchange={persistHotkeysNow} />
           </label>
 
           {#if recordingTarget}
@@ -1632,97 +1554,117 @@
 {/if}
 
 <style>
-  .air-settings-list {
+  .set-card {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 4px 16px;
   }
-  .air-set-row {
+  .set-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
-    padding: 13px 4px;
+    gap: 16px;
+    padding: 13px 0;
     border-bottom: 1px solid var(--line);
     cursor: pointer;
   }
-  .air-set-row b {
+  .set-row:last-child {
+    border-bottom: none;
+  }
+  .set-meta {
+    min-width: 0;
+  }
+  .set-meta b {
     display: block;
     font-size: 13.5px;
-    font-weight: 650;
+    font-weight: 600;
     color: var(--ink);
   }
-  .air-set-row small {
+  .set-meta small {
     display: block;
     font-size: 12px;
     color: var(--muted);
     margin-top: 2px;
+    line-height: 1.35;
   }
-  .air-set-row select {
-    padding: 7px 11px;
+  .v-select {
+    padding: 8px 12px;
     border-radius: 10px;
     border: 1px solid var(--line);
-    background: var(--glass);
+    background: rgba(16, 18, 28, 0.9);
     color: var(--ink);
     font-size: 12.5px;
     font-family: inherit;
     outline: none;
+    cursor: pointer;
   }
-  .air-theme-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  .v-select option {
+    background: #141620;
+    color: #f4f5f8;
   }
-  .air-theme-row {
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .theme-card {
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
-    padding: 11px 14px;
+    padding: 12px 14px;
     border-radius: 14px;
     border: 1px solid var(--line);
-    background: var(--glass);
+    background: rgba(255, 255, 255, 0.04);
     color: var(--ink);
     font-family: inherit;
     text-align: left;
     cursor: pointer;
-    transition: border-color 0.16s ease, background-color 0.16s ease;
+    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.12s ease;
   }
-  .air-theme-row:hover {
+  .theme-card:hover {
     background: var(--surface-hover);
+    transform: translateY(-1px);
   }
-  .air-theme-row.active {
+  .theme-card.active {
     border-color: var(--accent-bright);
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
   }
-  .atr-swatch {
-    width: 24px;
-    height: 24px;
+  .tc-swatch {
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
-    border: 1px solid var(--line);
+    border: 1px solid rgba(255, 255, 255, 0.22);
     flex-shrink: 0;
   }
-  .atr-meta {
+  .tc-meta {
     flex: 1;
     min-width: 0;
   }
-  .atr-meta b {
+  .tc-meta b {
     display: block;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 700;
   }
-  .atr-meta span {
+  .tc-meta span {
     display: block;
-    font-size: 11.5px;
-    color: var(--muted);
-  }
-  .atr-tag {
     font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+    line-height: 1.3;
+  }
+  .tc-tag {
+    font-size: 10.5px;
     font-weight: 700;
     color: var(--muted);
-    padding: 3px 9px;
+    padding: 3px 8px;
     border-radius: 999px;
     border: 1px solid var(--line);
+    flex-shrink: 0;
   }
   .modal-backdrop {
     position: fixed;
@@ -1756,21 +1698,28 @@
     border-color: rgba(23, 23, 40, 0.14);
     box-shadow: 0 28px 80px rgba(20, 22, 40, 0.22);
   }
+  :global(html[data-air-mode="light"]) .set-card {
+    background: rgba(15, 23, 42, 0.03);
+  }
+  :global(html[data-air-mode="light"]) .v-select {
+    background: #fff;
+    color: #131316;
+  }
 
-  :global(input.air-switch) {
+  :global(input.v-switch) {
     appearance: none;
     -webkit-appearance: none;
     position: relative;
-    width: 42px;
+    width: 44px;
     height: 24px;
     border-radius: 999px;
-    background: rgba(137, 137, 155, 0.34);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(137, 137, 155, 0.32);
+    border: 1px solid rgba(255, 255, 255, 0.14);
     cursor: pointer;
     flex-shrink: 0;
     transition: background-color 0.2s ease, border-color 0.2s ease;
   }
-  :global(input.air-switch::after) {
+  :global(input.v-switch::after) {
     content: '';
     position: absolute;
     top: 2px;
@@ -1782,12 +1731,12 @@
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
     transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  :global(input.air-switch:checked) {
+  :global(input.v-switch:checked) {
     background: var(--accent, #526eff);
     border-color: transparent;
   }
-  :global(input.air-switch:checked::after) {
-    transform: translateX(18px);
+  :global(input.v-switch:checked::after) {
+    transform: translateX(20px);
   }
 
   .modal-head {

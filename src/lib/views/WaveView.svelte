@@ -314,14 +314,14 @@
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       if (document.hidden || player.fullscreenOpen || player.stageOpen || hideVibeAnim) return;
-      const minStep = player.isPlaying ? 16 : 66;
+      const minStep = player.isPlaying ? 42 : 120;
       if (now - lastDraw < minStep) return;
       if (waveCanvas) {
         const rect = waveCanvas.getBoundingClientRect();
         if (rect.width <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) return;
         lastDraw = now;
-        const targetW = Math.max(120, Math.floor(rect.width * 0.75));
-        const targetH = Math.max(60, Math.floor(rect.height * 0.75));
+        const targetW = Math.max(120, Math.floor(rect.width * 0.5));
+        const targetH = Math.max(60, Math.floor(rect.height * 0.5));
         if (waveCanvas.width !== targetW || waveCanvas.height !== targetH) {
           waveCanvas.width = targetW;
           waveCanvas.height = targetH;
