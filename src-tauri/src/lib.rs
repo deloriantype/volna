@@ -152,6 +152,7 @@ pub struct AppState {
     pub last_ym_wave_batch_id: Mutex<Option<String>>,
     pub last_ym_wave_mood: Mutex<Option<String>>,
     pub wave_seen_ids: Mutex<std::collections::VecDeque<String>>,
+    pub vk_liked_cache: Mutex<Option<(std::time::Instant, String, Vec<Track>)>>,
     pub spotify_refresh_lock: tokio::sync::Mutex<()>,
     pub pending_deep_link: Mutex<Option<String>>,
 }
@@ -745,12 +746,27 @@ async fn get_wave_tracks(
     let vk_tok = settings.vk_token.clone();
     let vk_c = state.ym_client.clone();
     let vk_queries = base_queries.clone();
+    let vk_cached = {
+        let g = state.vk_liked_cache.lock().unwrap();
+        g.as_ref().and_then(|(ts, tok, list)| {
+            if tok == &vk_tok && ts.elapsed() < std::time::Duration::from_secs(900) {
+                Some(list.clone())
+            } else {
+                None
+            }
+        })
+    };
     let vk_fut = async move {
         let mut pool: Vec<Track> = Vec::new();
+        let mut fresh_cache: Option<Vec<Track>> = None;
         if !should_mix_vk || vk_tok.trim().is_empty() {
-            return pool;
+            return (pool, fresh_cache);
         }
-        if let Ok(mut liked) = vkmusic::get_liked_tracks(&vk_c, &vk_tok, 120).await {
+        if let Some(mut liked) = vk_cached {
+            shuffle_slice(&mut liked, 0x59_0005);
+            pool.extend(liked.into_iter().take(12));
+        } else if let Ok(mut liked) = vkmusic::get_liked_tracks(&vk_c, &vk_tok, 200).await {
+            fresh_cache = Some(liked.clone());
             shuffle_slice(&mut liked, 0x59_0005);
             pool.extend(liked.into_iter().take(12));
         }
@@ -762,11 +778,15 @@ async fn get_wave_tracks(
             }
         }
         shuffle_slice(&mut pool, 0x59_0006);
-        pool
+        (pool, fresh_cache)
     };
 
-    let (ym_raw, (sc_raw, new_sc_cid, new_sc_uid), sp_raw, yt_raw, vk_raw) =
+    let (ym_raw, (sc_raw, new_sc_cid, new_sc_uid), sp_raw, yt_raw, (vk_raw, new_vk_cache)) =
         tokio::join!(ym_fut, sc_fut, sp_fut, yt_fut, vk_fut);
+
+    if let Some(list) = new_vk_cache {
+        *state.vk_liked_cache.lock().unwrap() = Some((std::time::Instant::now(), settings.vk_token.clone(), list));
+    }
 
     if let Some(cid) = new_sc_cid {
         settings.soundcloud_client_id = cid.clone();
@@ -2026,7 +2046,18 @@ async fn play_track(
         }
         TrackSource::Vk => {
             let url = track.stream_url.clone().ok_or_else(|| "VK: ссылка на аудиопоток отсутствует".to_string())?;
-            let resp = state.ym_client.get(&url).send().await.map_err(|e| e.to_string())?;
+            let vk_dl = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .map_err(|e| e.to_string())?;
+            let resp = vk_dl
+                .get(&url)
+                .header("User-Agent", vkmusic::VK_WEB_UA)
+                .header("Origin", "https://vk.com")
+                .header("Referer", "https://vk.com/")
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
             resp.bytes().await.map_err(|e| e.to_string())?.to_vec()
         }
         };
@@ -3633,7 +3664,24 @@ async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Re
 #[tauri::command]
 async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
     let tok = state.settings.lock().unwrap().vk_token.clone();
-    vkmusic::get_liked_tracks(&state.ym_client, &tok, 25000).await
+    if tok.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(cached) = {
+        let g = state.vk_liked_cache.lock().unwrap();
+        g.as_ref().and_then(|(ts, t, list)| {
+            if t == &tok && ts.elapsed() < std::time::Duration::from_secs(900) {
+                Some(list.clone())
+            } else {
+                None
+            }
+        })
+    } {
+        return Ok(cached);
+    }
+    let list = vkmusic::get_liked_tracks(&state.ym_client, &tok, 1000).await?;
+    *state.vk_liked_cache.lock().unwrap() = Some((std::time::Instant::now(), tok, list.clone()));
+    Ok(list)
 }
 
 #[tauri::command]
@@ -8358,6 +8406,7 @@ pub fn run() {
                 last_ym_wave_batch_id: Mutex::new(None),
                 last_ym_wave_mood: Mutex::new(None),
                 wave_seen_ids: Mutex::new(std::collections::VecDeque::new()),
+                vk_liked_cache: Mutex::new(None),
                 spotify_refresh_lock: tokio::sync::Mutex::new(()),
                 pending_deep_link: Mutex::new(initial_deep_link),
             });

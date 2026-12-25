@@ -3,7 +3,7 @@ use serde_json::Value;
 
 const VK_API_BASE: &str = "https://api.vk.com/method";
 const VK_API_VER: &str = "5.131";
-const VK_WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+pub const VK_WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 fn parse_vk_items(items: &[Value]) -> Vec<Track> {
     let mut out = Vec::new();
@@ -102,12 +102,13 @@ pub async fn get_liked_tracks(
     if tok.is_empty() {
         return Ok(Vec::new());
     }
+    let safe_limit = limit.min(1000);
     let mut all: Vec<Track> = Vec::new();
     let mut offset: usize = 0;
-    let page_size: usize = 500;
+    let page_size: usize = 200;
 
-    while all.len() < limit {
-        let count = page_size.min(limit - all.len());
+    while all.len() < safe_limit {
+        let count = page_size.min(safe_limit - all.len());
         let resp = client
             .get(format!("{VK_API_BASE}/audio.get"))
             .header("User-Agent", VK_WEB_UA)
@@ -123,11 +124,16 @@ pub async fn get_liked_tracks(
             .await
             .map_err(|e| e.to_string())?;
         let json: Value = resp.json().await.map_err(|e| e.to_string())?;
-        if let Some(err) = json.pointer("/error/error_msg").and_then(|v| v.as_str()) {
+        if let Some(err_obj) = json.get("error") {
+            let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
+            let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
+            if matches!(code, 5 | 14 | 29) {
+                return Err("Сессия VK требует перевхода — выйдите и войдите заново через VK Web.".to_string());
+            }
             if !all.is_empty() {
                 break;
             }
-            return Err(format!("VK API: {err}"));
+            return Err(format!("VK API: {msg}"));
         }
         let total = json
             .pointer("/response/count")
@@ -149,10 +155,10 @@ pub async fn get_liked_tracks(
                 break;
             }
         }
-        if fetched_raw < count || all.len() >= limit {
+        if fetched_raw < count || all.len() >= safe_limit {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
     }
 
     Ok(all)
