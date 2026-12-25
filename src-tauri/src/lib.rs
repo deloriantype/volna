@@ -4180,26 +4180,164 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
     let init_js = r#"
       (function(){
         let busy = false;
+        let sent = false;
+
+        function sendToken(tok) {
+          if (sent) return;
+          if (typeof tok !== 'string') return;
+          const clean = tok.trim();
+          if (clean.length <= 20) return;
+          sent = true;
+          try {
+            location.replace('https://volna.local/vk-token?token=' + encodeURIComponent(clean));
+          } catch {}
+        }
+
+        function extractFromObj(obj) {
+          if (!obj || typeof obj !== 'object') return null;
+          const nowSec = Math.floor(Date.now() / 1000);
+          const candidates = [obj.data, obj];
+          for (const c of candidates) {
+            if (!c || typeof c !== 'object') continue;
+            const tok = c.access_token;
+            if (typeof tok === 'string' && tok.startsWith('vk1.') && tok.length > 20) {
+              if (typeof c.expires === 'number' && c.expires > 0 && c.expires < nowSec + 30) {
+                continue;
+              }
+              return tok;
+            }
+          }
+          return null;
+        }
+
+        function scanStorage() {
+          if (sent) return;
+          const storages = [];
+          try { storages.push(window.localStorage); } catch {}
+          try { storages.push(window.sessionStorage); } catch {}
+          for (const st of storages) {
+            if (!st) continue;
+            try {
+              for (let i = 0; i < st.length; i++) {
+                const k = st.key(i);
+                if (!k) continue;
+                const val = st.getItem(k);
+                if (!val || val.indexOf('vk1.') === -1) continue;
+                if (val.startsWith('vk1.') && val.length > 20 && val.indexOf('{') === -1) {
+                  sendToken(val);
+                  return;
+                }
+                try {
+                  const parsed = JSON.parse(val);
+                  const tok = extractFromObj(parsed);
+                  if (tok) { sendToken(tok); return; }
+                } catch {}
+              }
+            } catch {}
+          }
+        }
+
+        function extractFromText(txt) {
+          if (!txt || typeof txt !== 'string') return;
+          const m = txt.match(/access_token=([^&\s]+)/);
+          if (m && m[1]) {
+            try {
+              const dec = decodeURIComponent(m[1]);
+              if (dec.startsWith('vk1.') && dec.length > 20) sendToken(dec);
+            } catch {}
+          }
+        }
+
+        try {
+          const origFetch = window.fetch;
+          if (typeof origFetch === 'function') {
+            window.fetch = function(input, init) {
+              try {
+                const url = typeof input === 'string' ? input : (input && input.url) || '';
+                if ((url.indexOf('api.vk.com') !== -1 || url.indexOf('api.vk.ru') !== -1) && init && init.body) {
+                  if (typeof init.body === 'string') extractFromText(init.body);
+                  else if (typeof URLSearchParams !== 'undefined' && init.body instanceof URLSearchParams) {
+                    const t = init.body.get('access_token');
+                    if (t && t.startsWith('vk1.')) sendToken(t);
+                  }
+                }
+                if (url.indexOf('access_token=vk1.') !== -1) extractFromText(url);
+              } catch {}
+              const p = origFetch.apply(this, arguments);
+              try {
+                const url = typeof input === 'string' ? input : (input && input.url) || '';
+                if (url.indexOf('web_token') !== -1 || url.indexOf('oauth') !== -1 || url.indexOf('token') !== -1) {
+                  p.then(res => {
+                    try {
+                      res.clone().json().then(j => {
+                        const tok = extractFromObj(j);
+                        if (tok) sendToken(tok);
+                      }).catch(() => {});
+                    } catch {}
+                  }).catch(() => {});
+                }
+              } catch {}
+              return p;
+            };
+          }
+        } catch {}
+
+        try {
+          const origOpen = XMLHttpRequest.prototype.open;
+          const origSend = XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.open = function(method, url) {
+            try { this.__volnaUrl = String(url || ''); } catch {}
+            return origOpen.apply(this, arguments);
+          };
+          XMLHttpRequest.prototype.send = function(body) {
+            try {
+              const url = this.__volnaUrl || '';
+              if (typeof body === 'string' && (url.indexOf('api.vk.com') !== -1 || url.indexOf('api.vk.ru') !== -1)) {
+                extractFromText(body);
+              }
+              if (url.indexOf('access_token=vk1.') !== -1) extractFromText(url);
+              this.addEventListener('load', function() {
+                try {
+                  if (url.indexOf('web_token') !== -1 && typeof this.responseText === 'string' && this.responseText.indexOf('access_token') !== -1) {
+                    const j = JSON.parse(this.responseText);
+                    const tok = extractFromObj(j);
+                    if (tok) sendToken(tok);
+                  }
+                } catch {}
+              });
+            } catch {}
+            return origSend.apply(this, arguments);
+          };
+        } catch {}
+
         async function tryGrab() {
-          if (busy) return;
+          if (busy || sent) return;
+          scanStorage();
+          if (sent) return;
+          const host = (location && location.hostname || '').toLowerCase();
+          if (host !== 'vk.com' && host !== 'm.vk.com' && host !== 'vk.ru' && host !== 'm.vk.ru') {
+            return;
+          }
           busy = true;
           try {
-            const r = await fetch('https://login.vk.com/?act=web_token&v=1&app_id=6287487', {
+            const loginHost = host.endsWith('vk.ru') ? 'https://login.vk.ru' : 'https://login.vk.com';
+            const r = await fetch(loginHost + '/?act=web_token&v=1&app_id=6287487', {
               method: 'POST',
               credentials: 'include',
               headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
               body: 'version=1&app_id=6287487'
             });
             const j = await r.json().catch(() => null);
-            const tok = j && ((j.data && j.data.access_token) || j.access_token);
-            if (tok && typeof tok === 'string' && tok.length > 10) {
-              location.replace('https://volna.local/vk-token?token=' + encodeURIComponent(tok));
+            const tok = extractFromObj(j) || (j && ((j.data && j.data.access_token) || j.access_token));
+            if (tok && typeof tok === 'string' && tok.length > 20) {
+              sendToken(tok);
               return;
             }
           } catch {}
           busy = false;
         }
-        setInterval(tryGrab, 1800);
+
+        setInterval(tryGrab, 2500);
         setTimeout(tryGrab, 1200);
       })();
     "#;
@@ -4220,6 +4358,7 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
                             s_guard.vk_token = tok.clone();
                             let _ = st.db.save_settings(&s_guard);
                         }
+                        *st.vk_liked_cache.lock().unwrap() = None;
                         let _ = app_h.emit("vk-auth-done", serde_json::json!({ "token": tok }));
                         if let Some(w) = app_h.get_webview_window("vk-auth") {
                             let _ = w.close();
@@ -4275,43 +4414,70 @@ async fn grab_vk_browser_token(app: AppHandle, state: State<'_, AppState>) -> Re
         return Err("В браузерах не найдена сессия VK (Chrome 127+/Edge шифруют куки через App-Bound v20). Нажмите «Войти в VK» для входа через встроенное окно.".into());
     }
 
-    let mut cookie_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    for (_, name, val) in cookies {
-        if !val.is_empty() {
-            cookie_map.entry(name).or_insert(val);
+    let mut ru_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut com_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut all_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for (host, name, val) in cookies {
+        if val.is_empty() {
+            continue;
         }
+        let h_low = host.to_lowercase();
+        if h_low.ends_with("vk.ru") {
+            ru_map.entry(name.clone()).or_insert_with(|| val.clone());
+        } else if h_low.ends_with("vk.com") {
+            com_map.entry(name.clone()).or_insert_with(|| val.clone());
+        }
+        all_map.entry(name).or_insert(val);
     }
-    let cookie_header: String = cookie_map
-        .iter()
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect::<Vec<_>>()
-        .join("; ");
+    let build_header = |m: &std::collections::HashMap<String, String>| -> String {
+        m.iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let all_header = build_header(&all_map);
+    let ru_header = if ru_map.is_empty() { all_header.clone() } else { build_header(&ru_map) };
+    let com_header = if com_map.is_empty() { all_header.clone() } else { build_header(&com_map) };
 
     let web_client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(12))
         .build()
         .map_err(|e| e.to_string())?;
 
-    let resp = web_client
-        .post("https://login.vk.com/?act=web_token&v=1&app_id=6287487")
-        .header("Cookie", &cookie_header)
-        .header("Origin", "https://vk.com")
-        .header("Referer", "https://vk.com/")
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-        .body("version=1&app_id=6287487")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let json: serde_json::Value = resp.json().await.unwrap_or_default();
-    let found_tok = json
-        .pointer("/data/access_token")
-        .or_else(|| json.get("access_token"))
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .unwrap_or("")
-        .to_string();
+    let mut found_tok = String::new();
+    for (login_url, origin, referer, hdr) in [
+        ("https://login.vk.ru/?act=web_token&v=1&app_id=6287487", "https://vk.ru", "https://vk.ru/", &ru_header),
+        ("https://login.vk.com/?act=web_token&v=1&app_id=6287487", "https://vk.com", "https://vk.com/", &com_header),
+    ] {
+        if hdr.is_empty() {
+            continue;
+        }
+        let Ok(resp) = web_client
+            .post(login_url)
+            .header("Cookie", hdr)
+            .header("Origin", origin)
+            .header("Referer", referer)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("User-Agent", vkmusic::VK_WEB_UA)
+            .body("version=1&app_id=6287487")
+            .send()
+            .await
+        else {
+            continue;
+        };
+        let json: serde_json::Value = resp.json().await.unwrap_or_default();
+        let tok = json
+            .pointer("/data/access_token")
+            .or_else(|| json.get("access_token"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        if !tok.is_empty() {
+            found_tok = tok;
+            break;
+        }
+    }
 
     if found_tok.is_empty() {
         return Err("Не удалось автоматически получить токен VK из браузера. Нажмите «Войти в VK» для подтверждения.".into());
@@ -4322,6 +4488,7 @@ async fn grab_vk_browser_token(app: AppHandle, state: State<'_, AppState>) -> Re
         s_guard.vk_token = found_tok.clone();
         state.db.save_settings(&s_guard).map_err(|e| e.to_string())?;
     }
+    *state.vk_liked_cache.lock().unwrap() = None;
     let _ = app.emit("vk-auth-done", serde_json::json!({ "token": found_tok }));
     Ok(found_tok)
 }

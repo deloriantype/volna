@@ -133,6 +133,13 @@
     }
   });
 
+  $effect(() => {
+    const vkTok = player.settings?.vk_token;
+    if (draft && vkTok && draft.vk_token !== vkTok) {
+      draft = { ...draft, vk_token: vkTok };
+    }
+  });
+
   async function startBrowserAuth(platform: 'yandex' | 'soundcloud' | 'spotify') {
     pendingAuth = platform;
     authPaste = '';
