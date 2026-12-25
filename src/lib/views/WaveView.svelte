@@ -139,6 +139,8 @@
     t1: waveTracks[0] ?? null,
     t2: waveTracks[1] ?? null,
     t3: waveTracks[2] ?? null,
+    t4: waveTracks[3] ?? null,
+    t5: waveTracks[4] ?? null,
   }));
 
   async function loadWave(
@@ -394,27 +396,65 @@
     </div>
 
     {#if stackCovers.t1}
-      <button
-        class="hero-stack"
+      <div
+        class="hero-stack hero-fan-5"
         data-cover-tilt
         style="transform: scale({1 + bass * 0.045});"
-        onclick={launchWaveFromStack}
-        title="Нажми, чтобы включить волну"
       >
-        {#if stackCovers.t3?.cover_url}
-          <div class="stack-card sc3"><img src={stackCovers.t3.cover_url} alt="" /></div>
+        {#if stackCovers.t5}
+          <button
+            type="button"
+            class="stack-card sc5"
+            onclick={() => stackCovers.t5 && player.playTrack(stackCovers.t5, waveTracks, 4, true)}
+            title={stackCovers.t5.title}
+          >
+            {#if stackCovers.t5.cover_url}<img src={stackCovers.t5.cover_url} alt="" />{/if}
+          </button>
         {/if}
-        {#if stackCovers.t2?.cover_url}
-          <div class="stack-card sc2"><img src={stackCovers.t2.cover_url} alt="" /></div>
+        {#if stackCovers.t4}
+          <button
+            type="button"
+            class="stack-card sc4"
+            onclick={() => stackCovers.t4 && player.playTrack(stackCovers.t4, waveTracks, 3, true)}
+            title={stackCovers.t4.title}
+          >
+            {#if stackCovers.t4.cover_url}<img src={stackCovers.t4.cover_url} alt="" />{/if}
+          </button>
         {/if}
-        <div class="stack-card sc1">
+        {#if stackCovers.t3}
+          <button
+            type="button"
+            class="stack-card sc3"
+            onclick={() => stackCovers.t3 && player.playTrack(stackCovers.t3, waveTracks, 2, true)}
+            title={stackCovers.t3.title}
+          >
+            {#if stackCovers.t3.cover_url}<img src={stackCovers.t3.cover_url} alt="" />{/if}
+          </button>
+        {/if}
+        {#if stackCovers.t2}
+          <button
+            type="button"
+            class="stack-card sc2"
+            onclick={() => stackCovers.t2 && player.playTrack(stackCovers.t2, waveTracks, 1, true)}
+            title={stackCovers.t2.title}
+          >
+            {#if stackCovers.t2.cover_url}<img src={stackCovers.t2.cover_url} alt="" />{/if}
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="stack-card sc1"
+          onclick={launchWaveFromStack}
+          title="Нажми, чтобы включить волну"
+        >
+          <span class="cd-peek" aria-hidden="true"></span>
           {#if stackCovers.t1.cover_url}
             <img src={stackCovers.t1.cover_url} alt={stackCovers.t1.title} />
           {/if}
           <span class="stack-play"><Play size={16} fill="currentColor" style="margin-left:2px" /></span>
-        </div>
+        </button>
         <div class="stack-badge">ON AIR</div>
-      </button>
+      </div>
     {/if}
   </section>
 
@@ -829,44 +869,78 @@
     max-width: 280px;
   }
 
-  /* Интерактивный веер из 3 обложек */
+  /* Интерактивный 3D-веер из 5 jewel-case обложек (Volna Air) */
   .hero-stack {
     position: relative;
-    width: 220px;
-    height: 196px;
+    width: 310px;
+    height: 204px;
     flex-shrink: 0;
-    border: none;
-    background: none;
-    padding: 0;
-    cursor: pointer;
+    perspective: 1200px;
     transition: transform 0.08s linear;
   }
 
   .stack-card {
     position: absolute;
-    width: 154px;
-    height: 154px;
-    border-radius: 22px;
-    overflow: hidden;
-    border: 1.5px solid rgba(255, 255, 255, 0.28);
-    box-shadow: 0 22px 46px -12px rgba(0, 0, 0, 0.65);
-    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+    width: 158px;
+    height: 158px;
+    border-radius: 14px;
+    padding: 4px 4px 4px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.38);
+    background: linear-gradient(125deg, rgba(255, 255, 255, 0.28), rgba(40, 42, 54, 0.65) 45%, rgba(255, 255, 255, 0.16));
+    box-shadow: inset 0 0 0 1.5px rgba(14, 14, 20, 0.72), 0 22px 46px -12px rgba(0, 0, 0, 0.72);
+    cursor: pointer;
+    overflow: visible;
+    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, opacity 0.3s ease;
+  }
+
+  .stack-card::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 6px;
+    bottom: 6px;
+    width: 6px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.65), rgba(70, 72, 88, 0.5) 2px, rgba(255, 255, 255, 0.3) 3px);
   }
 
   .stack-card img {
     width: 100%;
     height: 100%;
+    border-radius: 8px;
     object-fit: cover;
     display: block;
   }
 
-  .stack-card.sc1 { right: 8px; top: 20px; z-index: 3; background: rgba(255, 255, 255, 0.08); }
-  .stack-card.sc2 { right: 40px; top: 10px; z-index: 2; transform: rotate(-9deg) scale(0.9); opacity: 0.82; }
-  .stack-card.sc3 { right: 70px; top: 2px; z-index: 1; transform: rotate(-18deg) scale(0.8); opacity: 0.55; }
+  .cd-peek {
+    position: absolute;
+    right: -34px;
+    top: 11px;
+    width: 136px;
+    height: 136px;
+    border-radius: 50%;
+    z-index: -1;
+    background:
+      repeating-radial-gradient(circle, rgba(255, 255, 255, 0.14) 0 1px, transparent 1.5px 3px),
+      conic-gradient(#877ae3, #fafaff, #68ddf4, #aba0aa, #f4c9ff, #fff, #8a99d2, #88fffc, #e089ff, #fafaff, #877ae3);
+    -webkit-mask-image: radial-gradient(transparent 14%, #000 14.5%);
+    mask-image: radial-gradient(transparent 14%, #000 14.5%);
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55), 0 14px 28px rgba(0, 0, 0, 0.5);
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
 
-  .hero-stack:hover .sc1 { transform: translateY(-6px) scale(1.04); box-shadow: 0 28px 60px -10px rgba(var(--dw-a), 0.75); }
-  .hero-stack:hover .sc2 { transform: rotate(-13deg) translateX(-14px) scale(0.92); opacity: 0.95; }
-  .hero-stack:hover .sc3 { transform: rotate(-24deg) translateX(-26px) scale(0.82); opacity: 0.75; }
+  .stack-card.sc1 { left: 72px; top: 22px; z-index: 5; transform: translateZ(0) scale(1); }
+  .stack-card.sc2 { left: 16px; top: 22px; z-index: 4; transform: rotateY(28deg) scale(0.86); opacity: 0.9; }
+  .stack-card.sc3 { left: 132px; top: 22px; z-index: 3; transform: rotateY(-28deg) scale(0.86); opacity: 0.85; }
+  .stack-card.sc4 { left: -24px; top: 24px; z-index: 2; transform: rotateY(38deg) scale(0.74); opacity: 0.62; }
+  .stack-card.sc5 { left: 172px; top: 24px; z-index: 1; transform: rotateY(-38deg) scale(0.74); opacity: 0.55; }
+
+  .stack-card.sc1:hover { transform: translateY(-6px) scale(1.05); box-shadow: 0 28px 60px -10px rgba(var(--dw-a), 0.85); }
+  .stack-card.sc1:hover .cd-peek { transform: translateX(10px) rotate(42deg); }
+  .stack-card.sc2:hover { transform: rotateY(16deg) translateX(-10px) scale(0.92); opacity: 1; z-index: 6; }
+  .stack-card.sc3:hover { transform: rotateY(-16deg) translateX(10px) scale(0.92); opacity: 1; z-index: 6; }
+  .stack-card.sc4:hover { transform: rotateY(24deg) translateX(-12px) scale(0.82); opacity: 0.92; z-index: 6; }
+  .stack-card.sc5:hover { transform: rotateY(-24deg) translateX(12px) scale(0.82); opacity: 0.92; z-index: 6; }
 
   .stack-play {
     position: absolute;

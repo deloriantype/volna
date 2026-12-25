@@ -24,6 +24,23 @@
   let loading = $state(false);
   let hasSearched = $state(false);
   let searchSeq = 0;
+  let liveTimer: ReturnType<typeof setTimeout> | null = null;
+  let hintsDismissed = $state(false);
+
+  const liveSuggestions = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || hintsDismissed) return { hist: [] as string[], recent: [] as Track[] };
+    const hist = searchHistory
+      .filter((h) => h.toLowerCase().includes(q) && h.toLowerCase() !== q)
+      .slice(0, 4);
+    const recent = recentTracks
+      .filter((t) => {
+        const txt = `${t.title} ${t.artists.map((a) => a.name).join(' ')}`.toLowerCase();
+        return txt.includes(q);
+      })
+      .slice(0, 4);
+    return { hist, recent };
+  });
 
   onMount(() => {
     try {
@@ -72,11 +89,13 @@
 
   async function runQuery(q: string) {
     query = q;
-    await doSearch();
+    hintsDismissed = true;
+    await doSearch(undefined, true);
   }
 
-  async function doSearch(e?: Event) {
+  async function doSearch(e?: Event, saveToHistory = true) {
     e?.preventDefault();
+    if (e) hintsDismissed = true;
     const q = query.trim();
     if (!q) {
       clearSearch();
@@ -94,7 +113,9 @@
     const seq = ++searchSeq;
     loading = true;
     hasSearched = true;
-    pushHistory(q);
+    if (saveToHistory) {
+      pushHistory(q);
+    }
     achievements.recordEvent('search');
     spError = null;
     try {
@@ -156,13 +177,27 @@
 </script>
 
 <div class="search-view">
-  <form class="search-bar liquid-glass" onsubmit={doSearch}>
+  <form class="search-bar liquid-glass" onsubmit={(e) => doSearch(e, true)}>
     <Search size={18} />
     <input
       bind:value={query}
       placeholder="Поиск по Яндекс Музыке, Spotify и SoundCloud..."
       oninput={() => {
-        if (!query.trim()) clearSearch();
+        hintsDismissed = false;
+        if (liveTimer) clearTimeout(liveTimer);
+        const q = query.trim();
+        if (!q) {
+          clearSearch();
+          return;
+        }
+        if (q.length >= 2) {
+          liveTimer = setTimeout(() => {
+            void doSearch(undefined, false);
+          }, 280);
+        }
+      }}
+      onkeydown={(e) => {
+        if (e.key === 'Escape') hintsDismissed = true;
       }}
     />
     {#if query}
@@ -174,6 +209,32 @@
       {loading ? 'Поиск...' : 'Найти'}
     </button>
   </form>
+
+  {#if liveSuggestions.hist.length > 0 || liveSuggestions.recent.length > 0}
+    <div class="live-hints liquid-glass">
+      {#each liveSuggestions.hist as item}
+        <button type="button" class="lh-pill" onclick={() => runQuery(item)}>
+          <History size={12} />
+          <span>{item}</span>
+        </button>
+      {/each}
+      {#each liveSuggestions.recent as t}
+        <button
+          type="button"
+          class="lh-pill track"
+          onclick={() => {
+            hintsDismissed = true;
+            player.playTrack(t, liveSuggestions.recent, liveSuggestions.recent.indexOf(t));
+          }}
+        >
+          {#if t.cover_url}
+            <img src={t.cover_url} alt="" />
+          {/if}
+          <span>{t.title} — {t.artists.map((a) => a.name).join(', ')}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
 
   {#if hasSearched || combined.length > 0}
     <div class="filter-pills">
@@ -421,6 +482,50 @@
   }
   .hist-del:hover {
     color: #fff;
+  }
+
+  .live-hints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 14px;
+  }
+
+  .lh-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.88);
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    max-width: 260px;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .lh-pill:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+
+  .lh-pill img {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .lh-pill span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .results {

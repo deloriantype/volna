@@ -9,7 +9,6 @@
   import SkinWipe from './lib/components/SkinWipe.svelte';
   import TitleBar from './lib/components/TitleBar.svelte';
   import Sidebar from './lib/components/Sidebar.svelte';
-  import AirDesktopShell from './lib/components/AirDesktopShell.svelte';
   import PlayerBar from './lib/components/PlayerBar.svelte';
   import FullscreenStage from './lib/components/FullscreenStage.svelte';
   import DrainWaveStage from './lib/components/DrainWaveStage.svelte';
@@ -286,7 +285,7 @@
   </div>
 {/if}
 
-<div class="shell DefaultLayout_root" style:display={!player.zenMode && player.activeTab !== 'community' && player.activeTab !== 'achievements' ? 'none' : undefined}>
+<div class="shell DefaultLayout_root">
   {#if player.zenMode && player.currentTrack}
     <div class="zen-center">
       <button class="zen-cover" onclick={() => (player.zenMode = false)} title="Выйти из Zen режима (Ctrl+Shift+Z)">
@@ -436,10 +435,6 @@
     </div>
   {/if}
 </div>
-
-{#if !player.zenMode && player.activeTab !== 'community' && player.activeTab !== 'achievements'}
-  <AirDesktopShell />
-{/if}
 
 <FullscreenStage />
 <DrainWaveStage />

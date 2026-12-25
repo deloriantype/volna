@@ -551,10 +551,16 @@
   .playerbar {
     position: relative;
     overflow: visible;
-    width: 100%;
+    width: calc(100% - 20px);
+    margin: 0 auto 8px;
     height: 76px;
     flex-shrink: 0;
-    border-radius: var(--dw-r, 18px);
+    border-radius: 22px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: radial-gradient(ellipse at 50% -40%, rgba(var(--dw-a), 0.22), transparent 65%),
+                linear-gradient(115deg, rgba(24, 24, 30, 0.92), rgba(12, 12, 16, 0.95) 48%, rgba(20, 20, 26, 0.92));
+    backdrop-filter: blur(28px) saturate(1.8);
+    box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.14);
     display: flex;
     flex-direction: column;
     z-index: 20;
