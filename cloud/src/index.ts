@@ -2981,6 +2981,36 @@ export default {
         return json({ ok: false, error: 'Трек не найден для воспроизведения' }, 404);
       }
 
+      if (path === '/proxy/eu' && req.method === 'GET') {
+        const isDesktop = req.headers.get('X-Volna-App') === 'desktop';
+        const authU = isDesktop ? null : await requireUser(req, env);
+        if (!isDesktop && !authU) return json({ error: 'Unauthorized' }, 401);
+        const targetRaw = (url.searchParams.get('url') || '').trim();
+        let targetUrl: URL;
+        try {
+          targetUrl = new URL(targetRaw);
+        } catch {
+          return json({ error: 'Invalid URL' }, 400);
+        }
+        if (targetUrl.protocol !== 'https:') {
+          return json({ error: 'HTTPS required' }, 403);
+        }
+        const host = targetUrl.hostname.toLowerCase();
+        if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':') || host === 'localhost') {
+          return json({ error: 'Forbidden host' }, 403);
+        }
+        const ALLOWED_MUSIC_SUFFIXES = [
+          'soundcloud.com', 'sndcdn.com', 'spotify.com', 'scdn.co',
+          'youtube.com', 'googlevideo.com', 'deezer.com', 'audius.co',
+          'lrclib.net', 'genius.com',
+        ];
+        const allowed = ALLOWED_MUSIC_SUFFIXES.some((s) => host === s || host.endsWith('.' + s));
+        if (!allowed) {
+          return json({ error: 'Host not allowlisted' }, 403);
+        }
+        return proxyAudioWithRange(targetUrl.toString(), req);
+      }
+
       if (path === '/music/stream' && req.method === 'GET') {
         const id = (url.searchParams.get('id') || '').trim();
         const source = (url.searchParams.get('source') || '').trim().toLowerCase();

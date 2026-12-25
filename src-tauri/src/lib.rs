@@ -6094,6 +6094,7 @@ async fn resolve_via_volna_cloud(
     for base in ["https://eu.volnamusic.online", "https://ru.volnamusic.online"] {
         let Ok(resp) = client
             .get(format!("{base}/music/resolve"))
+            .header("X-Volna-App", "desktop")
             .query(&[("q", q.as_str()), ("sources", "soundcloud,audius")])
             .timeout(std::time::Duration::from_secs(10))
             .send()
@@ -6124,6 +6125,7 @@ async fn resolve_via_volna_cloud(
         };
         let Ok(aud_resp) = client
             .get(&stream_url)
+            .header("X-Volna-App", "desktop")
             .timeout(std::time::Duration::from_secs(20))
             .send()
             .await
@@ -6133,11 +6135,24 @@ async fn resolve_via_volna_cloud(
         if !aud_resp.status().is_success() {
             continue;
         }
+        let ct = aud_resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_lowercase();
         let Ok(bytes) = aud_resp.bytes().await else {
             continue;
         };
         let raw_vec = bytes.to_vec();
-        let codec = if raw_url.contains("aac") { "aac" } else { "mp3" }.to_string();
+        let codec = if ct.contains("ogg") || raw_url.contains("ogg") {
+            "ogg"
+        } else if ct.contains("aac") || ct.contains("mp4") || raw_url.contains("aac") || raw_url.contains("m4a") {
+            "aac"
+        } else {
+            "mp3"
+        }
+        .to_string();
         if audio::probe_playable(&raw_vec, Some(&codec))
             && !is_truncated_preview(&raw_vec, &codec, duration_ms, false)
         {
@@ -6709,7 +6724,36 @@ async fn test_dpi_connection(
         _ => prev.strategy.as_str().to_string(),
     };
 
-    let results = dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await;
+    let mut results = dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await;
+
+    // Also probe EU VPS Relay availability
+    let relay_t0 = std::time::Instant::now();
+    let relay_client = state.ym_client.clone();
+    let relay_res = relay_client
+        .get("https://eu.volnamusic.online/health")
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await;
+    let relay_ms = relay_t0.elapsed().as_millis() as u64;
+    let (relay_ok, relay_status, relay_err) = match relay_res {
+        Ok(r) => {
+            let code = r.status().as_u16();
+            if r.status().is_success() {
+                (true, Some(code), None)
+            } else {
+                (false, Some(code), Some(format!("HTTP {code}")))
+            }
+        }
+        Err(e) => (false, None, Some(e.to_string())),
+    };
+    results.push(models::DpiTargetProbe {
+        name: "EU VPS Relay".to_string(),
+        host: "eu.volnamusic.online".to_string(),
+        ok: relay_ok,
+        status_code: relay_status,
+        latency_ms: relay_ms,
+        error: relay_err,
+    });
 
     // Always restore previous config after probing
     state
