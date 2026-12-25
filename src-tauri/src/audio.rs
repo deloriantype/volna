@@ -712,7 +712,7 @@ fn run_playback_thread(
     let mut prev_l = 0.0f32;
     let mut prev_r = 0.0f32;
     let mut stream_started = false;
-    let prefill_target = (out_sr as usize / 6).min(16384) / 2;
+    let prefill_target = (out_sr as usize / 16).min(4096);
 
     while generation.load(Ordering::SeqCst) == my_gen {
         // Handle seek

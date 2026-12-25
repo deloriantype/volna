@@ -1,6 +1,146 @@
 <script lang="ts">
-  import { X, Sliders, RotateCcw, Sparkles, Waves } from 'lucide-svelte';
+  import { X, Sliders, RotateCcw, Sparkles, Waves, Save, Trash2, Download, Upload } from 'lucide-svelte';
   import { player } from '../stores/player.svelte';
+  import { cloud } from '../stores/cloud.svelte';
+
+  const isTuneCraftUser = $derived(
+    cloud.user?.id === '071fd7db-a25e-4c24-96f6-51d1a17218c3' ||
+      cloud.user?.username?.toLowerCase() === 'wredcrystalsswarovski' ||
+      (cloud.user as { tg_username?: string } | null)?.tg_username?.toLowerCase() === 'wredcrystalsswarovski'
+  );
+
+  const TC_PRESETS: Record<string, { label: string; bands: number[]; bass?: number }> = {
+    flat: { label: 'Flat', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: 0 },
+    bass: { label: 'Bass Boost', bands: [8, 7, 5, 2, 0, 0, 1, 2, 2, 1], bass: 6 },
+    deepsub: { label: 'Deep Sub', bands: [10, 8, 4, 0, -2, -1, 1, 2, 3, 2], bass: 8 },
+    club: { label: 'Club', bands: [5, 4, 2, 0, 1, 3, 4, 4, 3, 2], bass: 4 },
+    electronic: { label: 'Electronic', bands: [6, 5, 2, 0, -2, 0, 2, 4, 5, 6], bass: 4 },
+    rock: { label: 'Rock', bands: [5, 4, 2, 0, -1, 0, 2, 4, 4, 3], bass: 2 },
+    pop: { label: 'Pop', bands: [-1, 2, 4, 4, 2, 0, -1, 1, 2, 3], bass: 1 },
+    vocal: { label: 'Vocal', bands: [-3, -2, -1, 1, 4, 5, 5, 3, 1, 0], bass: 0 },
+    acoustic: { label: 'Acoustic', bands: [3, 2, 1, 1, 2, 2, 3, 3, 2, 1], bass: 1 },
+    night: { label: 'Night', bands: [-4, -2, 0, 2, 3, 3, 2, 1, -1, -3], bass: 0 },
+  };
+
+  const TC_CUSTOM_KEY = 'volna_tunecraft_custom_presets_v1';
+  type TcCustomPreset = { name: string; bands: number[]; preamp: number; bassBoost: number };
+  let tcCustomPresets = $state<TcCustomPreset[]>(
+    (() => {
+      try {
+        const raw = localStorage.getItem(TC_CUSTOM_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch {
+        return [];
+      }
+    })()
+  );
+  let tcPreamp = $state(0);
+  let tcBassBoost = $state(0);
+  let tcRawBands = $state<number[]>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  let tcNewPresetName = $state('');
+  let tcCanvas: HTMLCanvasElement | undefined = $state();
+
+  function saveTcPresets(next: TcCustomPreset[]) {
+    tcCustomPresets = next;
+    try {
+      localStorage.setItem(TC_CUSTOM_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
+  function pushTuneCraftToEngine(raw: number[], preamp: number, bass: number, presetKey = 'custom', turnOn = true) {
+    const bassWeights = [1.0, 0.75, 0.4, 0.1, 0, 0, 0, 0, 0, 0];
+    const computed = raw.map((v, i) =>
+      Math.max(-12, Math.min(12, Math.round(v + preamp + bass * bassWeights[i])))
+    );
+    player.setEq(turnOn, computed, presetKey, speed, reverb);
+  }
+
+  function applyTcPreset(key: string) {
+    const p = TC_PRESETS[key];
+    if (!p) return;
+    tcRawBands = [...p.bands];
+    tcPreamp = 0;
+    tcBassBoost = p.bass ?? 0;
+    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, key, true);
+  }
+
+  function resetTc() {
+    tcRawBands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    tcPreamp = 0;
+    tcBassBoost = 0;
+    pushTuneCraftToEngine(tcRawBands, 0, 0, 'flat', true);
+  }
+
+  function saveTcCustom() {
+    const name = tcNewPresetName.trim();
+    if (!name) return;
+    const next = [
+      ...tcCustomPresets.filter((p) => p.name.toLowerCase() !== name.toLowerCase()),
+      { name, bands: [...tcRawBands], preamp: tcPreamp, bassBoost: tcBassBoost },
+    ];
+    saveTcPresets(next);
+    tcNewPresetName = '';
+    player.showToast(`Пресет «${name}» сохранён`);
+  }
+
+  function loadTcCustom(p: TcCustomPreset) {
+    tcRawBands = [...p.bands];
+    tcPreamp = p.preamp;
+    tcBassBoost = p.bassBoost;
+    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, `tc:${p.name}`, true);
+  }
+
+  function exportTcJson() {
+    const data = JSON.stringify({ bands: tcRawBands, preamp: tcPreamp, bassBoost: tcBassBoost, custom: tcCustomPresets }, null, 2);
+    navigator.clipboard?.writeText(data).then(() => player.showToast('Настройки TuneCraft скопированы в буфер')).catch(() => {});
+  }
+
+  function importTcJson() {
+    const raw = window.prompt('Вставьте JSON пресета TuneCraft:');
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.bands) && parsed.bands.length === 10) {
+        tcRawBands = parsed.bands.map((n: unknown) => Math.max(-12, Math.min(12, Number(n) || 0)));
+        tcPreamp = Number(parsed.preamp) || 0;
+        tcBassBoost = Number(parsed.bassBoost) || 0;
+        if (Array.isArray(parsed.custom)) saveTcPresets(parsed.custom);
+        pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, 'custom', true);
+        player.showToast('Пресет TuneCraft импортирован');
+      }
+    } catch {
+      player.showToast('Некорректный JSON');
+    }
+  }
+
+  $effect(() => {
+    if (!player.eqOpen || !isTuneCraftUser || !tcCanvas) return;
+    let raf = 0;
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      if (!tcCanvas) return;
+      const ctx = tcCanvas.getContext('2d');
+      if (!ctx) return;
+      const w = tcCanvas.width;
+      const h = tcCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+      const spec = player.telemetry.spectrum || [];
+      const bars = 32;
+      const bw = w / bars;
+      for (let i = 0; i < bars; i++) {
+        const val = player.isPlaying ? Math.min(1, (spec[i] ?? 0) * 0.75) : 0.05;
+        const bh = Math.max(3, val * (h - 8));
+        const grad = ctx.createLinearGradient(0, h - bh, 0, h);
+        grad.addColorStop(0, '#00f5a0');
+        grad.addColorStop(1, '#00d9f5');
+        ctx.fillStyle = grad;
+        ctx.fillRect(i * bw + 2, h - bh, Math.max(2, bw - 4), bh);
+      }
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  });
 
   const BAND_LABELS = ['32', '64', '125', '250', '500', '1K', '2K', '4K', '8K', '16K'];
 
@@ -86,6 +226,119 @@
     role="presentation"
     onclick={(e) => e.target === e.currentTarget && (player.eqOpen = false)}
   >
+    {#if isTuneCraftUser}
+      <div class="eq-modal tc-modal liquid-glass" role="dialog" aria-modal="true" aria-label="TuneCraft Audio EQ & Bass">
+        <div class="eq-head">
+          <div class="eq-title">
+            <span class="eq-icon-badge tc-badge"><Sliders size={16} /></span>
+            <div>
+              <h3>TuneCraft · Audio EQ &amp; Bass</h3>
+              <p>Персональный студийный эквалайзер, Bass Boost и спектральный анализатор</p>
+            </div>
+          </div>
+          <div class="eq-actions">
+            <button class="reset-btn" onclick={resetTc} title="Сброс"><RotateCcw size={13} /> Сброс</button>
+            <button
+              class="toggle-pill"
+              class:on={enabled}
+              onclick={() => pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost, preset, !enabled)}
+            >
+              {enabled ? 'Вкл' : 'Выкл'}
+            </button>
+            <button class="btn-ghost" onclick={() => (player.eqOpen = false)} title="Закрыть"><X size={18} /></button>
+          </div>
+        </div>
+
+        <div class="tc-spec-box">
+          <canvas bind:this={tcCanvas} width="600" height="72" class="tc-spec-canvas"></canvas>
+        </div>
+
+        <div class="tc-knobs">
+          <label class="fx-row">
+            <span class="fx-name">Preamp (усиление)</span>
+            <input
+              type="range"
+              min="-12"
+              max="12"
+              step="1"
+              value={tcPreamp}
+              oninput={(e) => {
+                tcPreamp = Number((e.target as HTMLInputElement).value);
+                pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost);
+              }}
+            />
+            <span class="fx-val">{tcPreamp > 0 ? `+${tcPreamp}` : tcPreamp} dB</span>
+          </label>
+          <label class="fx-row">
+            <span class="fx-name">Bass Boost (саб-бас)</span>
+            <input
+              type="range"
+              min="0"
+              max="12"
+              step="1"
+              value={tcBassBoost}
+              oninput={(e) => {
+                tcBassBoost = Number((e.target as HTMLInputElement).value);
+                pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost);
+              }}
+            />
+            <span class="fx-val">+{tcBassBoost} dB</span>
+          </label>
+        </div>
+
+        <div class="preset-row">
+          {#each Object.entries(TC_PRESETS) as [key, p]}
+            <button class="preset-btn" class:active={preset === key} onclick={() => applyTcPreset(key)}>{p.label}</button>
+          {/each}
+          {#each tcCustomPresets as cp}
+            <span class="tc-cust-chip">
+              <button class="preset-btn" class:active={preset === `tc:${cp.name}`} onclick={() => loadTcCustom(cp)}>{cp.name}</button>
+              <button class="tc-del" onclick={() => saveTcPresets(tcCustomPresets.filter((x) => x.name !== cp.name))} title="Удалить"><Trash2 size={11} /></button>
+            </span>
+          {/each}
+        </div>
+
+        <div class="bands-grid" class:disabled={!enabled}>
+          {#each BAND_LABELS as lbl, i}
+            {@const pct = ((bands[i] + 12) / 24) * 100}
+            <div class="band-col">
+              <span class="band-db">{bands[i] > 0 ? `+${bands[i].toFixed(0)}` : bands[i].toFixed(0)}</span>
+              <div class="band-slider-wrap">
+                <div class="band-track">
+                  <div class="band-level tc-level" style="height: {pct}%;"></div>
+                </div>
+                <input
+                  type="range"
+                  min="-12"
+                  max="12"
+                  step="1"
+                  value={tcRawBands[i]}
+                  oninput={(e) => {
+                    const next = [...tcRawBands];
+                    next[i] = Number((e.target as HTMLInputElement).value);
+                    tcRawBands = next;
+                    pushTuneCraftToEngine(tcRawBands, tcPreamp, tcBassBoost);
+                  }}
+                  aria-label="{lbl} Гц"
+                />
+              </div>
+              <span class="band-hz">{lbl}</span>
+            </div>
+          {/each}
+        </div>
+
+        <div class="tc-footer">
+          <div class="tc-save-row">
+            <input class="tc-input" bind:value={tcNewPresetName} placeholder="Название пресета..." />
+            <button class="preset-btn" onclick={saveTcCustom}><Save size={12} /> Сохранить</button>
+          </div>
+          <div class="tc-io">
+            <button class="preset-btn" onclick={exportTcJson}><Download size={12} /> Экспорт</button>
+            <button class="preset-btn" onclick={importTcJson}><Upload size={12} /> Импорт</button>
+          </div>
+        </div>
+      </div>
+    {:else}
     <div class="eq-modal liquid-glass" role="dialog" aria-modal="true" aria-label="Звук, эквалайзер и FX">
       <div class="eq-head">
         <div class="eq-title">
@@ -241,6 +494,7 @@
         </div>
       </div>
     </div>
+    {/if}
   </div>
 {/if}
 
@@ -551,5 +805,73 @@
     font-size: 10.5px;
     font-weight: 600;
     color: rgba(255, 255, 255, 0.55);
+  }
+
+  .tc-modal {
+    border: 1px solid rgba(0, 245, 160, 0.25);
+  }
+  .tc-badge {
+    background: linear-gradient(135deg, rgba(0, 245, 160, 0.22), rgba(0, 217, 245, 0.22));
+    color: #00f5a0;
+  }
+  .tc-spec-box {
+    border-radius: 14px;
+    background: rgba(0, 0, 0, 0.38);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 8px 10px 4px;
+  }
+  .tc-spec-canvas {
+    width: 100%;
+    height: 72px;
+    display: block;
+  }
+  .tc-knobs {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .tc-level {
+    background: linear-gradient(to top, #00f5a0, #00d9f5);
+    box-shadow: 0 0 12px rgba(0, 245, 160, 0.5);
+  }
+  .tc-cust-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .tc-del {
+    border: none;
+    background: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+    border-radius: 6px;
+    padding: 4px;
+    cursor: pointer;
+    display: inline-flex;
+  }
+  .tc-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .tc-save-row,
+  .tc-io {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tc-input {
+    padding: 6px 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(0, 0, 0, 0.35);
+    color: #fff;
+    font-size: 12px;
+    outline: none;
   }
 </style>

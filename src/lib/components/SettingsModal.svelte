@@ -1232,6 +1232,12 @@
                   </button>
                   <button
                     class="sec-btn"
+                    onclick={() => invoke('open_browser_url', { url: 'https://vk.com/audios' }).catch((e) => player.showToast(String(e)))}
+                  >
+                    Открыть в браузере
+                  </button>
+                  <button
+                    class="sec-btn"
                     onclick={() =>
                       invoke<string>('grab_vk_browser_token')
                         .then((tok) => {

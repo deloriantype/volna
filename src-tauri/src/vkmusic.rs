@@ -3,7 +3,7 @@ use serde_json::Value;
 
 const VK_API_BASE: &str = "https://api.vk.com/method";
 const VK_API_VER: &str = "5.131";
-const KATE_UA: &str = "KateMobileAndroid/56 lite-460 (Android 4.4.2; SDK 19; x86; unknown Android SDK built for x86; en)";
+const VK_WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 fn parse_vk_items(items: &[Value]) -> Vec<Track> {
     let mut out = Vec::new();
@@ -68,7 +68,9 @@ pub async fn search_tracks(
     }
     let resp = client
         .get(format!("{VK_API_BASE}/audio.search"))
-        .header("User-Agent", KATE_UA)
+        .header("User-Agent", VK_WEB_UA)
+        .header("Origin", "https://vk.com")
+        .header("Referer", "https://vk.com/")
         .query(&[
             ("access_token", tok),
             ("v", VK_API_VER),
@@ -102,7 +104,9 @@ pub async fn get_liked_tracks(
     }
     let resp = client
         .get(format!("{VK_API_BASE}/audio.get"))
-        .header("User-Agent", KATE_UA)
+        .header("User-Agent", VK_WEB_UA)
+        .header("Origin", "https://vk.com")
+        .header("Referer", "https://vk.com/")
         .query(&[
             ("access_token", tok),
             ("v", VK_API_VER),

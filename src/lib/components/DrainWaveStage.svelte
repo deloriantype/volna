@@ -39,15 +39,7 @@
     e?.stopPropagation();
     stageFullscreen = !stageFullscreen;
   }
-  const rawLayout = $derived(dw.stageLayout ?? 'crt');
-  let localStageMode = $state<'auto' | 'cinematic' | 'rings' | 'crt' | 'vinyl' | 'visualizer' | 'minimal'>('auto');
-  const layout = $derived<'cinematic' | 'rings' | 'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
-    localStageMode !== 'auto'
-      ? localStageMode
-      : rawLayout === 'minimal' || rawLayout === 'vinyl' || rawLayout === 'visualizer'
-        ? rawLayout
-        : 'crt'
-  );
+  const layout = $derived<'crt' | 'minimal'>('crt');
   const stageBgSource = $derived(dw.stageBgSource ?? 'video');
   const sceneBlur = $derived(dw.sceneBlur ?? 4);
   const bgIntensity = $derived((dw.bgIntensity ?? 85) / 100);
@@ -160,11 +152,7 @@
 
   // #6 Pure visualizer mode automatically activates when a track has no lyrics
   const effectiveLayout = $derived<'cinematic' | 'rings' | 'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
-    layout === 'cinematic' || layout === 'rings'
-      ? layout
-      : effectiveLines.length === 0 && layout !== 'visualizer'
-        ? 'visualizer'
-        : layout
+    effectiveLines.length === 0 ? 'minimal' : layout
   );
 
   let circleImg: HTMLCanvasElement | null = null;
@@ -1488,24 +1476,6 @@
     ondblclick={() => (player.stageOpen = false)}
   >
     <div class="dws-top-drag" data-tauri-drag-region role="presentation"></div>
-    <div class="dws-mode-switcher" onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()} role="presentation">
-      {#each [
-        { id: 'auto', label: 'Авто' },
-        { id: 'cinematic', label: 'Кинотеатр' },
-        { id: 'rings', label: 'Пульс-кольца' },
-        { id: 'crt', label: 'CRT' },
-        { id: 'vinyl', label: 'Винил' },
-        { id: 'visualizer', label: 'Спектр' },
-      ] as m (m.id)}
-        <button
-          type="button"
-          class:active={localStageMode === m.id}
-          onclick={() => (localStageMode = m.id as typeof localStageMode)}
-        >
-          {m.label}
-        </button>
-      {/each}
-    </div>
     <div bind:this={dropLightEl} class="dws-drop-lights"></div>
 
     <!-- Фон: видео трека или предзапечённая размытая обложка -->

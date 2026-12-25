@@ -179,7 +179,7 @@ fn is_truncated_preview(bytes: &[u8], codec: &str, expected_duration_ms: u64, fl
     if flagged_preview {
         return true;
     }
-    if expected_duration_ms <= 45_000 {
+    if expected_duration_ms <= 45_000 || bytes.len() >= 1_200_000 {
         return false;
     }
     if let Some(actual_ms) = audio::estimate_audio_duration_ms(bytes, Some(codec)) {
@@ -4044,35 +4044,56 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
         let _ = existing.set_focus();
         return Ok(());
     }
-    let auth_url = "https://oauth.vk.com/authorize?client_id=2685278&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&v=5.131";
-    let parsed: tauri::Url = auth_url.parse().map_err(|e| format!("{e}"))?;
+    let parsed: tauri::Url = "https://vk.com/audios".parse().map_err(|e| format!("{e}"))?;
     let app_h = app.clone();
+    let init_js = r#"
+      (function(){
+        let busy = false;
+        async function tryGrab() {
+          if (busy) return;
+          busy = true;
+          try {
+            const r = await fetch('https://login.vk.com/?act=web_token&v=1&app_id=6287487', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: 'version=1&app_id=6287487'
+            });
+            const j = await r.json().catch(() => null);
+            const tok = j && ((j.data && j.data.access_token) || j.access_token);
+            if (tok && typeof tok === 'string' && tok.length > 10) {
+              location.replace('https://volna.local/vk-token?token=' + encodeURIComponent(tok));
+              return;
+            }
+          } catch {}
+          busy = false;
+        }
+        setInterval(tryGrab, 1800);
+        setTimeout(tryGrab, 1200);
+      })();
+    "#;
     tauri::WebviewWindowBuilder::new(&app, "vk-auth", tauri::WebviewUrl::External(parsed))
         .title("Вход в VK Музыку — Volna")
-        .inner_size(540.0, 680.0)
+        .inner_size(940.0, 720.0)
         .resizable(true)
+        .initialization_script(init_js)
         .on_navigation(move |url| {
             let s = url.as_str();
-            if s.contains("access_token=") {
-                let frag = url.fragment().unwrap_or("");
-                let q = url.query().unwrap_or("");
-                let combined = format!("{frag}&{q}");
-                for pair in combined.split('&') {
-                    if let Some((k, v)) = pair.split_once('=') {
-                        if k == "access_token" && !v.trim().is_empty() {
-                            let tok = v.trim().to_string();
-                            let st: State<'_, AppState> = app_h.state();
-                            {
-                                let mut s_guard = st.settings.lock().unwrap();
-                                s_guard.vk_token = tok.clone();
-                                let _ = st.db.save_settings(&s_guard);
-                            }
-                            let _ = app_h.emit("vk-auth-done", serde_json::json!({ "token": tok }));
-                            if let Some(w) = app_h.get_webview_window("vk-auth") {
-                                let _ = w.close();
-                            }
-                            return false;
+            if s.starts_with("https://volna.local/vk-token") {
+                for (k, v) in url.query_pairs() {
+                    if k == "token" && !v.trim().is_empty() {
+                        let tok = v.trim().to_string();
+                        let st: State<'_, AppState> = app_h.state();
+                        {
+                            let mut s_guard = st.settings.lock().unwrap();
+                            s_guard.vk_token = tok.clone();
+                            let _ = st.db.save_settings(&s_guard);
                         }
+                        let _ = app_h.emit("vk-auth-done", serde_json::json!({ "token": tok }));
+                        if let Some(w) = app_h.get_webview_window("vk-auth") {
+                            let _ = w.close();
+                        }
+                        return false;
                     }
                 }
             }
@@ -4135,31 +4156,31 @@ async fn grab_vk_browser_token(app: AppHandle, state: State<'_, AppState>) -> Re
         .collect::<Vec<_>>()
         .join("; ");
 
-    let no_redir_client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let web_client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(12))
         .build()
         .map_err(|e| e.to_string())?;
 
-    let auth_url = "https://oauth.vk.com/authorize?client_id=2685278&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&v=5.131";
-    let resp = no_redir_client
-        .get(auth_url)
+    let resp = web_client
+        .post("https://login.vk.com/?act=web_token&v=1&app_id=6287487")
         .header("Cookie", &cookie_header)
+        .header("Origin", "https://vk.com")
+        .header("Referer", "https://vk.com/")
+        .header("Content-Type", "application/x-www-form-urlencoded")
         .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .body("version=1&app_id=6287487")
         .send()
         .await
         .map_err(|e| e.to_string())?;
 
-    let loc = resp
-        .headers()
-        .get("location")
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("");
-    let mut found_tok = String::new();
-    if let Some(idx) = loc.find("access_token=") {
-        let rest = &loc[idx + "access_token=".len()..];
-        found_tok = rest.split('&').next().unwrap_or("").trim().to_string();
-    }
+    let json: serde_json::Value = resp.json().await.unwrap_or_default();
+    let found_tok = json
+        .pointer("/data/access_token")
+        .or_else(|| json.get("access_token"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
 
     if found_tok.is_empty() {
         return Err("Не удалось автоматически получить токен VK из браузера. Нажмите «Войти в VK» для подтверждения.".into());
