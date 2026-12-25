@@ -1,40 +1,51 @@
 <script lang="ts">
-  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, ChevronDown, Trophy, Users, Radio, Bug } from 'lucide-svelte';
+  import { Search, Home, Library, Heart, Flame, Disc, Settings, Clock, User, ShieldCheck, Users, Radio, Bug } from 'lucide-svelte';
   import { player, formatDurationReadable } from '../stores/player.svelte';
-  import { achievements } from '../stores/achievements.svelte';
   import { cloud } from '../stores/cloud.svelte';
   import { thumbCover } from '../utils/covers';
-  import { startWindowDrag } from '../utils/windowDrag';
 
-  const dw = $derived(player.addons.drainwave);
+  const hasYm = $derived(!!(player.account || player.settings?.yandex_token?.trim()));
+  const hasSp = $derived(
+    !!(
+      player.spAccount ||
+      player.settings?.spotify_access_token?.trim() ||
+      player.settings?.spotify_sp_dc?.trim() ||
+      player.settings?.spotify_refresh_token?.trim()
+    )
+  );
+  const hasSc = $derived(!!(player.scAccount || player.settings?.soundcloud_oauth_token?.trim()));
+  const hasVk = $derived(!!player.settings?.vk_token?.trim());
 
-  // Collapsible pinned-artist groups (one per connected platform)
-  let spPinsOpen = $state(false);
-  let ymPinsOpen = $state(false);
-  let scPinsOpen = $state(false);
-  const showSpPins = $derived(player.spPinnedArtists.length > 0 || !!player.spAccount);
+  let artistPlatFilter = $state<'all' | 'yandex' | 'spotify' | 'soundcloud'>('all');
   const ymPinnedArtists = $derived(
     player.pinnedArtists.filter((a) => !a.source || a.source === 'yandex')
   );
-  const showYmPins = $derived(ymPinnedArtists.length > 0 || !!player.settings?.yandex_token);
-  const showScPins = $derived(player.scPinnedArtists.length > 0 || !!player.scAccount);
+  const showSpPins = $derived(hasSp && player.spPinnedArtists.length > 0);
+  const showYmPins = $derived(hasYm && ymPinnedArtists.length > 0);
+  const showScPins = $derived(hasSc && player.scPinnedArtists.length > 0);
 
   const quickArtists = $derived.by(() => {
     const out: { id: string; name: string; cover_url?: string; source: 'yandex' | 'spotify' | 'soundcloud' }[] = [];
     const seen = new Set<string>();
-    for (const a of ymPinnedArtists) {
-      const k = `yandex:${a.id}`;
-      if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'yandex' }); }
+    if (artistPlatFilter === 'all' || artistPlatFilter === 'yandex') {
+      for (const a of ymPinnedArtists) {
+        const k = `yandex:${a.id}`;
+        if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'yandex' }); }
+      }
     }
-    for (const a of player.spPinnedArtists) {
-      const k = `spotify:${a.id}`;
-      if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'spotify' }); }
+    if (artistPlatFilter === 'all' || artistPlatFilter === 'spotify') {
+      for (const a of player.spPinnedArtists) {
+        const k = `spotify:${a.id}`;
+        if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'spotify' }); }
+      }
     }
-    for (const a of player.scPinnedArtists) {
-      const k = `soundcloud:${a.id}`;
-      if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'soundcloud' }); }
+    if (artistPlatFilter === 'all' || artistPlatFilter === 'soundcloud') {
+      for (const a of player.scPinnedArtists) {
+        const k = `soundcloud:${a.id}`;
+        if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'soundcloud' }); }
+      }
     }
-    return out.slice(0, 12);
+    return out.slice(0, 15);
   });
 </script>
 
@@ -59,15 +70,6 @@
   <nav class="nav-list">
     <button
       class="nav-item"
-      class:active={player.activeTab === 'wave'}
-      aria-current={player.activeTab === 'wave' ? 'page' : undefined}
-      onclick={() => player.navigate('wave')}
-    >
-      <Home size={18} />
-      <span>Главная</span>
-    </button>
-    <button
-      class="nav-item"
       class:active={player.activeTab === 'search'}
       aria-current={player.activeTab === 'search' ? 'page' : undefined}
       onclick={() => player.navigate('search')}
@@ -77,12 +79,12 @@
     </button>
     <button
       class="nav-item"
-      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'overview' && !player.selectedPlaylist}
-      aria-current={player.activeTab === 'collection' && player.collectionSubTab === 'overview' && !player.selectedPlaylist ? 'page' : undefined}
-      onclick={() => player.openCollection('overview')}
+      class:active={player.activeTab === 'wave'}
+      aria-current={player.activeTab === 'wave' ? 'page' : undefined}
+      onclick={() => player.navigate('wave')}
     >
-      <Library size={18} />
-      <span>Коллекция</span>
+      <Home size={18} />
+      <span>Главная</span>
     </button>
     <button
       class="nav-item"
@@ -106,15 +108,12 @@
     </button>
     <button
       class="nav-item"
-      class:active={player.activeTab === 'achievements'}
-      aria-current={player.activeTab === 'achievements' ? 'page' : undefined}
-      onclick={() => player.navigate('achievements')}
+      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'overview' && !player.selectedPlaylist}
+      aria-current={player.activeTab === 'collection' && player.collectionSubTab === 'overview' && !player.selectedPlaylist ? 'page' : undefined}
+      onclick={() => player.openCollection('overview')}
     >
-      <Trophy size={18} />
-      <span>Достижения</span>
-      {#if achievements.unlockedCount > 0}
-        <span style="margin-left:auto;font-size:11px;opacity:.6">{achievements.unlockedCount}</span>
-      {/if}
+      <Library size={18} />
+      <span>Коллекция</span>
     </button>
   </nav>
 
@@ -122,16 +121,18 @@
 
   <div class="sidebar-scroll">
     <div class="sec-label">Моя полка</div>
-    <button
-      class="pl-row"
-      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_ym' && !player.selectedPlaylist}
-      onclick={() => player.openCollection('liked_ym')}
-    >
-      <span class="pl-mini heart"><Heart size={13} fill="currentColor" /></span>
-      <span class="pl-name">Мне нравится</span>
-    </button>
+    {#if hasYm || (!hasSp && !hasSc && !hasVk)}
+      <button
+        class="pl-row"
+        class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_ym' && !player.selectedPlaylist}
+        onclick={() => player.openCollection('liked_ym')}
+      >
+        <span class="pl-mini heart"><Heart size={13} fill="currentColor" /></span>
+        <span class="pl-name">{hasYm ? 'Мне нравится' : 'Любимые треки'}</span>
+      </button>
+    {/if}
 
-    {#if player.scAccount}
+    {#if hasSc}
       <button
         class="pl-row"
         class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_sc' && !player.selectedPlaylist}
@@ -142,14 +143,27 @@
       </button>
     {/if}
 
-    <button
-      class="pl-row"
-      class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_sp' && !player.selectedPlaylist}
-      onclick={() => player.openCollection('liked_sp')}
-    >
-      <span class="pl-mini sp"><Disc size={13} /></span>
-      <span class="pl-name">Spotify Лайки</span>
-    </button>
+    {#if hasSp}
+      <button
+        class="pl-row"
+        class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_sp' && !player.selectedPlaylist}
+        onclick={() => player.openCollection('liked_sp')}
+      >
+        <span class="pl-mini sp"><Disc size={13} /></span>
+        <span class="pl-name">Spotify Лайки</span>
+      </button>
+    {/if}
+
+    {#if hasVk}
+      <button
+        class="pl-row"
+        class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_vk' && !player.selectedPlaylist}
+        onclick={() => player.openCollection('liked_vk')}
+      >
+        <span class="pl-mini vk"><Disc size={13} /></span>
+        <span class="pl-name">VK Музыка</span>
+      </button>
+    {/if}
 
     {#each player.customPlaylists.slice(0, 6) as pl (pl.id)}
       <button
@@ -166,141 +180,42 @@
       </button>
     {/each}
 
-    <div class="sec-label" style="margin-top:10px">Артисты</div>
-    {#if quickArtists.length > 0}
-      <div class="air-artist-faces">
-        {#each quickArtists as artist (`${artist.source}:${artist.id}`)}
-          <button
-            type="button"
-            class="air-face-btn"
-            class:active={player.activeTab === 'artist' && player.selectedArtist?.source === artist.source && player.selectedArtist?.id === artist.id}
-            title={artist.name}
-            onclick={() => player.openArtist(artist.source, artist.id)}
-          >
-            {#if artist.cover_url}
-              <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" />
-            {:else}
-              <span>{artist.name.slice(0, 1).toUpperCase()}</span>
-            {/if}
-          </button>
-        {/each}
+    {#if showYmPins || showSpPins || showScPins}
+      <div class="air-art-head">
+        <div class="sec-label" style="padding:0">Артисты</div>
+        <div class="air-art-plats">
+          <button type="button" class:active={artistPlatFilter === 'all'} onclick={() => (artistPlatFilter = 'all')}>Все</button>
+          {#if showYmPins}
+            <button type="button" class:active={artistPlatFilter === 'yandex'} onclick={() => (artistPlatFilter = 'yandex')}>ЯМ</button>
+          {/if}
+          {#if showSpPins}
+            <button type="button" class:active={artistPlatFilter === 'spotify'} onclick={() => (artistPlatFilter = 'spotify')}>SP</button>
+          {/if}
+          {#if showScPins}
+            <button type="button" class:active={artistPlatFilter === 'soundcloud'} onclick={() => (artistPlatFilter = 'soundcloud')}>SC</button>
+          {/if}
+        </div>
       </div>
-    {:else if showSpPins || showYmPins || showScPins}
-      {#if showSpPins}
-        <button
-          class="pin-group"
-          class:open={spPinsOpen}
-          onclick={() => (spPinsOpen = !spPinsOpen)}
-          aria-expanded={spPinsOpen}
-        >
-          <span class="pg-dot sp"></span>
-          <span class="pg-name">Spotify</span>
-          <span class="pg-count">{player.spPinnedArtists.length}</span>
-          <span class="pg-chev"><ChevronDown size={13} /></span>
-        </button>
-        <div class="pin-slide" class:open={spPinsOpen}>
-          <div class="pin-slide-inner">
-            {#if player.spPinnedArtists.length > 0}
-              {#each player.spPinnedArtists as artist (artist.id)}
-                <button
-                  class="pl-row"
-                  class:active={player.activeTab === 'artist' && player.selectedArtist?.source === 'spotify' && player.selectedArtist?.id === artist.id}
-                  onclick={() => player.openArtist('spotify', artist.id)}
-                >
-                  <span class="art-mini">
-                    {#if artist.cover_url}
-                      <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" decoding="async" />
-                    {:else}
-                      <User size={14} />
-                    {/if}
-                  </span>
-                  <span class="pl-name">{artist.name}</span>
-                </button>
-              {/each}
-            {:else}
-              <div class="empty-artists">В библиотеке Spotify пока нет артистов</div>
-            {/if}
-          </div>
-        </div>
-      {/if}
 
-      {#if showYmPins}
-        <button
-          class="pin-group"
-          class:open={ymPinsOpen}
-          onclick={() => (ymPinsOpen = !ymPinsOpen)}
-          aria-expanded={ymPinsOpen}
-        >
-          <span class="pg-dot ym"></span>
-          <span class="pg-name">Яндекс Музыка</span>
-          <span class="pg-count">{ymPinnedArtists.length}</span>
-          <span class="pg-chev"><ChevronDown size={13} /></span>
-        </button>
-        <div class="pin-slide" class:open={ymPinsOpen}>
-          <div class="pin-slide-inner">
-            {#if ymPinnedArtists.length > 0}
-              {#each ymPinnedArtists as artist (`${artist.source ?? 'yandex'}:${artist.id}`)}
-                <button
-                  class="pl-row"
-                  class:active={player.activeTab === 'artist' && player.selectedArtist?.source === (artist.source ?? 'yandex') && player.selectedArtist?.id === artist.id}
-                  onclick={() => player.openArtist(artist.source ?? 'yandex', artist.id)}
-                >
-                  <span class="art-mini">
-                    {#if artist.cover_url}
-                      <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" decoding="async" />
-                    {:else}
-                      <User size={14} />
-                    {/if}
-                  </span>
-                  <span class="pl-name">{artist.name}</span>
-                </button>
-              {/each}
-            {:else}
-              <div class="empty-artists">Лайкни артистов в ЯМ, чтобы они закрепились здесь</div>
-            {/if}
-          </div>
+      {#if quickArtists.length > 0}
+        <div class="air-artist-faces">
+          {#each quickArtists as artist (`${artist.source}:${artist.id}`)}
+            <button
+              type="button"
+              class="air-face-btn"
+              class:active={player.activeTab === 'artist' && player.selectedArtist?.source === artist.source && player.selectedArtist?.id === artist.id}
+              title={artist.name}
+              onclick={() => player.openArtist(artist.source, artist.id)}
+            >
+              {#if artist.cover_url}
+                <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" />
+              {:else}
+                <span>{artist.name.slice(0, 1).toUpperCase()}</span>
+              {/if}
+            </button>
+          {/each}
         </div>
       {/if}
-
-      {#if showScPins}
-        <button
-          class="pin-group"
-          class:open={scPinsOpen}
-          onclick={() => (scPinsOpen = !scPinsOpen)}
-          aria-expanded={scPinsOpen}
-        >
-          <span class="pg-dot sc"></span>
-          <span class="pg-name">SoundCloud</span>
-          <span class="pg-count">{player.scPinnedArtists.length}</span>
-          <span class="pg-chev"><ChevronDown size={13} /></span>
-        </button>
-        <div class="pin-slide" class:open={scPinsOpen}>
-          <div class="pin-slide-inner">
-            {#if player.scPinnedArtists.length > 0}
-              {#each player.scPinnedArtists as artist (artist.id)}
-                <button
-                  class="pl-row"
-                  class:active={player.activeTab === 'artist' && player.selectedArtist?.source === 'soundcloud' && player.selectedArtist?.id === artist.id}
-                  onclick={() => player.openArtist('soundcloud', artist.id)}
-                >
-                  <span class="art-mini">
-                    {#if artist.cover_url}
-                      <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" decoding="async" />
-                    {:else}
-                      <User size={14} />
-                    {/if}
-                  </span>
-                  <span class="pl-name">{artist.name}</span>
-                </button>
-              {/each}
-            {:else}
-              <div class="empty-artists">Подпишись на артистов в SoundCloud</div>
-            {/if}
-          </div>
-        </div>
-      {/if}
-    {:else}
-      <div class="empty-artists">Войди в ЯМ, Spotify или SC для отображения подписок</div>
     {/if}
   </div>
 
@@ -331,38 +246,6 @@
       </span>
     </button>
 
-    {#if cloud.user}
-      <button class="cloud-mini-card" onclick={() => { cloud.openUserProfile(cloud.user!.id); player.navigate('community'); }} title="Открыть мой профиль Volna ID">
-        <span class="cmc-name">{cloud.user.username}</span>
-        <span class="cmc-sub">Профиль Volna ID</span>
-      </button>
-    {/if}
-
-    <button class="account-pill" onclick={() => player.openSettings('accounts')}>
-      {#if player.account}
-        <span class="acc-name">{player.account.display_name}</span>
-      {:else}
-        <span class="acc-name">Войти на ЯМ , SC или Spotify</span>
-      {/if}
-      <span class="acc-dots">
-        <span
-          class="adot sp"
-          class:on={!!player.spAccount}
-          title={player.spAccount ? `Spotify: ${player.spAccount.display_name}` : 'Spotify: не подключён'}
-        ></span>
-        <span
-          class="adot ym"
-          class:on={!!player.account}
-          title={player.account ? `Яндекс Музыка: ${player.account.display_name}` : 'Яндекс Музыка: не подключена'}
-        ></span>
-        <span
-          class="adot sc"
-          class:on={!!player.scAccount}
-          title={player.scAccount ? `SoundCloud: ${player.scAccount.username}` : 'SoundCloud: не подключён'}
-        ></span>
-      </span>
-    </button>
-
     <button class="nav-item settings-btn" onclick={() => (cloud.bugReportOpen = true)}>
       <Bug size={17} />
       <span>Сообщить о проблеме</span>
@@ -373,7 +256,7 @@
 
     <button class="nav-item settings-btn" onclick={() => player.openSettings('addons')}>
       <Settings size={18} />
-      <span>Настройки и аддоны</span>
+      <span>Настройки</span>
     </button>
   </div>
 </aside>
@@ -423,12 +306,12 @@
   }
 
   .air-wordmark {
-    height: 38px;
+    height: 44px;
     width: auto;
-    max-width: 172px;
+    max-width: 186px;
     object-fit: contain;
     display: block;
-    filter: drop-shadow(0 5px 14px rgba(108, 134, 255, 0.32));
+    filter: drop-shadow(0 6px 18px rgba(108, 134, 255, 0.42));
     animation: airLogoFloat 4.6s ease-in-out infinite;
     transition: filter 0.3s ease;
   }
@@ -537,6 +420,36 @@
     flex-shrink: 0;
   }
 
+  .air-art-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 10px 10px 4px;
+  }
+  .air-art-plats {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .air-art-plats button {
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-size: 9.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .air-art-plats button.active {
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    border-color: var(--accent-bright);
+    color: var(--accent-bright);
+  }
+  .pl-mini.vk {
+    background: linear-gradient(135deg, #0077ff, #3b82f6);
+  }
   .air-artist-faces {
     display: flex;
     flex-wrap: wrap;

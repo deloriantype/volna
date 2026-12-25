@@ -5,6 +5,7 @@
   import { player } from '../stores/player.svelte';
 
   let chatInput = $state('');
+  let joinInput = $state('');
   let chatFeed: HTMLDivElement | undefined = $state();
 
   $effect(() => {
@@ -33,14 +34,49 @@
   }
 </script>
 
-{#if cloud.jamDrawerOpen && cloud.jamCode}
-  <aside class="jam-drawer liquid-glass" aria-label="Volna Jam">
+{#if cloud.jamDrawerOpen}
+  <aside class="jam-drawer" aria-label="Volna Jam">
     <div class="jd-head">
       <div class="jd-title"><Radio size={16} /> Volna Jam</div>
       <button type="button" class="jd-close" onclick={() => (cloud.jamDrawerOpen = false)}>
         <X size={16} />
       </button>
     </div>
+
+    {#if !cloud.jamCode}
+      <div class="jd-empty-lobby">
+        <div class="jd-lobby-ico"><Radio size={28} /></div>
+        <div class="jd-lobby-title">Слушайте музыку вместе</div>
+        <p class="jd-lobby-sub">Создайте комнату Volna Jam и пригласите друзей по ссылке или подключитесь по коду.</p>
+        <button type="button" class="jd-create-btn" onclick={() => cloud.createJam()}>
+          Создать комнату Jam
+        </button>
+        <div class="jd-join-row">
+          <input
+            bind:value={joinInput}
+            placeholder="Код комнаты (напр. AB12CD)"
+            onkeydown={(e) => {
+              if (e.key === 'Enter' && joinInput.trim()) {
+                cloud.joinJam(joinInput.trim());
+                joinInput = '';
+              }
+            }}
+          />
+          <button
+            type="button"
+            class="jd-btn"
+            onclick={() => {
+              if (joinInput.trim()) {
+                cloud.joinJam(joinInput.trim());
+                joinInput = '';
+              }
+            }}
+          >
+            Войти
+          </button>
+        </div>
+      </div>
+    {:else}
 
     <div class="jd-code-box">
       <div>
@@ -289,32 +325,83 @@
     <button type="button" class="jd-leave" onclick={() => cloud.leaveJam()}>
       <LogOut size={14} /> Покинуть Jam
     </button>
+    {/if}
   </aside>
 {/if}
 
 <style>
   .jam-drawer {
     position: fixed;
-    top: 56px;
-    right: 16px;
-    bottom: 98px;
-    width: 300px;
+    top: 68px;
+    right: 18px;
+    bottom: 112px;
+    width: 316px;
     z-index: 60;
-    border-radius: 18px;
-    padding: 16px;
+    border-radius: 20px;
+    padding: 18px;
     display: flex;
     flex-direction: column;
     gap: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(13, 15, 23, 0.92);
-    backdrop-filter: blur(24px);
-    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.65);
+    border: 1px solid var(--line);
+    background: var(--bg-elevated);
+    backdrop-filter: blur(22px);
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.55);
+    color: var(--ink);
+  }
+  .jd-empty-lobby {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+    margin: auto 0;
+    padding: 12px 6px;
+  }
+  .jd-lobby-ico {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+    color: var(--accent-bright);
+    display: grid;
+    place-items: center;
+  }
+  .jd-lobby-title { font-size: 16px; font-weight: 800; color: var(--ink); }
+  .jd-lobby-sub { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .jd-create-btn {
+    width: 100%;
+    padding: 11px 16px;
+    border-radius: 12px;
+    border: none;
+    background: linear-gradient(135deg, var(--accent-bright), var(--accent-deep));
+    color: #fff;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .jd-join-row {
+    width: 100%;
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .jd-join-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
+    font-size: 12.5px;
+    outline: none;
   }
   .jd-head { display: flex; align-items: center; justify-content: space-between; }
-  .jd-title { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; color: #fff; }
+  .jd-title { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; color: var(--ink); }
   .jd-close {
-    width: 28px; height: 28px; border-radius: 50%; border: none;
-    background: rgba(255, 255, 255, 0.08); color: #fff; cursor: pointer;
+    width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line);
+    background: var(--glass); color: var(--ink); cursor: pointer;
     display: flex; align-items: center; justify-content: center;
   }
   .jd-code-box {

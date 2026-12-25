@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Play, Pause, Copy, Check, Download, ArrowDownToLine, Info, Plus, Share2 } from 'lucide-svelte';
+  import { Play, Pause, Copy, Check, Download, ArrowDownToLine, Info, Plus, Share2, ListPlus } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { player, formatTime, type Track } from '../stores/player.svelte';
@@ -109,8 +109,8 @@
       {#if track.version}
         <span class="ver">({track.version})</span>
       {/if}
-      <span class="badge-src {track.source === 'yandex' ? 'ym' : track.source === 'spotify' ? 'sp' : 'sc'}">
-        {track.source === 'yandex' ? 'YM' : track.source === 'spotify' ? 'SP' : 'SC'}
+      <span class="badge-src {track.source === 'yandex' ? 'ym' : track.source === 'spotify' ? 'sp' : track.source === 'youtube' ? 'yt' : track.source === 'vk' ? 'vk' : 'sc'}">
+        {track.source === 'yandex' ? 'YM' : track.source === 'spotify' ? 'SP' : track.source === 'youtube' ? 'YT' : track.source === 'vk' ? 'VK' : 'SC'}
       </span>
       {#if slopless?.is_ai && player.addons.slopless.enabled && player.addons.slopless.showLabels}
         <span class="badge-ai" title="ИИ-трек ({slopless.score}%)">ИИ</span>
@@ -243,6 +243,16 @@
       }}
     >
       <ArrowDownToLine size={14} />
+    </button>
+    <button
+      class="btn-ghost act"
+      title="Добавить в очередь (следующим)"
+      onclick={(e) => {
+        e.stopPropagation();
+        player.enqueueNext(track);
+      }}
+    >
+      <ListPlus size={14} />
     </button>
     <button class="btn-ghost act" title="BetterInfo" onclick={openInfo}>
       <Info size={14} />

@@ -304,6 +304,9 @@
 
     <div class="center-controls">
       <div class="transport">
+        {#if track}
+          <LikeButton {track} size={17} />
+        {/if}
         <button
           data-test-id={player.shuffle ? 'SHUFFLE_BUTTON_ON' : 'SHUFFLE_BUTTON_OFF'}
           class="btn-ghost icon-sm"
@@ -376,6 +379,15 @@
             <Repeat size={15} />
           {/if}
         </button>
+        {#if track}
+          <button
+            class="btn-ghost icon-sm dislike-btn"
+            title="Не нравится (пропустить)"
+            onclick={() => player.dislikeCurrentTrack()}
+          >
+            <ThumbsDown size={15} />
+          </button>
+        {/if}
       </div>
 
       <div class="air-timeline">
@@ -433,22 +445,23 @@
       >
         <Sparkles size={15} />
       </button>
-      {#if !player.isWaveMode}
-        <button
-          class="btn-ghost icon-sm"
-          class:active-toggle={player.queueOpen}
-          class:anim-wobble={wobbleBtn === 'queue'}
-          title="Очередь воспроизведения"
-          onclick={() => {
-            wobbleBtn = 'queue';
-            setTimeout(() => (wobbleBtn = null), 500);
-            player.betterInfoOpen = false;
-            player.queueOpen = !player.queueOpen;
-          }}
-        >
-          <ListOrdered size={16} />
-        </button>
-      {/if}
+      <button
+        class="btn-ghost icon-sm queue-btn"
+        class:active-toggle={player.queueOpen}
+        class:anim-wobble={wobbleBtn === 'queue'}
+        title="Очередь воспроизведения"
+        onclick={() => {
+          wobbleBtn = 'queue';
+          setTimeout(() => (wobbleBtn = null), 500);
+          player.betterInfoOpen = false;
+          player.queueOpen = !player.queueOpen;
+        }}
+      >
+        <ListOrdered size={16} />
+        {#if player.upNext.length > 0}
+          <span class="q-badge">{player.upNext.length}</span>
+        {/if}
+      </button>
       <div
         class="vol-control"
         class:open={volOpen}
@@ -853,6 +866,27 @@
     gap: 14px;
   }
 
+  .dislike-btn:hover {
+    color: #f87171 !important;
+  }
+  .queue-btn {
+    position: relative;
+  }
+  .q-badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--accent-bright);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 14px;
+    text-align: center;
+  }
   .play-btn {
     width: 46px;
     height: 46px;
@@ -1138,7 +1172,28 @@
     .transport {
       gap: 2px;
     }
-    .play-btn {
+    .dislike-btn:hover {
+    color: #f87171 !important;
+  }
+  .queue-btn {
+    position: relative;
+  }
+  .q-badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--accent-bright);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 14px;
+    text-align: center;
+  }
+  .play-btn {
       width: 38px;
       height: 38px;
     }

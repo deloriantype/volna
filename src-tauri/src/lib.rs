@@ -9,6 +9,8 @@ mod matching;
 mod models;
 mod slopless;
 mod soundcloud;
+mod ytmusic;
+mod vkmusic;
 mod spotify;
 mod taskbar_controls;
 mod web_token;
@@ -714,6 +716,8 @@ async fn get_wave_tracks(
                 TrackSource::Yandex => "yandex",
                 TrackSource::Soundcloud => "soundcloud",
                 TrackSource::Spotify => "spotify",
+                TrackSource::Youtube => "youtube",
+                TrackSource::Vk => "vk",
             };
             let dk = format!("{src_str}:{}", t.id);
             let k = format!(
@@ -1038,6 +1042,9 @@ async fn get_artist_detail(
             })
             .await
         }
+        TrackSource::Youtube | TrackSource::Vk => {
+            Err("Профиль артиста пока поддерживается для ЯМ, Spotify и SoundCloud".to_string())
+        }
     }
 }
 
@@ -1133,6 +1140,7 @@ async fn get_artist_detail_platform(
             .await?;
             Ok(Some(detail))
         }
+        TrackSource::Youtube | TrackSource::Vk => Ok(None),
     }
 }
 
@@ -1350,7 +1358,7 @@ async fn get_home_playlists(
             })
             .await
         }
-        TrackSource::Soundcloud => Ok(Vec::new()),
+        TrackSource::Soundcloud | TrackSource::Youtube | TrackSource::Vk => Ok(Vec::new()),
     }
 }
 
@@ -1456,6 +1464,7 @@ async fn toggle_follow_artist(
                     .map_err(|e| e.to_string()),
             }
         }
+        TrackSource::Youtube | TrackSource::Vk => Ok(()),
     }
 }
 
@@ -1558,13 +1567,24 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         .unwrap_or_default()
     };
 
-    let (ym_res, ym_art_res, sc_res, sc_art_res, sp_res, spotify_artists) = tokio::join!(
+    let yt_fut = tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        ytmusic::search_tracks(&sp_client, &query, 15),
+    );
+    let vk_fut = tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        vkmusic::search_tracks(&state.ym_client, &settings.vk_token, &query, 15),
+    );
+
+    let (ym_res, ym_art_res, sc_res, sc_art_res, sp_res, spotify_artists, yt_res, vk_res) = tokio::join!(
         tokio::time::timeout(std::time::Duration::from_secs(4), ym_fut),
         tokio::time::timeout(std::time::Duration::from_secs(4), ym_art_fut),
         tokio::time::timeout(std::time::Duration::from_secs(4), sc_fut),
         tokio::time::timeout(std::time::Duration::from_secs(4), sc_art_fut),
         tokio::time::timeout(std::time::Duration::from_secs(4), sp_fut),
-        tokio::time::timeout(std::time::Duration::from_secs(4), sp_art_fut)
+        tokio::time::timeout(std::time::Duration::from_secs(4), sp_art_fut),
+        yt_fut,
+        vk_fut
     );
     let mut yandex_tracks = ym_res.ok().and_then(|r| r.ok()).unwrap_or_default();
     let yandex_artists = ym_art_res.ok().and_then(|r| r.ok()).unwrap_or_default();
@@ -1572,6 +1592,8 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
     let soundcloud_artists = sc_art_res.ok().and_then(|r| r.ok()).unwrap_or_default();
     let (spotify_tracks, spotify_error) = sp_res.ok().unwrap_or((Vec::new(), None));
     let spotify_artists = spotify_artists.ok().unwrap_or_default();
+    let youtube_tracks = yt_res.ok().and_then(|r| r.ok()).unwrap_or_default();
+    let vk_tracks = vk_res.ok().and_then(|r| r.ok()).unwrap_or_default();
 
     enrich_tracks(&state, &settings, &mut yandex_tracks).await;
 
@@ -1579,6 +1601,8 @@ async fn search_all(state: State<'_, AppState>, query: String) -> Result<SearchR
         yandex_tracks,
         soundcloud_tracks,
         spotify_tracks,
+        youtube_tracks,
+        vk_tracks,
         yandex_artists,
         soundcloud_artists,
         spotify_artists,
@@ -1896,6 +1920,23 @@ async fn play_track(
             }
         }
         TrackSource::Spotify => resolve_spotify_audio_bytes(&state, &settings, &mut track, Some(my_seq), alt).await?,
+        TrackSource::Youtube => {
+            let client = state.sp_client.lock().unwrap().clone();
+            match ytmusic::resolve_stream_url(&client, &track.id).await {
+                Ok(url) => {
+                    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+                    resp.bytes().await.map_err(|e| e.to_string())?.to_vec()
+                }
+                Err(_) => {
+                    resolve_spotify_audio_bytes(&state, &settings, &mut track, Some(my_seq), alt).await?
+                }
+            }
+        }
+        TrackSource::Vk => {
+            let url = track.stream_url.clone().ok_or_else(|| "VK: ссылка на аудиопоток отсутствует".to_string())?;
+            let resp = state.ym_client.get(&url).send().await.map_err(|e| e.to_string())?;
+            resp.bytes().await.map_err(|e| e.to_string())?.to_vec()
+        }
         };
         Arc::from(raw_bytes)
     };
@@ -2091,6 +2132,19 @@ async fn download_track(
             let b = resolve_spotify_audio_bytes(&state, &settings, &mut track, None, 0).await?;
             let codec = track.codec.clone().unwrap_or_else(|| "mp3".to_string());
             (b, codec)
+        }
+        TrackSource::Youtube => {
+            let client = state.sp_client.lock().unwrap().clone();
+            let url = ytmusic::resolve_stream_url(&client, &track.id).await?;
+            let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+            let b = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
+            (b, "m4a".to_string())
+        }
+        TrackSource::Vk => {
+            let url = track.stream_url.clone().ok_or_else(|| "VK: ссылка отсутствует".to_string())?;
+            let resp = state.ym_client.get(&url).send().await.map_err(|e| e.to_string())?;
+            let b = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
+            (b, "mp3".to_string())
         }
     };
 
@@ -3473,7 +3527,21 @@ async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Re
                 .collect();
             Ok(format!("https://soundcloud.com/search?q={encoded}"))
         }
+        TrackSource::Youtube => {
+            let vid = track.id.strip_prefix("yt:").unwrap_or(&track.id);
+            Ok(format!("https://music.youtube.com/watch?v={vid}"))
+        }
+        TrackSource::Vk => {
+            let clean = track.id.strip_prefix("vk:").unwrap_or(&track.id);
+            Ok(format!("https://vk.com/audio{clean}"))
+        }
     }
+}
+
+#[tauri::command]
+async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    let tok = state.settings.lock().unwrap().vk_token.clone();
+    vkmusic::get_liked_tracks(&state.ym_client, &tok, 100).await
 }
 
 #[tauri::command]
@@ -7634,6 +7702,9 @@ async fn resolve_external_url(
                     .ok_or_else(|| "Не удалось разобрать трек SoundCloud".to_string())?;
                 Ok(DeepLinkTarget::Track { track })
             }
+            TrackSource::Youtube | TrackSource::Vk => {
+                Err("Открытие ссылки для этого источника пока не поддерживается".to_string())
+            }
         },
         ParsedDeepLink::SoundCloudUrl(sc_url) => {
             let (sc_c, sc_alt) = sc_clients(&state);
@@ -8072,6 +8143,7 @@ pub fn run() {
             unlike_track,
             toggle_like_track,
             resolve_track_share_url,
+            get_vk_liked_tracks,
             focus_main_window,
             get_liked_track_ids,
             download_cover,

@@ -40,8 +40,13 @@
     stageFullscreen = !stageFullscreen;
   }
   const rawLayout = $derived(dw.stageLayout ?? 'crt');
-  const layout = $derived<'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
-    rawLayout === 'minimal' || rawLayout === 'vinyl' || rawLayout === 'visualizer' ? rawLayout : 'crt'
+  let localStageMode = $state<'auto' | 'cinematic' | 'rings' | 'crt' | 'vinyl' | 'visualizer' | 'minimal'>('auto');
+  const layout = $derived<'cinematic' | 'rings' | 'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
+    localStageMode !== 'auto'
+      ? localStageMode
+      : rawLayout === 'minimal' || rawLayout === 'vinyl' || rawLayout === 'visualizer'
+        ? rawLayout
+        : 'crt'
   );
   const stageBgSource = $derived(dw.stageBgSource ?? 'video');
   const sceneBlur = $derived(dw.sceneBlur ?? 4);
@@ -154,8 +159,12 @@
   });
 
   // #6 Pure visualizer mode automatically activates when a track has no lyrics
-  const effectiveLayout = $derived<'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
-    effectiveLines.length === 0 && layout !== 'visualizer' ? 'visualizer' : layout
+  const effectiveLayout = $derived<'cinematic' | 'rings' | 'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
+    layout === 'cinematic' || layout === 'rings'
+      ? layout
+      : effectiveLines.length === 0 && layout !== 'visualizer'
+        ? 'visualizer'
+        : layout
   );
 
   let circleImg: HTMLCanvasElement | null = null;
@@ -1479,6 +1488,24 @@
     ondblclick={() => (player.stageOpen = false)}
   >
     <div class="dws-top-drag" data-tauri-drag-region role="presentation"></div>
+    <div class="dws-mode-switcher" onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()} role="presentation">
+      {#each [
+        { id: 'auto', label: 'Авто' },
+        { id: 'cinematic', label: 'Кинотеатр' },
+        { id: 'rings', label: 'Пульс-кольца' },
+        { id: 'crt', label: 'CRT' },
+        { id: 'vinyl', label: 'Винил' },
+        { id: 'visualizer', label: 'Спектр' },
+      ] as m (m.id)}
+        <button
+          type="button"
+          class:active={localStageMode === m.id}
+          onclick={() => (localStageMode = m.id as typeof localStageMode)}
+        >
+          {m.label}
+        </button>
+      {/each}
+    </div>
     <div bind:this={dropLightEl} class="dws-drop-lights"></div>
 
     <!-- Фон: видео трека или предзапечённая размытая обложка -->
@@ -1505,6 +1532,27 @@
     {/if}
 
     <div class="dws-lay-overlay"></div>
+
+    {#if effectiveLayout === 'cinematic'}
+      <div class="dws-cinematic-stage">
+        <div class="dws-cin-cover" style="transform: scale({1 + (player.isPlaying ? player.telemetry.bass * 0.06 : 0)})">
+          {#if track.cover_url}
+            <img src={track.cover_url.replace('400x400', '1000x1000')} alt={track.title} />
+          {/if}
+        </div>
+      </div>
+    {:else if effectiveLayout === 'rings'}
+      <div class="dws-rings-stage" style="--b: {player.isPlaying ? player.telemetry.bass : 0.1}">
+        <span class="dws-ring r1"></span>
+        <span class="dws-ring r2"></span>
+        <span class="dws-ring r3"></span>
+        <div class="dws-rings-art" class:spinning={player.isPlaying}>
+          {#if track.cover_url}
+            <img src={track.cover_url.replace('400x400', '1000x1000')} alt={track.title} />
+          {/if}
+        </div>
+      </div>
+    {/if}
 
     {#if effectiveLayout === 'vinyl' || effectiveLayout === 'visualizer'}
       <canvas bind:this={speakerCanvas} class="dws-canvas"></canvas>
@@ -1868,6 +1916,81 @@
   }
 
   /* Кнопки на обложке сабвуфера */
+  .dws-mode-switcher {
+    position: fixed;
+    top: 14px;
+    left: 20px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(10, 12, 20, 0.62);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .dws-mode-switcher button {
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+  .dws-mode-switcher button.active {
+    background: rgba(130, 154, 255, 0.34);
+    color: #fff;
+  }
+  .dws-cinematic-stage,
+  .dws-rings-stage {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .dws-cin-cover {
+    width: min(46vh, 46vw);
+    aspect-ratio: 1;
+    border-radius: 26px;
+    overflow: hidden;
+    box-shadow: 0 32px 90px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.14);
+    transition: transform 0.08s linear;
+  }
+  .dws-cin-cover img,
+  .dws-rings-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .dws-rings-stage .dws-ring {
+    position: absolute;
+    border-radius: 50%;
+    border: 1.5px solid rgba(130, 154, 255, 0.38);
+    transition: transform 0.08s linear;
+  }
+  .dws-rings-stage .r1 { width: calc(36vh + var(--b) * 8vh); height: calc(36vh + var(--b) * 8vh); }
+  .dws-rings-stage .r2 { width: calc(48vh + var(--b) * 14vh); height: calc(48vh + var(--b) * 14vh); opacity: 0.6; }
+  .dws-rings-stage .r3 { width: calc(62vh + var(--b) * 20vh); height: calc(62vh + var(--b) * 20vh); opacity: 0.35; }
+  .dws-rings-art {
+    width: min(30vh, 30vw);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    overflow: hidden;
+    box-shadow: 0 0 60px rgba(108, 134, 255, 0.45), 0 0 0 2px rgba(255, 255, 255, 0.2);
+    animation: dwsSpinSlow 18s linear infinite;
+    animation-play-state: paused;
+  }
+  .dws-rings-art.spinning {
+    animation-play-state: running;
+  }
+  @keyframes dwsSpinSlow { to { transform: rotate(360deg); } }
+
   .dws-ctl {
     position: fixed;
     left: 50%;

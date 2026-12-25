@@ -4,12 +4,12 @@
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import {
     player,
+    AIR_THEMES,
     type AppSettings,
     type HotkeysConfig,
     type CustomHotkeyBinding,
     type DpiTargetProbe,
   } from '../stores/player.svelte';
-  import AddonsView from '../views/AddonsView.svelte';
   import { cloud } from '../stores/cloud.svelte';
   import { achievements } from '../stores/achievements.svelte';
 
@@ -559,7 +559,7 @@
 
 {#if player.settingsOpen && draft}
   <div class="modal-backdrop" role="dialog" aria-modal="true">
-    <div class="modal liquid-glass">
+    <div class="modal">
       <div class="modal-head">
         <h2>Настройки Volna</h2>
         <button class="btn-ghost" onclick={() => (player.settingsOpen = false)}>
@@ -568,39 +568,180 @@
       </div>
 
       <div class="tabs">
-        <button class:active={tab === 'addons'} onclick={() => (tab = 'addons')}>Аддоны</button>
+        <button class:active={tab === 'addons'} onclick={() => (tab = 'addons')}>Общие</button>
         <button class:active={tab === 'skins'} onclick={() => (tab = 'skins')}>Оформление</button>
-        <button class:active={tab === 'accounts'} onclick={() => (tab = 'accounts')}>Аккаунты и сеть</button>
-        <button class:active={tab === 'hotkeys'} onclick={() => (tab = 'hotkeys')}>Хоткеи</button>
-        <button class:active={tab === 'updates'} onclick={() => (tab = 'updates')}>Обновления</button>
+        <button class:active={tab === 'accounts'} onclick={() => (tab = 'accounts')}>Аккаунты</button>
+        <button class:active={tab === 'hotkeys'} onclick={() => (tab = 'hotkeys')}>Клавиши</button>
+        <button class:active={tab === 'updates'} onclick={() => (tab = 'updates')}>О приложении</button>
       </div>
 
-      <div class="modal-body" class:addons-body={tab === 'addons'}>
+      <div class="modal-body">
         {#if tab === 'addons'}
-          <AddonsView />
+          <div class="air-settings-list">
+            <div class="air-set-row">
+              <div>
+                <b>Качество аудио</b>
+                <small>Предпочтительный битрейт потока</small>
+              </div>
+              <select
+                value={draft.audio_quality}
+                onchange={(e) => {
+                  if (!draft) return;
+                  const next: AppSettings = {
+                    ...draft,
+                    audio_quality: (e.currentTarget as HTMLSelectElement).value as 'lossless' | 'high' | 'normal',
+                  };
+                  draft = next;
+                  player.saveSettings(next);
+                }}
+              >
+                <option value="lossless">Lossless (FLAC)</option>
+                <option value="high">Высокое (320 kbps)</option>
+                <option value="normal">Обычное (192 kbps)</option>
+              </select>
+            </div>
+
+            <label class="air-set-row">
+              <div>
+                <b>Обход DPI (SoundCloud / Spotify / YT)</b>
+                <small>Встроенный прокси при блокировках провайдера</small>
+              </div>
+              <input type="checkbox" checked={draft.dpi_bypass_enabled} onchange={() => { if (draft) { draft = { ...draft, dpi_bypass_enabled: !draft.dpi_bypass_enabled }; player.saveSettings(draft); } }} />
+            </label>
+
+            <label class="air-set-row">
+              <div>
+                <b>Приоритет текстов LRCLIB</b>
+                <small>Синхронизированные тексты из открытой базы в первую очередь</small>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.prefer_lrclib_lyrics ?? true}
+                onchange={(e) => {
+                  if (!draft) return;
+                  const next: AppSettings = { ...draft, prefer_lrclib_lyrics: (e.currentTarget as HTMLInputElement).checked };
+                  draft = next;
+                  player.saveSettings(next);
+                }}
+              />
+            </label>
+
+            <label class="air-set-row">
+              <div>
+                <b>Discord Rich Presence</b>
+                <small>Показывать текущий трек и кнопку «Слушать» в профиле Discord</small>
+              </div>
+              <input
+                type="checkbox"
+                checked={player.addons.discord_rpc.enabled}
+                onchange={(e) => player.toggleAddon('discord_rpc', (e.currentTarget as HTMLInputElement).checked)}
+              />
+            </label>
+
+            <label class="air-set-row">
+              <div>
+                <b>Фильтр ИИ-музыки (Slopless)</b>
+                <small>Помечать и пропускать сгенерированные нейросетью треки</small>
+              </div>
+              <input
+                type="checkbox"
+                checked={player.addons.slopless.enabled}
+                onchange={(e) => player.toggleAddon('slopless', (e.currentTarget as HTMLInputElement).checked)}
+              />
+            </label>
+
+            <label class="air-set-row">
+              <div>
+                <b>Восстановление оригиналов (FckCensor)</b>
+                <small>Заменять цензурные версии на оригинальные треки без запикивания</small>
+              </div>
+              <input
+                type="checkbox"
+                checked={player.addons.fckcensor.enabled}
+                onchange={(e) => player.toggleAddon('fckcensor', (e.currentTarget as HTMLInputElement).checked)}
+              />
+            </label>
+
+            <label class="air-set-row">
+              <div>
+                <b>Счётчик времени прослушивания</b>
+                <small>Показывать статистику за день и за всё время</small>
+              </div>
+              <input
+                type="checkbox"
+                checked={player.addons.ym_time.enabled}
+                onchange={(e) => player.toggleAddon('ym_time', (e.currentTarget as HTMLInputElement).checked)}
+              />
+            </label>
+
+            <label class="air-set-row">
+              <div>
+                <b>Скрывать всплывающие ачивки</b>
+                <small>Собирать достижения только в уведомлениях без баннера</small>
+              </div>
+              <input
+                type="checkbox"
+                checked={achievements.muteToasts}
+                onchange={(e) => achievements.setMuteToasts((e.currentTarget as HTMLInputElement).checked)}
+              />
+            </label>
+
+            <label class="air-set-row">
+              <div>
+                <b>Сворачивать в трей при закрытии</b>
+                <small>Продолжать воспроизведение в фоне</small>
+              </div>
+              <input type="checkbox" bind:checked={draft.minimize_to_tray} />
+            </label>
+          </div>
         {:else if tab === 'skins'}
-          <p class="hint">Выбери стиль оформления интерфейса (сохраняется автоматически).</p>
-          <div class="skin-grid">
-            <button class="skin-card" class:active={player.skin === 'apple-dark'} onclick={(e) => player.setSkin('apple-dark', e, true)}>
-              <div class="sk-prev sk-ad"><i></i><i></i><i></i></div>
-              <b>Apple × DrainWave</b>
-              <span>Dark · Aurora Glass</span>
-            </button>
-            <button class="skin-card" class:active={player.skin === 'apple-light'} onclick={(e) => player.setSkin('apple-light', e, true)}>
-              <div class="sk-prev sk-al"><i></i><i></i><i></i></div>
-              <b>Apple × DrainWave</b>
-              <span>Light · Pearl Glass</span>
-            </button>
-            <button class="skin-card" class:active={player.skin === 'persona-dark'} onclick={(e) => player.setSkin('persona-dark', e, true)}>
-              <div class="sk-prev sk-pd"><i></i><i></i><i></i></div>
-              <b>Persona Jazz</b>
-              <span>Dark · Midnight Velvet</span>
-            </button>
-            <button class="skin-card" class:active={player.skin === 'persona-light'} onclick={(e) => player.setSkin('persona-light', e, true)}>
-              <div class="sk-prev sk-pl"><i></i><i></i><i></i></div>
-              <b>Persona Jazz</b>
-              <span>Light · Shibuya Zine</span>
-            </button>
+          <p class="hint">Единый выбор темы оформления и эффектов сцены (сохраняется автоматически).</p>
+          <div class="air-theme-list">
+            {#each AIR_THEMES as th (th.id)}
+              <button
+                type="button"
+                class="air-theme-row"
+                class:active={player.airTheme === th.id}
+                onclick={() => player.setAirTheme(th.id)}
+              >
+                <span class="atr-swatch" style="background:{th.swatch}"></span>
+                <div class="atr-meta">
+                  <b>{th.name}</b>
+                  <span>{th.desc}</span>
+                </div>
+                <span class="atr-tag">{th.mode === 'light' ? 'Светлая' : 'Тёмная'}</span>
+              </button>
+            {/each}
+          </div>
+
+          <div class="air-settings-list" style="margin-top:16px">
+            <label class="air-set-row">
+              <div>
+                <b>Динамический фон и шейдеры</b>
+                <small>Плавное свечение в цвета обложки трека</small>
+              </div>
+              <input
+                type="checkbox"
+                checked={player.addons.drainwave.enabled}
+                onchange={(e) => player.toggleAddon('drainwave', (e.currentTarget as HTMLInputElement).checked)}
+              />
+            </label>
+            <label class="air-set-row">
+              <div>
+                <b>Реакция на бас (Cover Pulse)</b>
+                <small>Пульсация обложки и визуализации в такт низким частотам</small>
+              </div>
+              <input
+                type="checkbox"
+                checked={draft.cover_pulse}
+                onchange={(e) => {
+                  if (!draft) return;
+                  const next: AppSettings = { ...draft, cover_pulse: (e.currentTarget as HTMLInputElement).checked };
+                  draft = next;
+                  player.saveSettings(next);
+                }}
+              />
+            </label>
           </div>
         {:else if tab === 'accounts'}
           <div class="ym-auth-card">
@@ -1073,6 +1214,31 @@
             </details>
           </div>
 
+          <div class="ym-auth-card" style="margin-top:10px">
+            <div class="ym-user">
+              <span class="dot-on"></span>
+              <div>
+                <div class="ym-name">YouTube Music (Beta)</div>
+                <div class="ym-sub">Встроено без входа — работает сразу в поиске</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ym-auth-card" style="margin-top:10px">
+            <div class="ym-user">
+              <div>
+                <div class="ym-name">VK Музыка (Beta)</div>
+                <div class="ym-sub">Вставьте access_token VK (Kate Mobile / VK Audio)</div>
+              </div>
+            </div>
+            <input
+              type="password"
+              bind:value={draft.vk_token}
+              placeholder="vk1.a.xxxx..."
+              style="margin-top:8px"
+            />
+          </div>
+
           <div class="sc-proxy">
             <button
               type="button"
@@ -1312,6 +1478,98 @@
 {/if}
 
 <style>
+  .air-settings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .air-set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 13px 4px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .air-set-row b {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .air-set-row small {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .air-set-row select {
+    padding: 7px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-family: inherit;
+    outline: none;
+  }
+  .air-theme-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .air-theme-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+  }
+  .air-theme-row:hover {
+    background: var(--surface-hover);
+  }
+  .air-theme-row.active {
+    border-color: var(--accent-bright);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .atr-swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .atr-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .atr-meta b {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+  .atr-meta span {
+    display: block;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .atr-tag {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+  }
   .modal-backdrop {
     position: fixed;
     inset: 0;

@@ -241,6 +241,11 @@ pub fn build_track_url(track: &Track) -> Option<String> {
                 Some(format!("https://soundcloud.com/search?q={}", percent_encode(&q)))
             }
         }
+        TrackSource::Youtube => {
+            let vid = track.id.strip_prefix("yt:").unwrap_or(&track.id).trim();
+            if vid.is_empty() { None } else { Some(format!("https://music.youtube.com/watch?v={vid}")) }
+        }
+        TrackSource::Vk => track.share_url.clone(),
     }
 }
 
@@ -265,6 +270,8 @@ pub fn build_activity_payload(
         TrackSource::Yandex => "Яндекс Музыка",
         TrackSource::Spotify => "Spotify",
         TrackSource::Soundcloud => "SoundCloud",
+        TrackSource::Youtube => "YouTube Music",
+        TrackSource::Vk => "VK Музыка",
     };
     let large_text = track
         .album

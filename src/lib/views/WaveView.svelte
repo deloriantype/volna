@@ -945,8 +945,8 @@
   /* ── 5-Card 3D Jewel-Case Carousel (60fps GPU-composited) ── */
   .air-fan-stage {
     position: relative;
-    width: 490px;
-    max-width: 50%;
+    width: 550px;
+    max-width: 54%;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -958,29 +958,29 @@
   .air-fan {
     position: relative;
     width: 100%;
-    height: 274px;
-    background: radial-gradient(ellipse at 50% 94%, rgba(108, 134, 255, 0.22), transparent 62%);
+    height: 300px;
+    background: radial-gradient(ellipse at 50% 94%, rgba(108, 134, 255, 0.24), transparent 62%);
   }
 
   .jewel-case {
     position: absolute;
-    width: 214px;
+    width: clamp(234px, 21vw, 272px);
     aspect-ratio: 1.15;
     left: 50%;
-    bottom: 18px;
-    margin-left: -107px;
-    padding: 6px 8px 7px 24px;
+    bottom: 16px;
+    margin-left: calc(clamp(234px, 21vw, 272px) * -0.5);
+    padding: 6px 8px 7px 26px;
     background: linear-gradient(130deg, rgba(255, 255, 255, 0.58), rgba(166, 164, 177, 0.35) 28%, rgba(255, 255, 255, 0.55) 60%, rgba(119, 118, 129, 0.58));
     border: 1px solid rgba(255, 255, 255, 0.78);
-    border-radius: 5px;
+    border-radius: 6px;
     box-shadow:
       inset 0 0 0 2px rgba(40, 41, 56, 0.85),
       inset 0 0 0 3px rgba(255, 255, 255, 0.78),
-      0 12px 24px rgba(0, 0, 0, 0.55),
-      0 16px 32px -14px rgba(131, 142, 255, 0.42);
+      0 14px 28px rgba(0, 0, 0, 0.58),
+      0 18px 36px -14px rgba(131, 142, 255, 0.48);
     cursor: pointer;
     will-change: transform, opacity;
-    transition: transform 0.52s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.38s ease, box-shadow 0.3s ease;
+    transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.42s ease, box-shadow 0.3s ease;
   }
 
   .jewel-case::before,
@@ -1254,21 +1254,11 @@
     padding: 12px 2px;
   }
 
-  /* 6-Column Album Cover Shelf */
+  /* Compact Album Cover Shelf */
   .air-cards {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 18px;
-  }
-  @media (max-width: 1180px) {
-    .air-cards {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 820px) {
-    .air-cards {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 12px;
   }
 
   .air-tile {

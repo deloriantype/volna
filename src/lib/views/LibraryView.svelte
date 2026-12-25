@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, Play, Shuffle, LogIn, Plus, Trash2, Heart, Flame, Disc } from 'lucide-svelte';
+  import { ArrowLeft, Play, Shuffle, LogIn, Plus, Trash2, Heart, Flame, Disc, Trophy } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import {
     player,
@@ -9,8 +9,23 @@
     type Track,
   } from '../stores/player.svelte';
   import TrackRow from '../components/TrackRow.svelte';
+  import AchievementsView from './AchievementsView.svelte';
+
+  const hasYm = $derived(!!(player.account || player.settings?.yandex_token?.trim()));
+  const hasSp = $derived(
+    !!(
+      player.spAccount ||
+      player.settings?.spotify_access_token?.trim() ||
+      player.settings?.spotify_sp_dc?.trim() ||
+      player.settings?.spotify_refresh_token?.trim()
+    )
+  );
+  const hasSc = $derived(!!(player.scAccount || player.settings?.soundcloud_oauth_token?.trim()));
+  const hasVk = $derived(!!player.settings?.vk_token?.trim());
 
   let tracks = $state<Track[]>([]);
+  let vkTracks = $state<Track[]>([]);
+  let vkLoading = $state(false);
   let playlists = $state<Playlist[]>([]);
   let selectedCustomPl = $state<CustomPlaylist | null>(null);
   let newPlTitle = $state('');
@@ -87,6 +102,13 @@
     } else if (_sub === 'liked_sp') {
       selectedCustomPl = null;
       loadLiked('spotify');
+    } else if (_sub === 'liked_vk') {
+      selectedCustomPl = null;
+      vkLoading = true;
+      invoke<Track[]>('get_vk_liked_tracks')
+        .then((list) => (vkTracks = list))
+        .catch(() => (vkTracks = []))
+        .finally(() => (vkLoading = false));
     } else {
       selectedCustomPl = null;
       player.loadCustomPlaylists();
@@ -125,6 +147,7 @@
       if (subTab === 'liked_ym') return player.likedYm;
       if (subTab === 'liked_sc') return player.likedSc;
       if (subTab === 'liked_sp') return player.likedSp;
+      if (subTab === 'liked_vk') return vkTracks;
     }
     return tracks;
   });
@@ -137,7 +160,9 @@
           ? player.likedLoading.soundcloud
           : subTab === 'liked_sp'
             ? player.likedLoading.spotify
-            : loading
+            : subTab === 'liked_vk'
+              ? vkLoading
+              : loading
       : loading
   );
 
@@ -203,7 +228,7 @@
   });
 
   const isDetailView = $derived(
-    !!selectedPlaylist || !!selectedCustomPl || subTab === 'liked_ym' || subTab === 'liked_sc' || subTab === 'liked_sp'
+    !!selectedPlaylist || !!selectedCustomPl || subTab === 'liked_ym' || subTab === 'liked_sc' || subTab === 'liked_sp' || subTab === 'liked_vk'
   );
 
   const detailTitle = $derived(
@@ -215,7 +240,9 @@
           ? 'Лайки SoundCloud'
           : subTab === 'liked_sp'
             ? 'Лайки Spotify'
-            : 'Мне нравится'
+            : subTab === 'liked_vk'
+              ? 'VK Музыка'
+              : 'Мне нравится'
   );
 
   const detailCover = $derived(
@@ -296,52 +323,87 @@
         <button class:active={subTab === 'overview'} onclick={() => player.openCollection('overview')}>
           Обзор
         </button>
-        <button class:active={subTab === 'liked_ym'} onclick={() => player.openCollection('liked_ym')}>
-          Мне нравится
-        </button>
-        <button class:active={subTab === 'liked_sc'} onclick={() => player.openCollection('liked_sc')}>
-          SoundCloud
-        </button>
-        <button class:active={subTab === 'liked_sp'} onclick={() => player.openCollection('liked_sp')}>
-          Spotify
-        </button>
+        {#if hasYm || (!hasSp && !hasSc && !hasVk)}
+          <button class:active={subTab === 'liked_ym'} onclick={() => player.openCollection('liked_ym')}>
+            {hasYm ? 'Мне нравится' : 'Любимые треки'}
+          </button>
+        {/if}
+        {#if hasSc}
+          <button class:active={subTab === 'liked_sc'} onclick={() => player.openCollection('liked_sc')}>
+            SoundCloud
+          </button>
+        {/if}
+        {#if hasSp}
+          <button class:active={subTab === 'liked_sp'} onclick={() => player.openCollection('liked_sp')}>
+            Spotify
+          </button>
+        {/if}
+        {#if hasVk}
+          <button class:active={subTab === 'liked_vk'} onclick={() => player.openCollection('liked_vk')}>
+            VK Музыка
+          </button>
+        {/if}
         <button class:active={subTab === 'playlists'} onclick={() => player.openCollection('playlists')}>
           Плейлисты
+        </button>
+        <button class:active={subTab === 'achievements'} onclick={() => player.openCollection('achievements')}>
+          <Trophy size={13} style="display:inline;vertical-align:-2px;margin-right:4px" />Достижения
         </button>
       </div>
     </div>
 
+    {#if subTab === 'achievements'}
+      <AchievementsView />
+    {:else}
     {#if subTab === 'overview'}
       <div class="hero-tiles">
-        <button class="hero-tile ym-liked" onclick={() => player.openCollection('liked_ym')}>
-          <div class="ht-icon"><Heart size={28} fill="currentColor" /></div>
-          <div class="ht-meta">
-            <div class="ht-kicker">КОЛЛЕКЦИЯ ЯМ</div>
-            <div class="ht-title">Мне нравится</div>
-            <div class="ht-sub">Ваши любимые треки Яндекс Музыки</div>
-          </div>
-          <div class="ht-play"><Play size={20} fill="currentColor" /></div>
-        </button>
+        {#if hasYm || (!hasSp && !hasSc && !hasVk)}
+          <button class="hero-tile ym-liked" onclick={() => player.openCollection('liked_ym')}>
+            <div class="ht-icon"><Heart size={24} fill="currentColor" /></div>
+            <div class="ht-meta">
+              <div class="ht-kicker">КОЛЛЕКЦИЯ</div>
+              <div class="ht-title">{hasYm ? 'Мне нравится' : 'Любимые треки'}</div>
+              <div class="ht-sub">{hasYm ? 'Ваши любимые треки Яндекс Музыки' : 'Сохранённые локально треки'}</div>
+            </div>
+            <div class="ht-play"><Play size={18} fill="currentColor" /></div>
+          </button>
+        {/if}
 
-        <button class="hero-tile sc-liked" onclick={() => player.openCollection('liked_sc')}>
-          <div class="ht-icon"><Flame size={28} fill="currentColor" /></div>
-          <div class="ht-meta">
-            <div class="ht-kicker">SOUNDCLOUD</div>
-            <div class="ht-title">Лайки SoundCloud</div>
-            <div class="ht-sub">Стрим напрямую из вашего аккаунта SC</div>
-          </div>
-          <div class="ht-play"><Play size={20} fill="currentColor" /></div>
-        </button>
+        {#if hasSc}
+          <button class="hero-tile sc-liked" onclick={() => player.openCollection('liked_sc')}>
+            <div class="ht-icon"><Flame size={24} fill="currentColor" /></div>
+            <div class="ht-meta">
+              <div class="ht-kicker">SOUNDCLOUD</div>
+              <div class="ht-title">Лайки SoundCloud</div>
+              <div class="ht-sub">Стрим напрямую из вашего аккаунта SC</div>
+            </div>
+            <div class="ht-play"><Play size={18} fill="currentColor" /></div>
+          </button>
+        {/if}
 
-        <button class="hero-tile sp-liked" onclick={() => player.openCollection('liked_sp')}>
-          <div class="ht-icon"><Disc size={28} /></div>
-          <div class="ht-meta">
-            <div class="ht-kicker">SPOTIFY</div>
-            <div class="ht-title">Лайки Spotify</div>
-            <div class="ht-sub">Ваши сохранённые треки и локальные лайки</div>
-          </div>
-          <div class="ht-play"><Play size={20} fill="currentColor" /></div>
-        </button>
+        {#if hasSp}
+          <button class="hero-tile sp-liked" onclick={() => player.openCollection('liked_sp')}>
+            <div class="ht-icon"><Disc size={24} /></div>
+            <div class="ht-meta">
+              <div class="ht-kicker">SPOTIFY</div>
+              <div class="ht-title">Лайки Spotify</div>
+              <div class="ht-sub">Ваши сохранённые треки и локальные лайки</div>
+            </div>
+            <div class="ht-play"><Play size={18} fill="currentColor" /></div>
+          </button>
+        {/if}
+
+        {#if hasVk}
+          <button class="hero-tile vk-liked" onclick={() => player.openCollection('liked_vk')}>
+            <div class="ht-icon"><Disc size={24} /></div>
+            <div class="ht-meta">
+              <div class="ht-kicker">VK МУЗЫКА</div>
+              <div class="ht-title">Аудиозаписи VK</div>
+              <div class="ht-sub">Ваша медиатека ВКонтакте</div>
+            </div>
+            <div class="ht-play"><Play size={18} fill="currentColor" /></div>
+          </button>
+        {/if}
       </div>
     {/if}
 
@@ -418,6 +480,7 @@
           </button>
         {/each}
       </div>
+    {/if}
     {/if}
   {:else}
     <div class="detail-top">
@@ -602,6 +665,7 @@
     padding: 20px;
     border-radius: 20px;
     border: 1px solid var(--line);
+    background: var(--surface);
     color: var(--ink);
     font-family: inherit;
     text-align: left;
@@ -612,20 +676,24 @@
 
   .hero-tile:hover {
     transform: translateY(-3px);
-    border-color: rgba(130, 154, 255, 0.4);
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24);
+    border-color: var(--accent-bright);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.22);
   }
 
   .hero-tile.ym-liked {
-    background: radial-gradient(ellipse at 90% -10%, rgba(255, 90, 140, 0.42), transparent 72%), var(--surface);
+    background: radial-gradient(circle at 92% 8%, rgba(255, 90, 140, 0.28), transparent 68%), var(--surface);
   }
 
   .hero-tile.sc-liked {
-    background: radial-gradient(ellipse at 90% -10%, rgba(255, 85, 0, 0.42), transparent 72%), var(--surface);
+    background: radial-gradient(circle at 92% 8%, rgba(255, 85, 0, 0.28), transparent 68%), var(--surface);
   }
 
   .hero-tile.sp-liked {
-    background: radial-gradient(ellipse at 90% -10%, rgba(29, 185, 84, 0.42), transparent 72%), var(--surface);
+    background: radial-gradient(circle at 92% 8%, rgba(29, 185, 84, 0.28), transparent 68%), var(--surface);
+  }
+
+  .hero-tile.vk-liked {
+    background: radial-gradient(circle at 92% 8%, rgba(0, 119, 255, 0.28), transparent 68%), var(--surface);
   }
 
   .ht-icon {

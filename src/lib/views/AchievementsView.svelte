@@ -205,11 +205,11 @@
   }
   .ach-kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: rgb(var(--dw-b)); }
   .ach-hero-meta h1 { margin: 4px 0 6px; font-size: 28px; font-weight: 900; }
-  .ach-sub { font-size: 13px; color: rgba(255, 255, 255, 0.65); }
+  .ach-sub { font-size: 13px; color: var(--muted); }
   .equipped-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .eq-badge {
     font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
-    background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18);
+    background: var(--glass); border: 1px solid var(--line); color: var(--ink);
   }
   .ach-cloud-box { display: flex; align-items: center; }
   .cloud-pill {

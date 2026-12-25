@@ -6,6 +6,8 @@ pub enum TrackSource {
     Yandex,
     Soundcloud,
     Spotify,
+    Youtube,
+    Vk,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -240,6 +242,8 @@ impl Default for HotkeysConfig {
 #[serde(default)]
 pub struct AppSettings {
     pub yandex_token: String,
+    #[serde(default)]
+    pub vk_token: String,
     pub soundcloud_client_id: String,
     pub soundcloud_oauth_token: String,
     #[serde(default)]
@@ -359,6 +363,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             yandex_token: String::new(),
+            vk_token: String::new(),
             soundcloud_client_id: String::new(),
             soundcloud_oauth_token: String::new(),
             soundcloud_cookies: String::new(),
@@ -468,6 +473,10 @@ pub struct SearchResults {
     pub yandex_tracks: Vec<Track>,
     pub soundcloud_tracks: Vec<Track>,
     pub spotify_tracks: Vec<Track>,
+    #[serde(default)]
+    pub youtube_tracks: Vec<Track>,
+    #[serde(default)]
+    pub vk_tracks: Vec<Track>,
     #[serde(default)]
     pub yandex_artists: Vec<Artist>,
     #[serde(default)]

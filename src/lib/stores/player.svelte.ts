@@ -10,11 +10,21 @@ import {
   type AddonsConfig,
 } from './addons';
 
+export type AirThemeId = 'obsidian' | 'pearl' | 'cobalt' | 'sakura' | 'emerald';
+
+export const AIR_THEMES: { id: AirThemeId; name: string; desc: string; swatch: string; mode: 'dark' | 'light' }[] = [
+  { id: 'obsidian', name: 'Obsidian Air', desc: 'Глубокий тёмный неон и кобальт', swatch: '#030304', mode: 'dark' },
+  { id: 'pearl', name: 'Pearl Air', desc: 'Светлая студийная бумага', swatch: '#f6f5f4', mode: 'light' },
+  { id: 'cobalt', name: 'Midnight Cobalt', desc: 'Ночной сапфир и синий градиент', swatch: '#070b1a', mode: 'dark' },
+  { id: 'sakura', name: 'Sakura Mist', desc: 'Тёмный графит с розовым акцентом', swatch: '#120b14', mode: 'dark' },
+  { id: 'emerald', name: 'Cyber Emerald', desc: 'Тёмный карбон и изумрудный свет', swatch: '#07120e', mode: 'dark' },
+];
+
 export interface Artist {
   id: string;
   name: string;
   cover_url?: string;
-  source?: 'yandex' | 'soundcloud' | 'spotify';
+  source?: 'yandex' | 'soundcloud' | 'spotify' | 'youtube' | 'vk';
 }
 
 export interface Album {
@@ -87,7 +97,7 @@ export interface SloplessResult {
 
 export interface Track {
   id: string;
-  source: 'yandex' | 'soundcloud' | 'spotify';
+  source: 'yandex' | 'soundcloud' | 'spotify' | 'youtube' | 'vk';
   title: string;
   version?: string;
   artists: Artist[];
@@ -110,7 +120,7 @@ export interface Playlist {
   id: string;
   kind?: number;
   uid?: number;
-  source: 'yandex' | 'soundcloud' | 'spotify';
+  source: 'yandex' | 'soundcloud' | 'spotify' | 'youtube' | 'vk';
   title: string;
   description?: string;
   track_count: number;
@@ -175,6 +185,7 @@ export interface HotkeysConfig {
 
 export interface AppSettings {
   yandex_token: string;
+  vk_token?: string;
   soundcloud_client_id: string;
   soundcloud_oauth_token: string;
   soundcloud_cookies?: string;
@@ -350,8 +361,9 @@ class PlayerStore {
 
   activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'>('wave');
   globalSearchQuery = $state<string>('');
-  airTheme = $state<'dark' | 'light'>('dark');
-  collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'>('overview');
+  airTheme = $state<AirThemeId>('obsidian');
+  collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements'>('overview');
+  upNext = $state<Track[]>([]);
   settingsInitialTab = $state<'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates'>('addons');
   skin = $state<'apple-dark' | 'apple-light' | 'persona-dark' | 'persona-light'>('apple-dark');
   selectedAlbumId = $state<string | null>(null);
@@ -443,7 +455,7 @@ class PlayerStore {
     y: 0,
   });
 
-  private navHistory = $state<Array<{ tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'; sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'; albumId?: string | null; artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null; playlist?: Playlist | null }>>([{ tab: 'wave' }]);
+  private navHistory = $state<Array<{ tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'; sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements'; albumId?: string | null; artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null; playlist?: Playlist | null }>>([{ tab: 'wave' }]);
   private navIndex = $state<number>(0);
 
   get canGoBack(): boolean {
@@ -456,26 +468,47 @@ class PlayerStore {
 
   private initialized = false;
 
-  setAirTheme(theme: 'dark' | 'light') {
-    this.airTheme = theme;
+  setAirTheme(theme: AirThemeId | 'dark' | 'light') {
+    const mapped: AirThemeId =
+      theme === 'dark' ? 'obsidian' : theme === 'light' ? 'pearl' : theme;
+    this.airTheme = mapped;
     try {
-      localStorage.setItem('volna_air_theme', theme);
+      localStorage.setItem('volna_air_theme', mapped);
     } catch {}
-    document.documentElement.dataset.airTheme = theme;
+    document.documentElement.dataset.airTheme = mapped;
+    document.documentElement.dataset.airMode = mapped === 'pearl' ? 'light' : 'dark';
   }
 
   toggleAirTheme() {
-    this.setAirTheme(this.airTheme === 'dark' ? 'light' : 'dark');
+    this.setAirTheme(this.airTheme === 'pearl' ? 'obsidian' : 'pearl');
+  }
+
+  enqueueNext(track: Track) {
+    this.upNext = [track, ...this.upNext];
+    this.showToast(`Добавлено следующим: ${track.title}`);
+  }
+
+  enqueueLater(track: Track) {
+    this.upNext = [...this.upNext, track];
+    this.showToast(`Добавлено в очередь: ${track.title}`);
+  }
+
+  removeFromUpNext(index: number) {
+    this.upNext = this.upNext.filter((_, i) => i !== index);
+  }
+
+  clearUpNext() {
+    this.upNext = [];
   }
 
   async init() {
     if (this.initialized) return;
     this.initialized = true;
     try {
-      const savedAir = localStorage.getItem('volna_air_theme');
-      this.setAirTheme(savedAir === 'light' ? 'light' : 'dark');
+      const savedAir = localStorage.getItem('volna_air_theme') as AirThemeId | 'dark' | 'light' | null;
+      this.setAirTheme(savedAir ?? 'obsidian');
     } catch {
-      this.setAirTheme('dark');
+      this.setAirTheme('obsidian');
     }
     try {
       const savedSkin = localStorage.getItem('volna-skin') as typeof this.skin | null;
@@ -920,7 +953,7 @@ class PlayerStore {
   navigate(
     tab: 'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community',
     opts?: {
-      sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists';
+      sub?: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements';
       albumId?: string | null;
       artist?: { source: 'yandex' | 'soundcloud' | 'spotify'; id: string } | null;
       playlist?: Playlist | null;
@@ -964,7 +997,7 @@ class PlayerStore {
     this.applyHistoryEntry(this.navHistory[this.navIndex]);
   }
 
-  openCollection(sub: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists' = 'overview') {
+  openCollection(sub: 'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'liked_vk' | 'playlists' | 'achievements' = 'overview') {
     this.selectedPlaylist = null;
     this.navigate('collection', { sub, playlist: null });
   }
@@ -1207,8 +1240,12 @@ class PlayerStore {
     this.navigate('collection', { sub: 'playlists', playlist: pl });
   }
 
-  openArtist(source: 'yandex' | 'soundcloud' | 'spotify', id: string) {
+  openArtist(source: 'yandex' | 'soundcloud' | 'spotify' | 'youtube' | 'vk', id: string) {
     if (!id) return;
+    if (source === 'youtube' || source === 'vk') {
+      this.showToast('Профиль артиста пока доступен для ЯМ, Spotify и SoundCloud');
+      return;
+    }
     this.fullscreenOpen = false;
     this.stageOpen = false;
     achievements.recordArtistVisit();
@@ -1346,6 +1383,10 @@ class PlayerStore {
     } else {
       root.setProperty('--volna-font', `'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif`);
     }
+  }
+
+  async toggleAddon(id: AddonId, enabled: boolean) {
+    await this.updateAddon(id, { enabled });
   }
 
   async updateAddon(id: AddonId, patch: Record<string, any>) {
@@ -1861,6 +1902,12 @@ class PlayerStore {
         }
       }
     } catch {}
+    if (this.upNext.length > 0) {
+      const [nextTrack, ...rest] = this.upNext;
+      this.upNext = rest;
+      await this.playTrack(nextTrack, this.queue, this.queueIndex, this.isWaveMode);
+      return;
+    }
     if (this.queue.length === 0) return;
     if (!fromEnded) {
       achievements.recordEvent('skip', this.telemetry.position_sec);

@@ -12,8 +12,7 @@
     CheckCheck,
     Trash2,
     X,
-    Sun,
-    Moon,
+    Palette,
     Radio,
     Play,
     Clock,
@@ -21,7 +20,7 @@
     User,
     ArrowRight,
   } from 'lucide-svelte';
-  import { player, type Track } from './lib/stores/player.svelte';
+  import { player, AIR_THEMES, type Track } from './lib/stores/player.svelte';
   import { thumbCover } from './lib/utils/covers';
   import { notifications, type AppNotification } from './lib/stores/notifications.svelte';
   import { startWindowDrag } from './lib/utils/windowDrag';
@@ -267,6 +266,18 @@
     quickLoading = false;
     searchDropOpen = false;
   }
+
+  let themeMenuOpen = $state(false);
+  let themeWrapEl: HTMLDivElement | undefined = $state();
+
+  $effect(() => {
+    if (!themeMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (themeWrapEl && !themeWrapEl.contains(e.target as Node)) themeMenuOpen = false;
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  });
 
   $effect(() => {
     if (!searchDropOpen) return;
@@ -610,18 +621,35 @@
                 {/if}
               </button>
 
-              <button
-                type="button"
-                class="btn-ghost nav-arr"
-                title={player.airTheme === 'dark' ? 'Светлая тема Pearl' : 'Тёмная тема Obsidian'}
-                onclick={() => player.toggleAirTheme()}
-              >
-                {#if player.airTheme === 'dark'}
-                  <Sun size={15} />
-                {:else}
-                  <Moon size={15} />
+              <div class="air-theme-wrap" bind:this={themeWrapEl}>
+                <button
+                  type="button"
+                  class="btn-ghost nav-arr"
+                  title="Тема оформления"
+                  onclick={() => (themeMenuOpen = !themeMenuOpen)}
+                >
+                  <Palette size={15} />
+                </button>
+                {#if themeMenuOpen}
+                  <div class="air-theme-pop">
+                    <div class="atp-head">Тема оформления</div>
+                    {#each AIR_THEMES as th (th.id)}
+                      <button
+                        type="button"
+                        class="atp-item"
+                        class:active={player.airTheme === th.id}
+                        onclick={() => {
+                          player.setAirTheme(th.id);
+                          themeMenuOpen = false;
+                        }}
+                      >
+                        <span class="atp-swatch" style="background:{th.swatch}"></span>
+                        <span class="atp-name">{th.name}</span>
+                      </button>
+                    {/each}
+                  </div>
                 {/if}
-              </button>
+              </div>
 
               <button
                 class="btn-ghost nav-arr bell-btn"
@@ -1183,6 +1211,62 @@
   }
   .air-jam-av:first-child { margin-left: 0; }
 
+  .air-theme-wrap {
+    position: relative;
+  }
+  .air-theme-pop {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 210px;
+    padding: 8px;
+    border-radius: 16px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--line);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    z-index: 220;
+  }
+  .atp-head {
+    padding: 4px 8px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .atp-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 9px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .atp-item:hover {
+    background: var(--glass);
+  }
+  .atp-item.active {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent-bright);
+  }
+  .atp-swatch {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
   .air-profile-pill {
     display: inline-flex;
     align-items: center;
