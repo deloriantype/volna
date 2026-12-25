@@ -424,6 +424,15 @@ async fn get_wave_tracks(
         }
     }
 
+    for t in state.db.get_local_liked_tracks(None).into_iter().take(40) {
+        if t.source == TrackSource::Soundcloud {
+            base_sc_seeds.push(t.id.clone());
+        }
+        if let Some(a) = t.artists.first() {
+            push_query(&mut base_queries, a.name.clone());
+        }
+    }
+
     let mood_seed = match mood.as_deref() {
         Some("energetic") => "phonk electronic workout",
         Some("calm") => "ambient chill lofi",
@@ -768,6 +777,55 @@ async fn get_wave_tracks(
     }
 
     if mixed.is_empty() {
+        let seed_artist = base_queries.first().cloned().unwrap_or_default();
+        let req_fut = if !seed_artist.is_empty() {
+            sc_c.get("https://eu.volnamusic.online/music/wave")
+                .query(&[("mode", "artist"), ("artist", seed_artist.as_str())])
+        } else {
+            sc_c.get("https://eu.volnamusic.online/music/chart")
+                .query(&[("genre", "all")])
+        };
+        if let Ok(resp) = req_fut.timeout(std::time::Duration::from_secs(10)).send().await {
+            if let Ok(val) = resp.json::<serde_json::Value>().await {
+                if let Some(arr) = val["tracks"].as_array() {
+                    for item in arr.iter().take(16) {
+                        let title = item["title"].as_str().unwrap_or("").trim().to_string();
+                        let artist = item["artist"].as_str().unwrap_or("Unknown").trim().to_string();
+                        let id = item["id"].as_str().unwrap_or("").trim().to_string();
+                        if title.is_empty() || id.is_empty() {
+                            continue;
+                        }
+                        let sig = format!("{}|{}", artist.to_lowercase(), title.to_lowercase());
+                        if disliked_sigs.contains(&sig) || disliked_keys.contains(&format!("soundcloud:{id}")) {
+                            continue;
+                        }
+                        mixed.push(Track {
+                            id,
+                            source: TrackSource::Soundcloud,
+                            title,
+                            version: None,
+                            artists: vec![Artist { id: String::new(), name: artist, cover_url: None }],
+                            album: None,
+                            cover_url: item["cover_url"].as_str().map(|s| s.to_string()),
+                            duration_ms: item["duration_ms"].as_u64().unwrap_or(180_000),
+                            explicit: false,
+                            available: true,
+                            bitrate: None,
+                            codec: None,
+                            fckcensor_applied: false,
+                            play_count: item["play_count"].as_u64(),
+                            slopless: None,
+                            stream_url: None,
+                            share_url: None,
+                            background_video_url: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    if mixed.is_empty() {
         return Err("Не удалось подобрать треки — проверьте подключение к выбранным сервисам".into());
     }
 
@@ -783,6 +841,21 @@ async fn get_wave_tracks(
 
     Ok(mixed)
 }
+#[tauri::command]
+fn get_cached_track_audio_b64(state: State<'_, AppState>, track_key: String) -> Result<String, String> {
+    use base64::Engine as _;
+    let guard = state.audio_cache.lock().unwrap();
+    let found = guard
+        .iter()
+        .rev()
+        .find(|(k, _, _, _)| k == &track_key)
+        .or_else(|| guard.last());
+    let Some((_, bytes, _, _)) = found else {
+        return Err("Аудио трека ещё не кэшировано".to_string());
+    };
+    Ok(base64::engine::general_purpose::STANDARD.encode(&**bytes))
+}
+
 #[tauri::command]
 async fn wave_feedback(
     state: State<'_, AppState>,
@@ -6021,6 +6094,7 @@ async fn resolve_via_volna_cloud(
     for base in ["https://eu.volnamusic.online", "https://ru.volnamusic.online"] {
         let Ok(resp) = client
             .get(format!("{base}/music/resolve"))
+            .header("X-Volna-App", "desktop")
             .query(&[("q", q.as_str()), ("sources", "soundcloud,audius")])
             .timeout(std::time::Duration::from_secs(10))
             .send()
@@ -6051,6 +6125,7 @@ async fn resolve_via_volna_cloud(
         };
         let Ok(aud_resp) = client
             .get(&stream_url)
+            .header("X-Volna-App", "desktop")
             .timeout(std::time::Duration::from_secs(20))
             .send()
             .await
@@ -6060,11 +6135,24 @@ async fn resolve_via_volna_cloud(
         if !aud_resp.status().is_success() {
             continue;
         }
+        let ct = aud_resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_lowercase();
         let Ok(bytes) = aud_resp.bytes().await else {
             continue;
         };
         let raw_vec = bytes.to_vec();
-        let codec = if raw_url.contains("aac") { "aac" } else { "mp3" }.to_string();
+        let codec = if ct.contains("ogg") || raw_url.contains("ogg") {
+            "ogg"
+        } else if ct.contains("aac") || ct.contains("mp4") || raw_url.contains("aac") || raw_url.contains("m4a") {
+            "aac"
+        } else {
+            "mp3"
+        }
+        .to_string();
         if audio::probe_playable(&raw_vec, Some(&codec))
             && !is_truncated_preview(&raw_vec, &codec, duration_ms, false)
         {
@@ -6636,7 +6724,36 @@ async fn test_dpi_connection(
         _ => prev.strategy.as_str().to_string(),
     };
 
-    let results = dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await;
+    let mut results = dpi_proxy::probe_targets(&state.dpi_proxy.proxy_url()).await;
+
+    // Also probe EU VPS Relay availability
+    let relay_t0 = std::time::Instant::now();
+    let relay_client = state.ym_client.clone();
+    let relay_res = relay_client
+        .get("https://eu.volnamusic.online/health")
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await;
+    let relay_ms = relay_t0.elapsed().as_millis() as u64;
+    let (relay_ok, relay_status, relay_err) = match relay_res {
+        Ok(r) => {
+            let code = r.status().as_u16();
+            if r.status().is_success() {
+                (true, Some(code), None)
+            } else {
+                (false, Some(code), Some(format!("HTTP {code}")))
+            }
+        }
+        Err(e) => (false, None, Some(e.to_string())),
+    };
+    results.push(models::DpiTargetProbe {
+        name: "EU VPS Relay".to_string(),
+        host: "eu.volnamusic.online".to_string(),
+        ok: relay_ok,
+        status_code: relay_status,
+        latency_ms: relay_ms,
+        error: relay_err,
+    });
 
     // Always restore previous config after probing
     state
@@ -7694,6 +7811,7 @@ pub fn run() {
             get_playlist_tracks,
             search_all,
             play_track,
+            get_cached_track_audio_b64,
             audio_pause,
             audio_resume,
             audio_seek,

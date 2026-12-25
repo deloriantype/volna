@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { X, Play, Pause, SkipBack, SkipForward, Heart, Shuffle, Repeat, Volume1, Volume2, VolumeX } from 'lucide-svelte';
+  import { X, Maximize2, Minimize2, Play, Pause, SkipBack, SkipForward, Heart, Shuffle, Repeat, Volume1, Volume2, VolumeX } from 'lucide-svelte';
   import { player, formatTime, type Track } from '../stores/player.svelte';
   import {
     ANIMS,
@@ -21,15 +21,24 @@
   const dw = $derived(player.addons.drainwave);
   const track = $derived(player.currentTrack);
 
+  let stageFullscreen = $state(false);
+
   $effect(() => {
-    const shouldFs = player.stageOpen && !player.miniMode;
+    const shouldFs = player.stageOpen && !player.miniMode && stageFullscreen;
+    document.documentElement.classList.toggle('volna-stage-fs', shouldFs);
     getCurrentWindow().setFullscreen(shouldFs).catch(() => {});
     return () => {
+      document.documentElement.classList.remove('volna-stage-fs');
       if (shouldFs) {
         getCurrentWindow().setFullscreen(false).catch(() => {});
       }
     };
   });
+
+  function toggleStageFullscreen(e?: Event) {
+    e?.stopPropagation();
+    stageFullscreen = !stageFullscreen;
+  }
   const rawLayout = $derived(dw.stageLayout ?? 'crt');
   const layout = $derived<'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
     rawLayout === 'minimal' || rawLayout === 'vinyl' || rawLayout === 'visualizer' ? rawLayout : 'crt'
@@ -1462,9 +1471,11 @@
     bind:this={stageRootEl}
     class="dws-root dws-lay-{effectiveLayout} dws-comp-{dw.lyricsLayout ?? 'mix'}"
     class:dws-vid-ok={vidOk}
+    class:dws-fs={stageFullscreen}
     role="dialog"
     tabindex="-1"
     onwheel={onStageWheel}
+    onkeydown={(e) => { if (e.key === 'F11') { e.preventDefault(); toggleStageFullscreen(); } }}
     ondblclick={() => (player.stageOpen = false)}
   >
     <div class="dws-top-drag" data-tauri-drag-region role="presentation"></div>
@@ -1669,6 +1680,17 @@
       <div class="dws-vol-hud">Громкость: {stageVolPct}%</div>
     {/if}
 
+    <button
+      class="dws-fs-btn"
+      onclick={toggleStageFullscreen}
+      title={stageFullscreen ? 'Оконный режим (F11)' : 'Полный экран (F11)'}
+    >
+      {#if stageFullscreen}
+        <Minimize2 size={16} />
+      {:else}
+        <Maximize2 size={16} />
+      {/if}
+    </button>
     <button class="dws-close" onclick={() => (player.stageOpen = false)} title="Закрыть сцену (Esc / Ctrl+Shift+B)">
       <X size={18} />
     </button>
@@ -1693,6 +1715,16 @@
     pointer-events: none;
   }
 
+  :global(html.volna-stage-fs),
+  :global(html.volna-stage-fs body),
+  :global(html.volna-stage-fs #app) {
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #000 !important;
+    overflow: hidden !important;
+  }
+
   .dws-root {
     position: fixed;
     inset: 0;
@@ -1700,6 +1732,40 @@
     background: #000;
     overflow: hidden;
     user-select: none;
+  }
+
+  .dws-root.dws-fs {
+    inset: -2px;
+    width: calc(100vw + 4px);
+    height: calc(100vh + 4px);
+    border-radius: 0 !important;
+  }
+
+  .dws-fs-btn {
+    position: fixed;
+    top: 40px;
+    right: 68px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(12, 12, 18, 0.55);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 25;
+    opacity: 0.12;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .dws-root:hover .dws-fs-btn {
+    opacity: 0.45;
+  }
+  .dws-fs-btn:hover {
+    opacity: 1 !important;
+    transform: scale(1.06);
   }
 
   .dws-top-drag {
