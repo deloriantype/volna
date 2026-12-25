@@ -1397,6 +1397,7 @@ class CloudStore {
             callerName: String(msg.callerName || 'Создатель Volna'),
             callerAvatar: String(msg.callerAvatar || ''),
           };
+          invoke('focus_main_window').catch(() => {});
           this.playCallRingtone();
         } else if (msg.type === 'call_cancelled') {
           if (this.incomingCall && (!msg.roomId || this.incomingCall.roomId === msg.roomId)) {

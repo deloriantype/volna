@@ -1847,6 +1847,20 @@ class PlayerStore {
   }
 
   async next(fromEnded = false) {
+    try {
+      const { cloud } = await import('./cloud.svelte');
+      if (cloud.jamConnected && cloud.jamQueue.length > 0) {
+        if (fromEnded) {
+          if (cloud.jamIsHost) {
+            cloud.playFromJamQueue(0);
+          }
+          return;
+        } else {
+          cloud.playFromJamQueue(0);
+          return;
+        }
+      }
+    } catch {}
     if (this.queue.length === 0) return;
     if (!fromEnded) {
       achievements.recordEvent('skip', this.telemetry.position_sec);

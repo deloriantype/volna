@@ -3379,6 +3379,25 @@ async fn mirror_like_to_soundcloud(
 /// Волна's own liked list. If the user enabled a priority like account in the
 /// settings, every like goes to that account instead.
 #[tauri::command]
+fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_always_on_top(true);
+        let _ = w.set_focus();
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical));
+        let app_h = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(3500)).await;
+            if let Some(win) = app_h.get_webview_window("main") {
+                let _ = win.set_always_on_top(false);
+            }
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Result<String, String> {
     if let Some(ref existing) = track.share_url {
         let trimmed = existing.trim();
@@ -8053,6 +8072,7 @@ pub fn run() {
             unlike_track,
             toggle_like_track,
             resolve_track_share_url,
+            focus_main_window,
             get_liked_track_ids,
             download_cover,
             refresh_fckcensor_list,
