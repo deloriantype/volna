@@ -4670,6 +4670,32 @@ export class JamRoom {
           }
           return;
         }
+        if (msg.type === 'jam_relay_request') {
+          const trackKey = String((msg as { trackKey?: string }).trackKey || '');
+          for (const [targetWs, targetMeta] of this.sessions.entries()) {
+            if (targetMeta.isHost && targetWs !== server) {
+              try {
+                targetWs.send(JSON.stringify({ type: 'jam_relay_request', from: meta.id, trackKey }));
+              } catch {}
+            }
+          }
+          return;
+        }
+        if (msg.type === 'jam_relay_stop') {
+          this.broadcast({ type: 'jam_relay_stop', from: meta.id }, server);
+          return;
+        }
+        if (msg.type === 'jam_relay_signal' && msg.to && msg.data) {
+          for (const [targetWs, targetMeta] of this.sessions.entries()) {
+            if (targetMeta.id === msg.to) {
+              try {
+                targetWs.send(JSON.stringify({ type: 'jam_relay_signal', from: meta.id, data: msg.data }));
+              } catch {}
+              return;
+            }
+          }
+          return;
+        }
         const canControl = meta.isHost || this.roomState.allowGuestsControl;
 
         if (msg.type === 'jam_queue_add' && msg.track) {

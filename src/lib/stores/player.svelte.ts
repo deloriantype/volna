@@ -472,6 +472,9 @@ class PlayerStore {
     this.settings = s;
     this.addons = mergeAddonsConfig(s.addons_config);
     this.applyVisualSettings(s);
+    if (s.audio_quality === 'lossless') {
+      achievements.setProgress('audiophile_flac', 1);
+    }
 
     if (s.yandex_token) {
       invoke<YandexAccountInfo>('verify_yandex_token', { token: s.yandex_token })
@@ -1624,6 +1627,9 @@ class PlayerStore {
       title: track.title,
       artists: track.artists.map((a) => a.name).join(' '),
     });
+    if (this.settings?.audio_quality === 'lossless') {
+      achievements.setProgress('audiophile_flac', 1);
+    }
     if (list) {
       const sameQueue = list === this.queue;
       const wasWave = this.isWaveMode;
@@ -1802,6 +1808,9 @@ class PlayerStore {
   async setAudioQuality(quality: 'lossless' | 'high' | 'normal') {
     if (!this.settings) return;
     await this.saveSettings({ ...this.settings, audio_quality: quality });
+    if (quality === 'lossless') {
+      achievements.setProgress('audiophile_flac', 1);
+    }
     const label = quality === 'lossless' ? 'Lossless (FLAC)' : quality === 'high' ? 'Высокое (320 kbps)' : 'Обычное (192 kbps)';
     this.showToast(`Качество звука: ${label}`);
   }
