@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, Play, Shuffle, LogIn, Plus, Trash2, Heart, Flame, Disc, Trophy } from 'lucide-svelte';
+  import { ArrowLeft, Play, Shuffle, LogIn, Plus, Trash2, Heart, Flame, Disc, Trophy, Link } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import {
     player,
@@ -32,6 +32,10 @@
   let playlists = $state<Playlist[]>([]);
   let selectedCustomPl = $state<CustomPlaylist | null>(null);
   let newPlTitle = $state('');
+  let importOpen = $state(false);
+  let importUrl = $state('');
+  let importTitle = $state('');
+  let importing = $state(false);
   let filterText = $state('');
   let loading = $state(false);
   const ROW_HEIGHT = 56;
@@ -67,6 +71,8 @@
     try {
       if (pl.source === 'spotify') {
         tracks = await invoke<Track[]>('get_spotify_playlist_tracks', { playlistId: pl.id });
+      } else if (pl.source === 'vk') {
+        tracks = await invoke<Track[]>('get_vk_playlist_tracks', { playlistId: pl.id });
       } else {
         tracks = await invoke<Track[]>('get_playlist_tracks', {
           uid: pl.uid ?? 0,
@@ -87,7 +93,8 @@
     const _ym = player.settings?.yandex_token ?? '';
     const _sc = player.settings?.soundcloud_oauth_token ?? '';
     const _sp = !!player.spAccount;
-    const key = `${_sub}|${_pl ? `${_pl.source}:${_pl.id}` : ''}|${_ym ? '1' : '0'}|${_sc ? '1' : '0'}|${_sp ? '1' : '0'}`;
+    const _vk = player.settings?.vk_token ?? '';
+    const key = `${_sub}|${_pl ? `${_pl.source}:${_pl.id}` : ''}|${_ym ? '1' : '0'}|${_sc ? '1' : '0'}|${_sp ? '1' : '0'}|${_vk ? '1' : '0'}`;
     if (key === lastLoadKey) return;
     lastLoadKey = key;
     vStart = 0;
@@ -124,6 +131,7 @@
       player.loadCustomPlaylists();
       if (_ym) loadPlaylists();
       if (player.spAccount) player.loadSpPlaylists();
+      if (_vk) player.loadVkPlaylists();
     }
   });
 
@@ -136,6 +144,28 @@
     if (!newPlTitle.trim()) return;
     await player.createCustomPlaylist(newPlTitle);
     newPlTitle = '';
+  }
+
+  async function runImportPlaylist() {
+    const u = importUrl.trim();
+    if (!u || importing) return;
+    importing = true;
+    try {
+      const cp = await invoke<CustomPlaylist>('import_playlist_from_url', {
+        url: u,
+        title: importTitle.trim() || null,
+      });
+      await player.loadCustomPlaylists();
+      importUrl = '';
+      importTitle = '';
+      importOpen = false;
+      player.showToast(`Импортировано ${cp.tracks.length} треков в «${cp.title}»`);
+      openCustomPlaylist(cp);
+    } catch (e) {
+      player.showToast(`Ошибка импорта: ${e}`);
+    } finally {
+      importing = false;
+    }
   }
 
   async function deleteCustomPl(id: string, e: MouseEvent) {
@@ -448,8 +478,30 @@
           onkeydown={(e) => e.key === 'Enter' && createCustomPl()}
         />
         <button class="create-btn" onclick={createCustomPl}><Plus size={14} /> Создать</button>
+        <button class="import-toggle-btn" onclick={() => (importOpen = !importOpen)} title="Импорт по ссылке (Яндекс, Spotify, SoundCloud, YouTube, VK)">
+          <Link size={14} /> Импорт
+        </button>
       </div>
     </div>
+
+    {#if importOpen}
+      <div class="import-pl-box">
+        <input
+          bind:value={importUrl}
+          placeholder="Ссылка на плейлист (Яндекс, Spotify, SoundCloud, YouTube, VK)..."
+          onkeydown={(e) => e.key === 'Enter' && runImportPlaylist()}
+        />
+        <input
+          class="import-name-in"
+          bind:value={importTitle}
+          placeholder="Своё название (опц.)"
+          onkeydown={(e) => e.key === 'Enter' && runImportPlaylist()}
+        />
+        <button class="create-btn" disabled={importing || !importUrl.trim()} onclick={runImportPlaylist}>
+          {importing ? 'Импорт...' : 'Импортировать'}
+        </button>
+      </div>
+    {/if}
 
     {#if player.customPlaylists.length > 0}
       <div class="pl-grid">
@@ -509,6 +561,25 @@
             </div>
             <div class="pl-title">{pl.title}</div>
             <div class="pl-sub">{pl.description || 'Spotify'}</div>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    {#if hasVk && player.vkPlaylists.length > 0}
+      <h2>Плейлисты VK Музыки</h2>
+      <div class="pl-grid">
+        {#each player.vkPlaylists as pl (pl.id)}
+          <button class="pl-card" onclick={() => player.openPlaylist(pl)}>
+            <div class="pl-cov">
+              {#if pl.cover_url}
+                <img src={pl.cover_url} alt={pl.title} loading="lazy" />
+              {:else}
+                <div class="pl-empty">♫</div>
+              {/if}
+            </div>
+            <div class="pl-title">{pl.title}</div>
+            <div class="pl-sub">{pl.track_count} треков · VK</div>
           </button>
         {/each}
       </div>
@@ -836,6 +907,53 @@
     font-size: 12px;
     font-family: inherit;
     cursor: pointer;
+  }
+  .create-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .import-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-weight: 600;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .import-toggle-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .import-pl-box {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.04);
+    margin-bottom: 12px;
+  }
+  .import-pl-box input {
+    flex: 1;
+    min-width: 240px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(0, 0, 0, 0.3);
+    color: #fff;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+  }
+  .import-pl-box .import-name-in {
+    flex: 0 1 180px;
+    min-width: 140px;
   }
 
   .pl-grid {

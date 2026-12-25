@@ -278,6 +278,11 @@ async fn save_settings(
     if settings.soundcloud_cookies.trim().is_empty() && !prev.soundcloud_cookies.trim().is_empty() {
         settings.soundcloud_cookies = prev.soundcloud_cookies.clone();
     }
+    if settings.vk_token.trim().is_empty() {
+        settings.vk_cookies.clear();
+    } else if settings.vk_cookies.trim().is_empty() && !prev.vk_cookies.trim().is_empty() {
+        settings.vk_cookies = prev.vk_cookies.clone();
+    }
     if settings.volna_cloud_token.is_empty() && !prev.volna_cloud_token.is_empty() {
         settings.volna_cloud_token = prev.volna_cloud_token.clone();
     }
@@ -3668,6 +3673,50 @@ async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Re
     }
 }
 
+async fn refresh_vk_token(state: &AppState) -> Result<String, String> {
+    let cookies = state.settings.lock().unwrap().vk_cookies.clone();
+    if cookies.trim().is_empty() {
+        return Err("Сессия VK истекла — войдите заново через «Войти в VK».".to_string());
+    }
+    let web_client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|e| e.to_string())?;
+    for (login_url, origin, referer) in [
+        ("https://login.vk.ru/?act=web_token&v=1&app_id=6287487", "https://vk.ru", "https://vk.ru/"),
+        ("https://login.vk.com/?act=web_token&v=1&app_id=6287487", "https://vk.com", "https://vk.com/"),
+    ] {
+        let Ok(resp) = web_client
+            .post(login_url)
+            .header("Cookie", &cookies)
+            .header("Origin", origin)
+            .header("Referer", referer)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("User-Agent", vkmusic::VK_WEB_UA)
+            .body("version=1&app_id=6287487")
+            .send()
+            .await
+        else {
+            continue;
+        };
+        let json: serde_json::Value = resp.json().await.unwrap_or_default();
+        let tok = json
+            .pointer("/data/access_token")
+            .or_else(|| json.get("access_token"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        if !tok.is_empty() {
+            let mut s_guard = state.settings.lock().unwrap();
+            s_guard.vk_token = tok.clone();
+            let _ = state.db.save_settings(&s_guard);
+            return Ok(tok);
+        }
+    }
+    Err("Не удалось обновить сессию VK — войдите заново через «Войти в VK».".to_string())
+}
+
 #[tauri::command]
 async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
     let tok = state.settings.lock().unwrap().vk_token.clone();
@@ -3677,7 +3726,7 @@ async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, S
     if let Some(cached) = {
         let g = state.vk_liked_cache.lock().unwrap();
         g.as_ref().and_then(|(ts, t, list)| {
-            if t == &tok && ts.elapsed() < std::time::Duration::from_secs(900) {
+            if t == &tok && ts.elapsed() < std::time::Duration::from_secs(1800) {
                 Some(list.clone())
             } else {
                 None
@@ -3686,9 +3735,323 @@ async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, S
     } {
         return Ok(cached);
     }
-    let list = vkmusic::get_liked_tracks(&state.ym_client, &tok, 1000).await?;
-    *state.vk_liked_cache.lock().unwrap() = Some((std::time::Instant::now(), tok, list.clone()));
+    let (used_tok, list) = match vkmusic::get_liked_tracks(&state.ym_client, &tok, 5000).await {
+        Ok(l) => (tok, l),
+        Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => {
+            let fresh = refresh_vk_token(&state).await?;
+            let l = vkmusic::get_liked_tracks(&state.ym_client, &fresh, 5000).await?;
+            (fresh, l)
+        }
+        Err(e) => return Err(e),
+    };
+    *state.vk_liked_cache.lock().unwrap() = Some((std::time::Instant::now(), used_tok, list.clone()));
     Ok(list)
+}
+
+#[tauri::command]
+async fn get_vk_playlists(state: State<'_, AppState>) -> Result<Vec<Playlist>, String> {
+    let tok = state.settings.lock().unwrap().vk_token.clone();
+    if tok.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    match vkmusic::get_playlists(&state.ym_client, &tok).await {
+        Ok(list) => Ok(list),
+        Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => {
+            let fresh = refresh_vk_token(&state).await?;
+            vkmusic::get_playlists(&state.ym_client, &fresh).await
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[tauri::command]
+async fn get_vk_playlist_tracks(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<Vec<Track>, String> {
+    let tok = state.settings.lock().unwrap().vk_token.clone();
+    if tok.trim().is_empty() {
+        return Err("Войдите в VK Музыку для загрузки плейлиста".into());
+    }
+    match vkmusic::get_playlist_tracks(&state.ym_client, &tok, &playlist_id).await {
+        Ok(list) => Ok(list),
+        Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => {
+            let fresh = refresh_vk_token(&state).await?;
+            vkmusic::get_playlist_tracks(&state.ym_client, &fresh, &playlist_id).await
+        }
+        Err(e) => Err(e),
+    }
+}
+
+async fn fetch_youtube_playlist(
+    client: &reqwest::Client,
+    list_id: &str,
+) -> Result<(String, String, Vec<Track>), String> {
+    let page_url = format!("https://www.youtube.com/playlist?list={list_id}&hl=ru");
+    let html = client
+        .get(&page_url)
+        .header("User-Agent", vkmusic::VK_WEB_UA)
+        .header("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")
+        .send()
+        .await
+        .map_err(|e| format!("Не удалось загрузить плейлист YouTube: {e}"))?
+        .text()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let marker = "var ytInitialData = ";
+    let alt_marker = "window[\"ytInitialData\"] = ";
+    let start = html
+        .find(marker)
+        .map(|i| i + marker.len())
+        .or_else(|| html.find(alt_marker).map(|i| i + alt_marker.len()))
+        .ok_or_else(|| "Не удалось разобрать страницу плейлиста YouTube".to_string())?;
+    let tail = &html[start..];
+    let end = tail
+        .find(";</script>")
+        .or_else(|| tail.find(";\n"))
+        .unwrap_or(tail.len());
+    let json: serde_json::Value = serde_json::from_str(tail[..end].trim())
+        .map_err(|e| format!("Ошибка парсинга YouTube плейлиста: {e}"))?;
+
+    let pl_title = json
+        .pointer("/metadata/playlistMetadataRenderer/title")
+        .or_else(|| json.pointer("/header/playlistHeaderRenderer/title/simpleText"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Плейлист YouTube")
+        .to_string();
+
+    let mut tracks: Vec<Track> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    fn walk_yt(v: &serde_json::Value, out: &mut Vec<Track>, seen: &mut std::collections::HashSet<String>) {
+        match v {
+            serde_json::Value::Object(map) => {
+                if let Some(vr) = map.get("playlistVideoRenderer") {
+                    let vid = vr.get("videoId").and_then(|x| x.as_str()).unwrap_or("");
+                    if !vid.is_empty() && seen.insert(vid.to_string()) {
+                        let title = vr
+                            .pointer("/title/runs/0/text")
+                            .or_else(|| vr.pointer("/title/simpleText"))
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("Unknown")
+                            .to_string();
+                        let artist_name = vr
+                            .pointer("/shortBylineText/runs/0/text")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("YouTube")
+                            .to_string();
+                        let artist_id = vr
+                            .pointer("/shortBylineText/runs/0/navigationEndpoint/browseEndpoint/browseId")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("youtube")
+                            .to_string();
+                        let sec: u64 = vr
+                            .get("lengthSeconds")
+                            .and_then(|x| x.as_str())
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(0);
+                        let cover = vr
+                            .pointer("/thumbnail/thumbnails")
+                            .and_then(|x| x.as_array())
+                            .and_then(|arr| arr.last())
+                            .and_then(|t| t.get("url"))
+                            .and_then(|u| u.as_str())
+                            .map(|s| s.to_string());
+                        out.push(Track {
+                            id: format!("yt:{vid}"),
+                            source: TrackSource::Youtube,
+                            title,
+                            version: None,
+                            artists: vec![Artist {
+                                id: format!("yt:{artist_id}"),
+                                name: artist_name,
+                                cover_url: None,
+                            }],
+                            album: None,
+                            cover_url: cover,
+                            duration_ms: sec * 1000,
+                            explicit: false,
+                            available: true,
+                            bitrate: Some(128),
+                            codec: Some("opus".to_string()),
+                            stream_url: None,
+                            background_video_url: None,
+                            share_url: Some(format!("https://music.youtube.com/watch?v={vid}")),
+                            play_count: None,
+                            fckcensor_applied: false,
+                            slopless: None,
+                        });
+                    }
+                }
+                for val in map.values() {
+                    walk_yt(val, out, seen);
+                }
+            }
+            serde_json::Value::Array(arr) => {
+                for item in arr {
+                    walk_yt(item, out, seen);
+                }
+            }
+            _ => {}
+        }
+    }
+    walk_yt(&json, &mut tracks, &mut seen);
+    if tracks.is_empty() {
+        return Err("В плейлисте YouTube не найдено треков (возможно, он приватный)".into());
+    }
+    let cover = tracks.first().and_then(|t| t.cover_url.clone()).unwrap_or_default();
+    Ok((pl_title, cover, tracks))
+}
+
+#[tauri::command]
+async fn import_playlist_from_url(
+    state: State<'_, AppState>,
+    url: String,
+    title: Option<String>,
+) -> Result<CustomPlaylist, String> {
+    let raw = url.trim();
+    if raw.is_empty() {
+        return Err("Вставьте ссылку на плейлист".into());
+    }
+    let lower = raw.to_ascii_lowercase();
+    let settings = state.settings.lock().unwrap().clone();
+
+    let (detected_title, cover_url, tracks): (String, String, Vec<Track>) =
+        if lower.contains("spotify.com/playlist/") || lower.starts_with("spotify:playlist:") {
+            let pid = if let Some(rest) = raw.strip_prefix("spotify:playlist:") {
+                rest.split('?').next().unwrap_or(rest).trim().to_string()
+            } else {
+                raw.split("/playlist/")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split(&['?', '/'][..])
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            };
+            if pid.is_empty() {
+                return Err("Не удалось распознать ID плейлиста Spotify".into());
+            }
+            let pid_c = pid.clone();
+            let list = spotify_with_auth(&state, move |c, tok| {
+                let p = pid_c.clone();
+                async move { spotify::get_playlist_tracks(&c, &tok, &p).await }
+            })
+            .await?;
+            let cov = list.first().and_then(|t| t.cover_url.clone()).unwrap_or_default();
+            ("Плейлист Spotify".to_string(), cov, list)
+        } else if lower.contains("music.yandex.") && lower.contains("/playlists/") {
+            let after_users = raw.split("/users/").nth(1).unwrap_or("");
+            let uid_seg = after_users.split('/').next().unwrap_or("");
+            let kind_seg = raw
+                .split("/playlists/")
+                .nth(1)
+                .unwrap_or("")
+                .split(&['?', '/'][..])
+                .next()
+                .unwrap_or("");
+            let kind: i64 = kind_seg
+                .parse()
+                .map_err(|_| "Не удалось распознать номер плейлиста Яндекс Музыки".to_string())?;
+            let uid: i64 = if let Ok(u) = uid_seg.parse::<i64>() {
+                u
+            } else if !settings.yandex_token.trim().is_empty() {
+                let cached_uid = *state.uid.lock().unwrap();
+                match cached_uid {
+                    Some(u) => u,
+                    None => yandex::verify_token(&state.ym_client, &settings.yandex_token)
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .uid,
+                }
+            } else {
+                return Err("Для импорта плейлиста Яндекс Музыки по этой ссылке войдите в Яндекс Музыку".into());
+            };
+            let list = yandex::get_playlist_tracks(&state.ym_client, &settings.yandex_token, uid, kind)
+                .await
+                .map_err(|e| e.to_string())?;
+            let cov = list.first().and_then(|t| t.cover_url.clone()).unwrap_or_default();
+            ("Плейлист Яндекс Музыки".to_string(), cov, list)
+        } else if lower.contains("soundcloud.com/") {
+            let sc_c = state.sc_client.lock().unwrap().clone();
+            let cid = if !settings.soundcloud_client_id.trim().is_empty() {
+                settings.soundcloud_client_id.clone()
+            } else {
+                soundcloud::discover_client_id(&sc_c).await.unwrap_or_default()
+            };
+            let resolved = soundcloud::resolve_url(&sc_c, None, &cid, &settings.soundcloud_oauth_token, raw)
+                .await
+                .map_err(|e| e.to_string())?;
+            let pl_id = resolved
+                .get("id")
+                .and_then(|v| v.as_i64())
+                .map(|n| n.to_string())
+                .ok_or_else(|| "Ссылка SoundCloud не является плейлистом".to_string())?;
+            let detail = soundcloud::get_playlist_as_album(
+                &sc_c,
+                &cid,
+                &settings.soundcloud_oauth_token,
+                &pl_id,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            let cov = detail.album.cover_url.unwrap_or_default();
+            (detail.album.title, cov, detail.tracks)
+        } else if lower.contains("vk.com/") || lower.contains("vk.ru/") {
+            let tok = settings.vk_token.clone();
+            if tok.trim().is_empty() {
+                return Err("Для импорта плейлиста VK войдите в VK Музыку в настройках".into());
+            }
+            let pl_id = if let Some(part) = raw.split("/playlist/").nth(1) {
+                part.split(&['?', '&', '#'][..]).next().unwrap_or("").trim().to_string()
+            } else if let Some(part) = raw.split("audio_playlist").nth(1) {
+                part.split(&['?', '&', '#', '/'][..]).next().unwrap_or("").trim().to_string()
+            } else {
+                String::new()
+            };
+            if pl_id.is_empty() {
+                return Err("Укажите ссылку вида vk.com/music/playlist/...".into());
+            }
+            let list = match vkmusic::get_playlist_tracks(&state.ym_client, &tok, &pl_id).await {
+                Ok(l) => l,
+                Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => {
+                    let fresh = refresh_vk_token(&state).await?;
+                    vkmusic::get_playlist_tracks(&state.ym_client, &fresh, &pl_id).await?
+                }
+                Err(e) => return Err(e),
+            };
+            let cov = list.first().and_then(|t| t.cover_url.clone()).unwrap_or_default();
+            ("Плейлист VK".to_string(), cov, list)
+        } else if lower.contains("youtube.com/") || lower.contains("youtu.be/") {
+            let parsed_u = tauri::Url::parse(raw).map_err(|e| format!("Некорректная ссылка: {e}"))?;
+            let list_id = parsed_u
+                .query_pairs()
+                .find(|(k, _)| k == "list")
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default();
+            if list_id.is_empty() {
+                return Err("В ссылке YouTube отсутствует параметр ?list=...".into());
+            }
+            fetch_youtube_playlist(&state.ym_client, &list_id).await?
+        } else {
+            return Err("Поддерживаются ссылки на плейлисты Яндекс Музыки, Spotify, SoundCloud, YouTube/YT Music и VK".into());
+        };
+
+    if tracks.is_empty() {
+        return Err("В плейлисте не найдено ни одного трека".into());
+    }
+    let final_title = title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&detected_title)
+        .to_string();
+
+    state
+        .db
+        .create_custom_playlist_with_tracks(&final_title, &cover_url, &tracks)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -4360,9 +4723,27 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
                     if k == "token" && !v.trim().is_empty() {
                         let tok = v.trim().to_string();
                         let st: State<'_, AppState> = app_h.state();
+                        let mut vk_cookies_hdr = String::new();
+                        if let Some(w) = app_h.get_webview_window("vk-auth") {
+                            if let Ok(list) = w.cookies() {
+                                let mut parts = Vec::new();
+                                for c in list {
+                                    let dom = c.domain().unwrap_or("").to_ascii_lowercase();
+                                    if dom.ends_with("vk.ru") || dom.ends_with("vk.com") {
+                                        if !c.value().is_empty() {
+                                            parts.push(format!("{}={}", c.name(), c.value()));
+                                        }
+                                    }
+                                }
+                                vk_cookies_hdr = parts.join("; ");
+                            }
+                        }
                         {
                             let mut s_guard = st.settings.lock().unwrap();
                             s_guard.vk_token = tok.clone();
+                            if !vk_cookies_hdr.is_empty() {
+                                s_guard.vk_cookies = vk_cookies_hdr;
+                            }
                             let _ = st.db.save_settings(&s_guard);
                         }
                         *st.vk_liked_cache.lock().unwrap() = None;
@@ -4452,6 +4833,7 @@ async fn grab_vk_browser_token(app: AppHandle, state: State<'_, AppState>) -> Re
         .map_err(|e| e.to_string())?;
 
     let mut found_tok = String::new();
+    let mut found_hdr = String::new();
     for (login_url, origin, referer, hdr) in [
         ("https://login.vk.ru/?act=web_token&v=1&app_id=6287487", "https://vk.ru", "https://vk.ru/", &ru_header),
         ("https://login.vk.com/?act=web_token&v=1&app_id=6287487", "https://vk.com", "https://vk.com/", &com_header),
@@ -4482,6 +4864,7 @@ async fn grab_vk_browser_token(app: AppHandle, state: State<'_, AppState>) -> Re
             .to_string();
         if !tok.is_empty() {
             found_tok = tok;
+            found_hdr = hdr.clone();
             break;
         }
     }
@@ -4493,6 +4876,9 @@ async fn grab_vk_browser_token(app: AppHandle, state: State<'_, AppState>) -> Re
     {
         let mut s_guard = state.settings.lock().unwrap();
         s_guard.vk_token = found_tok.clone();
+        if !found_hdr.is_empty() {
+            s_guard.vk_cookies = found_hdr;
+        }
         state.db.save_settings(&s_guard).map_err(|e| e.to_string())?;
     }
     *state.vk_liked_cache.lock().unwrap() = None;
@@ -8763,6 +9149,9 @@ pub fn run() {
             delete_custom_playlist,
             get_liked_tracks,
             get_playlists,
+            get_vk_playlists,
+            get_vk_playlist_tracks,
+            import_playlist_from_url,
             get_pinned_artists,
             get_spotify_pinned_artists,
             get_soundcloud_pinned_artists,

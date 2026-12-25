@@ -245,6 +245,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub vk_token: String,
     #[serde(default)]
+    pub vk_cookies: String,
+    #[serde(default)]
     pub ytmusic_standalone: bool,
     #[serde(default)]
     pub ytmusic_cookies: String,
@@ -374,6 +376,7 @@ impl Default for AppSettings {
         Self {
             yandex_token: String::new(),
             vk_token: String::new(),
+            vk_cookies: String::new(),
             ytmusic_standalone: false,
             ytmusic_cookies: String::new(),
             ytmusic_account: String::new(),

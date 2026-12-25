@@ -188,6 +188,7 @@ export interface HotkeysConfig {
 export interface AppSettings {
   yandex_token: string;
   vk_token?: string;
+  vk_cookies?: string;
   ytmusic_standalone?: boolean;
   ytmusic_cookies?: string;
   ytmusic_account?: string;
@@ -378,6 +379,7 @@ class PlayerStore {
   selectedPlaylist = $state<Playlist | null>(null);
   ymPlaylists = $state.raw<Playlist[]>([]);
   spPlaylists = $state.raw<Playlist[]>([]);
+  vkPlaylists = $state.raw<Playlist[]>([]);
   pinnedArtists = $state.raw<Artist[]>([]);
   /** Artists from the user's Spotify library (pinned first). */
   spPinnedArtists = $state.raw<Artist[]>([]);
@@ -1132,6 +1134,18 @@ class PlayerStore {
     try {
       this.ymPlaylists = await invoke<Playlist[]>('get_playlists');
     } catch {}
+  }
+
+  async loadVkPlaylists() {
+    if (!this.settings?.vk_token?.trim()) {
+      this.vkPlaylists = [];
+      return;
+    }
+    try {
+      this.vkPlaylists = await invoke<Playlist[]>('get_vk_playlists');
+    } catch {
+      this.vkPlaylists = [];
+    }
   }
 
   async loadSpPlaylists() {

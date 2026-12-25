@@ -481,6 +481,33 @@ impl Database {
         })
     }
 
+    pub fn create_custom_playlist_with_tracks(
+        &self,
+        title: &str,
+        cover_url: &str,
+        tracks: &[Track],
+    ) -> Result<CustomPlaylist> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let id = format!("cp_{now}");
+        let tracks_json = serde_json::to_string(tracks).unwrap_or_else(|_| "[]".to_string());
+        let cover_opt = if cover_url.trim().is_empty() {
+            None
+        } else {
+            Some(cover_url.trim().to_string())
+        };
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO custom_playlists (id, title, tracks_json, cover_url, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, title, tracks_json, cover_opt.as_deref().unwrap_or(""), now],
+        )?;
+        Ok(CustomPlaylist {
+            id,
+            title: title.to_string(),
+            tracks: tracks.to_vec(),
+            cover_url: cover_opt,
+        })
+    }
+
     pub fn set_custom_playlist_cover(&self, playlist_id: &str, cover_url: &str) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(

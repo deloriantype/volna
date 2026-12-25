@@ -1,4 +1,4 @@
-use crate::models::{Artist, Track, TrackSource};
+use crate::models::{Artist, Playlist, Track, TrackSource};
 use serde_json::Value;
 
 const VK_API_BASE: &str = "https://api.vk.com/method";
@@ -102,7 +102,7 @@ pub async fn get_liked_tracks(
     if tok.is_empty() {
         return Ok(Vec::new());
     }
-    let safe_limit = limit.min(1000);
+    let safe_limit = limit.min(5000);
     let mut all: Vec<Track> = Vec::new();
     let mut offset: usize = 0;
     let page_size: usize = 200;
@@ -127,8 +127,11 @@ pub async fn get_liked_tracks(
         if let Some(err_obj) = json.get("error") {
             let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
             let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
-            if matches!(code, 5 | 14 | 29) {
-                return Err("Сессия VK требует перевхода — выйдите и войдите заново через VK Web.".to_string());
+            if code == 5 {
+                return Err(format!("VK_AUTH_EXPIRED:{msg}"));
+            }
+            if matches!(code, 14 | 29) {
+                return Err("VK временно ограничил запросы — подождите немного и попробуйте снова.".to_string());
             }
             if !all.is_empty() {
                 break;
@@ -158,7 +161,184 @@ pub async fn get_liked_tracks(
         if fetched_raw < count || all.len() >= safe_limit {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(850)).await;
+    }
+
+    Ok(all)
+}
+
+pub async fn get_playlists(
+    client: &reqwest::Client,
+    token: &str,
+) -> Result<Vec<Playlist>, String> {
+    let tok = token.trim();
+    if tok.is_empty() {
+        return Ok(Vec::new());
+    }
+    let resp = client
+        .get(format!("{VK_API_BASE}/audio.getPlaylists"))
+        .header("User-Agent", VK_WEB_UA)
+        .header("Origin", "https://vk.com")
+        .header("Referer", "https://vk.com/")
+        .query(&[
+            ("access_token", tok),
+            ("v", VK_API_VER),
+            ("count", "100"),
+            ("extended", "1"),
+        ])
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+    if let Some(err_obj) = json.get("error") {
+        let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
+        let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
+        if code == 5 {
+            return Err(format!("VK_AUTH_EXPIRED:{msg}"));
+        }
+        return Err(format!("VK API: {msg}"));
+    }
+    let items = json
+        .pointer("/response/items")
+        .and_then(|v| v.as_array())
+        .map(|a| a.as_slice())
+        .unwrap_or(&[]);
+    let mut out = Vec::new();
+    for item in items {
+        let id = item.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+        let owner_id = item.get("owner_id").and_then(|v| v.as_i64()).unwrap_or(0);
+        if id == 0 {
+            continue;
+        }
+        let access_key = item
+            .get("access_key")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        let full_id = if access_key.is_empty() {
+            format!("{owner_id}_{id}")
+        } else {
+            format!("{owner_id}_{id}_{access_key}")
+        };
+        let title = item
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Плейлист VK")
+            .to_string();
+        let description = item
+            .get("description")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+        let track_count = item.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        let cover_url = item
+            .pointer("/photo/photo_600")
+            .or_else(|| item.pointer("/photo/photo_300"))
+            .or_else(|| item.pointer("/thumbs/0/photo_600"))
+            .or_else(|| item.pointer("/thumbs/0/photo_300"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        out.push(Playlist {
+            id: full_id,
+            kind: Some(id),
+            uid: Some(owner_id),
+            source: TrackSource::Vk,
+            title,
+            description,
+            track_count,
+            cover_url,
+        });
+    }
+    Ok(out)
+}
+
+pub async fn get_playlist_tracks(
+    client: &reqwest::Client,
+    token: &str,
+    playlist_id: &str,
+) -> Result<Vec<Track>, String> {
+    let tok = token.trim();
+    if tok.is_empty() {
+        return Err("Войдите в VK Музыку для загрузки плейлиста".into());
+    }
+    let clean = playlist_id.trim();
+    let parts: Vec<&str> = clean.split('_').collect();
+    if parts.len() < 2 {
+        return Err("Некорректный ID плейлиста VK".into());
+    }
+    let owner_id = parts[0];
+    let album_id = parts[1];
+    let access_key = parts.get(2).copied().unwrap_or("");
+
+    let safe_limit: usize = 2000;
+    let mut all: Vec<Track> = Vec::new();
+    let mut offset: usize = 0;
+    let page_size: usize = 200;
+
+    while all.len() < safe_limit {
+        let count = page_size.min(safe_limit - all.len());
+        let count_s = count.to_string();
+        let offset_s = offset.to_string();
+        let mut params: Vec<(&str, &str)> = vec![
+            ("access_token", tok),
+            ("v", VK_API_VER),
+            ("owner_id", owner_id),
+            ("album_id", album_id),
+            ("count", &count_s),
+            ("offset", &offset_s),
+        ];
+        if !access_key.is_empty() {
+            params.push(("access_key", access_key));
+        }
+        let resp = client
+            .get(format!("{VK_API_BASE}/audio.get"))
+            .header("User-Agent", VK_WEB_UA)
+            .header("Origin", "https://vk.com")
+            .header("Referer", "https://vk.com/")
+            .query(&params)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+        if let Some(err_obj) = json.get("error") {
+            let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
+            let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
+            if code == 5 {
+                return Err(format!("VK_AUTH_EXPIRED:{msg}"));
+            }
+            if matches!(code, 14 | 29) {
+                return Err("VK временно ограничил запросы — подождите немного.".to_string());
+            }
+            if !all.is_empty() {
+                break;
+            }
+            return Err(format!("VK API: {msg}"));
+        }
+        let total = json
+            .pointer("/response/count")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as usize);
+        let items = json
+            .pointer("/response/items")
+            .and_then(|v| v.as_array())
+            .map(|a| a.as_slice())
+            .unwrap_or(&[]);
+        if items.is_empty() {
+            break;
+        }
+        let fetched_raw = items.len();
+        all.extend(parse_vk_items(items));
+        offset += fetched_raw;
+        if let Some(t) = total {
+            if offset >= t {
+                break;
+            }
+        }
+        if fetched_raw < count || all.len() >= safe_limit {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(850)).await;
     }
 
     Ok(all)
