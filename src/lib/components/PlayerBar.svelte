@@ -551,21 +551,46 @@
   .playerbar {
     position: relative;
     overflow: visible;
-    width: calc(100% - 20px);
-    margin: 0 auto 8px;
-    height: 76px;
+    width: 100%;
+    margin: 0 auto;
+    height: 84px;
     flex-shrink: 0;
-    border-radius: 22px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: radial-gradient(ellipse at 50% -40%, rgba(var(--dw-a), 0.22), transparent 65%),
-                linear-gradient(115deg, rgba(24, 24, 30, 0.92), rgba(12, 12, 16, 0.95) 48%, rgba(20, 20, 26, 0.92));
-    backdrop-filter: blur(28px) saturate(1.8);
-    box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    border-radius: 26px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background:
+      radial-gradient(ellipse at 50% -40%, rgba(98, 117, 252, 0.22), transparent 60%),
+      linear-gradient(115deg, rgba(28, 28, 32, 0.94), rgba(16, 16, 19, 0.96) 45%, rgba(24, 24, 27, 0.94));
+    backdrop-filter: blur(28px) saturate(1.85);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 14px 38px rgba(0, 0, 0, 0.65),
+      0 -8px 34px rgba(0, 0, 0, 0.35);
     display: flex;
     flex-direction: column;
     z-index: 20;
     container-type: inline-size;
     container-name: playerbar;
+  }
+
+  :global(html[data-air-theme="light"]) .playerbar {
+    background: rgba(250, 250, 252, 0.94);
+    border-color: rgba(23, 23, 40, 0.12);
+    color: #131316;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+  :global(html[data-air-theme="light"]) .playerbar .btn-ghost {
+    color: rgba(19, 19, 22, 0.72);
+  }
+  :global(html[data-air-theme="light"]) .playerbar .btn-ghost:hover {
+    background: rgba(19, 19, 22, 0.08);
+    color: #131316;
+  }
+  :global(html[data-air-theme="light"]) .playerbar .title {
+    color: #131316;
+  }
+  :global(html[data-air-theme="light"]) .playerbar .artist,
+  :global(html[data-air-theme="light"]) .playerbar .time-readout {
+    color: #69696f;
   }
 
   .bg-prog-clip {
@@ -599,26 +624,27 @@
   /* Верхняя полоса прогресса внутри скруглённых границ плеера */
   .top-progress {
     position: relative;
-    margin: 0 14px;
-    width: calc(100% - 28px);
-    height: 7px;
+    margin: 0 22px;
+    width: calc(100% - 44px);
+    height: 4px;
     border-radius: 99px;
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(137, 137, 155, 0.26);
     z-index: 5;
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition: height 0.15s ease, background-color 0.15s ease;
     flex-shrink: 0;
   }
 
   .top-progress:hover {
-    background: rgba(255, 255, 255, 0.2);
+    height: 6px;
+    background: rgba(137, 137, 155, 0.36);
   }
 
   .top-prog-fill {
     position: relative;
     height: 100%;
     border-radius: 99px;
-    background: linear-gradient(90deg, rgb(var(--dw-a)), rgb(var(--dw-b)));
+    background: linear-gradient(90deg, #526eff, #a1ccff);
     pointer-events: none;
   }
 
@@ -630,8 +656,8 @@
     width: 11px;
     height: 11px;
     border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 0 10px rgba(var(--dw-b), 0.9);
+    background: #d3dfff;
+    box-shadow: 0 0 10px #7191ff;
     transition: transform 0.14s ease;
   }
 
@@ -882,24 +908,27 @@
   }
 
   .play-btn {
-    width: 42px;
-    height: 42px;
+    width: 46px;
+    height: 46px;
     border-radius: 50%;
     border: none;
-    background: #fff;
-    color: #0b0b12;
+    background: linear-gradient(145deg, #ffffff 22%, #ced3ff 85%);
+    color: #0c0c14;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+    box-shadow:
+      0 0 0 4px rgba(165, 170, 255, 0.1),
+      0 4px 16px rgba(0, 0, 0, 0.35),
+      inset 0 1px 2px #fff;
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease, box-shadow 0.2s ease;
   }
 
   .play-btn.accent {
-    background: rgb(var(--dw-a));
+    background: linear-gradient(#526eff, #182cff);
     color: #fff;
-    box-shadow: 0 4px 18px rgba(var(--dw-a), 0.55);
+    box-shadow: 0 4px 20px rgba(82, 110, 255, 0.52);
   }
 
   .play-btn:hover:not(:disabled) {

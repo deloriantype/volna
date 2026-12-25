@@ -582,50 +582,76 @@
 
   .hero-tiles {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 900px) {
+    .hero-tiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .hero-tile {
+    position: relative;
     display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 18px 20px;
-    border-radius: 18px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    color: #fff;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 10px;
+    min-height: 148px;
+    padding: 20px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    color: var(--ink);
     font-family: inherit;
     text-align: left;
     cursor: pointer;
-    transition: transform 0.16s ease, filter 0.16s ease;
+    overflow: hidden;
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s ease, box-shadow 0.2s ease;
   }
 
   .hero-tile:hover {
-    transform: translateY(-2px);
-    filter: brightness(1.08);
+    transform: translateY(-3px);
+    border-color: rgba(130, 154, 255, 0.4);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.24);
   }
 
   .hero-tile.ym-liked {
-    background: linear-gradient(135deg, rgba(236, 72, 153, 0.36), rgba(139, 92, 246, 0.28));
+    background: radial-gradient(ellipse at 90% -10%, rgba(255, 90, 140, 0.42), transparent 72%), var(--surface);
   }
 
   .hero-tile.sc-liked {
-    background: linear-gradient(135deg, rgba(255, 85, 0, 0.38), rgba(245, 158, 11, 0.26));
+    background: radial-gradient(ellipse at 90% -10%, rgba(255, 85, 0, 0.42), transparent 72%), var(--surface);
   }
 
   .hero-tile.sp-liked {
-    background: linear-gradient(135deg, rgba(29, 185, 84, 0.38), rgba(16, 185, 129, 0.24));
+    background: radial-gradient(ellipse at 90% -10%, rgba(29, 185, 84, 0.42), transparent 72%), var(--surface);
   }
 
   .ht-icon {
-    width: 56px;
-    height: 56px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.14);
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+    background: var(--glass);
+    border: 1px solid var(--line);
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    margin-bottom: auto;
+  }
+
+  .ht-play {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.16s ease, transform 0.16s ease;
+  }
+  .hero-tile:hover .ht-play {
+    opacity: 1;
+    transform: translateY(0);
   }
 
   .ht-meta {

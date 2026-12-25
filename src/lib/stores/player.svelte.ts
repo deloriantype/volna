@@ -349,6 +349,8 @@ class PlayerStore {
   spAccount = $state<SpotifyAccountInfo | null>(null);
 
   activeTab = $state<'wave' | 'search' | 'collection' | 'album' | 'artist' | 'achievements' | 'community'>('wave');
+  globalSearchQuery = $state<string>('');
+  airTheme = $state<'dark' | 'light'>('dark');
   collectionSubTab = $state<'overview' | 'liked_ym' | 'liked_sc' | 'liked_sp' | 'playlists'>('overview');
   settingsInitialTab = $state<'addons' | 'skins' | 'accounts' | 'hotkeys' | 'updates'>('addons');
   skin = $state<'apple-dark' | 'apple-light' | 'persona-dark' | 'persona-light'>('apple-dark');
@@ -454,9 +456,27 @@ class PlayerStore {
 
   private initialized = false;
 
+  setAirTheme(theme: 'dark' | 'light') {
+    this.airTheme = theme;
+    try {
+      localStorage.setItem('volna_air_theme', theme);
+    } catch {}
+    document.documentElement.dataset.airTheme = theme;
+  }
+
+  toggleAirTheme() {
+    this.setAirTheme(this.airTheme === 'dark' ? 'light' : 'dark');
+  }
+
   async init() {
     if (this.initialized) return;
     this.initialized = true;
+    try {
+      const savedAir = localStorage.getItem('volna_air_theme');
+      this.setAirTheme(savedAir === 'light' ? 'light' : 'dark');
+    } catch {
+      this.setAirTheme('dark');
+    }
     try {
       const savedSkin = localStorage.getItem('volna-skin') as typeof this.skin | null;
       if (savedSkin && ['apple-dark', 'apple-light', 'persona-dark', 'persona-light'].includes(savedSkin)) {

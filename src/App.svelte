@@ -1,8 +1,28 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { ChevronLeft, Search, SlidersHorizontal, Sparkles, RefreshCw, Bell, CheckCheck, Trash2, X } from 'lucide-svelte';
-  import { player } from './lib/stores/player.svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import {
+    ChevronLeft,
+    Search,
+    SlidersHorizontal,
+    Sparkles,
+    RefreshCw,
+    Bell,
+    CheckCheck,
+    Trash2,
+    X,
+    Sun,
+    Moon,
+    Radio,
+    Play,
+    Clock,
+    History,
+    User,
+    ArrowRight,
+  } from 'lucide-svelte';
+  import { player, type Track } from './lib/stores/player.svelte';
+  import { thumbCover } from './lib/utils/covers';
   import { notifications, type AppNotification } from './lib/stores/notifications.svelte';
   import { startWindowDrag } from './lib/utils/windowDrag';
   import LiquidShaderBg from './lib/components/LiquidShaderBg.svelte';
@@ -134,6 +154,113 @@
   });
 
   let notifFilter = $state<'all' | 'social' | 'achievement' | 'update'>('all');
+
+  // ── Global Live Search (no Enter needed) ──
+  const SEARCH_HISTORY_KEY = 'volna-search-history';
+  let searchDropOpen = $state(false);
+  let quickLoading = $state(false);
+  let quickTracks = $state<Track[]>([]);
+  let recentCache = $state<Track[]>([]);
+  let historyCache = $state<string[]>([]);
+  let quickTimer: ReturnType<typeof setTimeout> | null = null;
+  let quickSeq = 0;
+  let searchWrapEl: HTMLDivElement | undefined = $state();
+
+  function loadSearchHints() {
+    try {
+      const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          historyCache = parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 8);
+        }
+      }
+    } catch {}
+    invoke<Track[]>('get_recent_tracks')
+      .then((r) => (recentCache = r))
+      .catch(() => {});
+  }
+
+  const quickHistory = $derived.by(() => {
+    const q = player.globalSearchQuery.trim().toLowerCase();
+    if (!q) return historyCache.slice(0, 4);
+    return historyCache.filter((h) => h.toLowerCase().includes(q) && h.toLowerCase() !== q).slice(0, 3);
+  });
+
+  const quickRecent = $derived.by(() => {
+    const q = player.globalSearchQuery.trim().toLowerCase();
+    if (!q) return recentCache.slice(0, 4);
+    return recentCache
+      .filter((t) => `${t.title} ${t.artists.map((a) => a.name).join(' ')}`.toLowerCase().includes(q))
+      .slice(0, 3);
+  });
+
+  function onGlobalSearchInput(e: Event) {
+    const val = (e.target as HTMLInputElement).value;
+    player.globalSearchQuery = val;
+    if (player.activeTab !== 'search') {
+      searchDropOpen = true;
+    }
+    if (quickTimer) clearTimeout(quickTimer);
+    const q = val.trim();
+    if (!q) {
+      quickTracks = [];
+      quickLoading = false;
+      return;
+    }
+    if (player.activeTab === 'search') {
+      searchDropOpen = false;
+      return;
+    }
+    quickLoading = true;
+    const seq = ++quickSeq;
+    quickTimer = setTimeout(async () => {
+      try {
+        const res = await invoke<{
+          yandex_tracks: Track[];
+          soundcloud_tracks: Track[];
+          spotify_tracks?: Track[];
+        }>('search_all', { query: q });
+        if (seq !== quickSeq) return;
+        const merged = [
+          ...(res.yandex_tracks ?? []).slice(0, 3),
+          ...(res.spotify_tracks ?? []).slice(0, 2),
+          ...(res.soundcloud_tracks ?? []).slice(0, 2),
+        ];
+        quickTracks = merged.slice(0, 6);
+      } catch {
+        if (seq === quickSeq) quickTracks = [];
+      } finally {
+        if (seq === quickSeq) quickLoading = false;
+      }
+    }, 240);
+  }
+
+  function submitGlobalSearch(e?: Event) {
+    e?.preventDefault();
+    searchDropOpen = false;
+    if (player.activeTab !== 'search') {
+      player.navigate('search');
+    }
+  }
+
+  function clearGlobalSearch() {
+    player.globalSearchQuery = '';
+    quickTracks = [];
+    quickLoading = false;
+    searchDropOpen = false;
+  }
+
+  $effect(() => {
+    if (!searchDropOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (searchWrapEl && !searchWrapEl.contains(e.target as Node)) {
+        searchDropOpen = false;
+      }
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  });
   const filteredNotifs = $derived(
     notifications.items.filter((n) => {
       if (notifFilter === 'all') return true;
@@ -309,31 +436,176 @@
       <div class="right-col">
         <main class="content Content_main__ border-{borderMode}">
           <div class="content-topbar" data-tauri-drag-region role="presentation">
-            <div class="nav-arrows">
-              {#if player.canGoBack}
+            <div class="topbar-left">
+              <div class="nav-arrows">
+                {#if player.canGoBack}
+                  <button
+                    class="btn-ghost nav-arr"
+                    onclick={() => player.goBack()}
+                    title="Назад"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                {/if}
                 <button
                   class="btn-ghost nav-arr"
-                  onclick={() => player.goBack()}
-                  title="Назад"
+                  onclick={refreshCurrentView}
+                  title="Обновить"
                 >
-                  <ChevronLeft size={18} />
+                  <RefreshCw size={15} />
                 </button>
-              {/if}
-              <button
-                class="btn-ghost nav-arr"
-                onclick={refreshCurrentView}
-                title="Обновить"
-              >
-                <RefreshCw size={15} />
-              </button>
+              </div>
+
+              <div class="air-search-wrap" bind:this={searchWrapEl}>
+                <form class="air-search-box" onsubmit={submitGlobalSearch}>
+                  <Search size={15} class="air-search-ico" />
+                  <input
+                    type="text"
+                    placeholder="Поиск трека, артиста, альбома или ссылки..."
+                    value={player.globalSearchQuery}
+                    oninput={onGlobalSearchInput}
+                    onfocus={() => {
+                      loadSearchHints();
+                      if (player.activeTab !== 'search') searchDropOpen = true;
+                    }}
+                    onkeydown={(e) => {
+                      if (e.key === 'Escape') {
+                        searchDropOpen = false;
+                        (e.currentTarget as HTMLInputElement).blur();
+                      }
+                    }}
+                  />
+                  {#if player.globalSearchQuery}
+                    <button type="button" class="air-search-clear" onclick={clearGlobalSearch} title="Очистить">
+                      <X size={13} />
+                    </button>
+                  {/if}
+                </form>
+
+                {#if searchDropOpen && player.activeTab !== 'search' && (player.globalSearchQuery.trim() || quickHistory.length > 0 || quickRecent.length > 0)}
+                  <div class="air-search-drop liquid-glass">
+                    {#if player.globalSearchQuery.trim()}
+                      <div class="asd-head">
+                        <span>Мгновенные результаты</span>
+                        <button type="button" class="asd-all" onclick={submitGlobalSearch}>
+                          Все результаты <ArrowRight size={12} />
+                        </button>
+                      </div>
+                      {#if quickLoading && quickTracks.length === 0}
+                        <div class="asd-empty">Ищем...</div>
+                      {:else if quickTracks.length > 0}
+                        {#each quickTracks as t (t.source + ':' + t.id)}
+                          <button
+                            type="button"
+                            class="asd-row"
+                            onclick={() => {
+                              searchDropOpen = false;
+                              player.playTrack(t, quickTracks);
+                            }}
+                          >
+                            {#if t.cover_url}
+                              <img class="asd-cov" src={thumbCover(t.cover_url)} alt="" />
+                            {:else}
+                              <div class="asd-cov empty">♪</div>
+                            {/if}
+                            <div class="asd-meta">
+                              <span class="asd-t">{t.title}</span>
+                              <span class="asd-a">{t.artists.map((a) => a.name).join(', ')}</span>
+                            </div>
+                            <span class="asd-dot" class:ym={t.source === 'yandex'} class:sp={t.source === 'spotify'} class:sc={t.source === 'soundcloud'}></span>
+                            <Play size={13} class="asd-play" />
+                          </button>
+                        {/each}
+                      {:else if !quickLoading}
+                        <div class="asd-empty">Нажмите Enter для полного поиска по всем площадкам</div>
+                      {/if}
+                    {/if}
+
+                    {#if quickHistory.length > 0}
+                      <div class="asd-subhead"><History size={11} /> Недавние запросы</div>
+                      <div class="asd-chips">
+                        {#each quickHistory as h}
+                          <button
+                            type="button"
+                            class="asd-chip"
+                            onclick={() => {
+                              player.globalSearchQuery = h;
+                              submitGlobalSearch();
+                            }}
+                          >
+                            {h}
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+
+                    {#if quickRecent.length > 0}
+                      <div class="asd-subhead"><Clock size={11} /> Недавно слушали</div>
+                      {#each quickRecent as t (t.source + ':' + t.id)}
+                        <button
+                          type="button"
+                          class="asd-row"
+                          onclick={() => {
+                            searchDropOpen = false;
+                            player.playTrack(t, recentCache);
+                          }}
+                        >
+                          {#if t.cover_url}
+                            <img class="asd-cov" src={thumbCover(t.cover_url)} alt="" />
+                          {:else}
+                            <div class="asd-cov empty">♪</div>
+                          {/if}
+                          <div class="asd-meta">
+                            <span class="asd-t">{t.title}</span>
+                            <span class="asd-a">{t.artists.map((a) => a.name).join(', ')}</span>
+                          </div>
+                          <Play size={13} class="asd-play" />
+                        </button>
+                      {/each}
+                    {/if}
+                  </div>
+                {/if}
+              </div>
             </div>
+
             <div class="topbar-actions">
-              {#if player.activeTab !== 'search'}
-                <button class="topbar-search" onclick={() => player.navigate('search')}>
-                  <Search size={14} />
-                  <span>Трек, альбом, исполнитель...</span>
-                </button>
-              {/if}
+              <button
+                type="button"
+                class="air-jam-pill"
+                class:live={cloud.jamConnected}
+                onclick={() => (cloud.jamDrawerOpen = !cloud.jamDrawerOpen)}
+                title={cloud.jamConnected ? `Volna Jam ${cloud.jamCode}` : 'Открыть Volna Jam'}
+              >
+                <Radio size={13} />
+                {#if cloud.jamConnected && cloud.jamCode}
+                  <span>Jam · {cloud.jamCode}</span>
+                  {#if cloud.jamMembers.length > 0}
+                    <div class="air-jam-avs">
+                      {#each cloud.jamMembers.slice(0, 3) as m (m.id ?? m.name)}
+                        <span class="air-jam-av" title={m.name}>
+                          {(m.name || 'U').slice(0, 1).toUpperCase()}
+                        </span>
+                      {/each}
+                    </div>
+                  {/if}
+                {:else}
+                  <span>Volna Jam</span>
+                {/if}
+              </button>
+
+              <button
+                type="button"
+                class="btn-ghost nav-arr"
+                title={player.airTheme === 'dark' ? 'Светлая тема Pearl' : 'Тёмная тема Obsidian'}
+                onclick={() => player.toggleAirTheme()}
+              >
+                {#if player.airTheme === 'dark'}
+                  <Sun size={15} />
+                {:else}
+                  <Moon size={15} />
+                {/if}
+              </button>
+
               <button
                 class="btn-ghost nav-arr bell-btn"
                 title="Уведомления"
@@ -344,6 +616,7 @@
                   <span class="bell-badge">{notifications.unreadCount > 99 ? '99+' : notifications.unreadCount}</span>
                 {/if}
               </button>
+
               <button
                 class="btn-ghost nav-arr"
                 title="Настройки и аддоны"
@@ -351,6 +624,22 @@
               >
                 <SlidersHorizontal size={16} />
               </button>
+
+              {#if cloud.user}
+                <button
+                  type="button"
+                  class="air-profile-pill"
+                  onclick={() => player.navigate('community')}
+                  title={cloud.user.username}
+                >
+                  {#if cloud.user.avatar_url}
+                    <img src={cloud.user.avatar_url} alt="" />
+                  {:else}
+                    <User size={13} />
+                  {/if}
+                  <span>{cloud.user.username}</span>
+                </button>
+              {/if}
             </div>
           </div>
 
@@ -546,12 +835,13 @@
     display: flex;
     flex-direction: column;
     gap: 0;
-    background: rgba(10, 10, 16, 0.28);
+    background: var(--bg);
   }
 
   .pb-dock {
-    padding: 0 16px 14px;
+    padding: 0 18px 14px;
     flex-shrink: 0;
+    background: transparent;
   }
 
   .content {
@@ -567,24 +857,37 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 36px 26px 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    background: rgba(255, 255, 255, 0.015);
+    gap: 14px;
+    padding: 36px 28px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
     flex-shrink: 0;
+    position: relative;
+    z-index: 40;
+  }
+
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
   }
 
   .nav-arrows {
     display: flex;
     align-items: center;
     gap: 4px;
+    flex-shrink: 0;
   }
 
   .nav-arr {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--glass);
+    border: 1px solid var(--line);
+    color: var(--ink);
   }
 
   .nav-arr:disabled {
@@ -592,38 +895,309 @@
     cursor: default;
   }
 
+  .air-search-wrap {
+    position: relative;
+    width: min(460px, 44vw);
+    min-width: 210px;
+  }
+
+  .air-search-box {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 13px;
+    border-radius: 13px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .air-search-box:focus-within {
+    border-color: var(--accent);
+    background: var(--surface-hover);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+
+  :global(.air-search-ico) {
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+
+  .air-search-box input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: none;
+    outline: none;
+    color: var(--ink);
+    font-size: 13px;
+    font-family: inherit;
+    font-weight: 500;
+  }
+
+  .air-search-box input::placeholder {
+    color: var(--muted);
+  }
+
+  .air-search-clear {
+    border: none;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 50%;
+  }
+
+  .air-search-clear:hover {
+    color: var(--ink);
+  }
+
+  .air-search-drop {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    max-height: 430px;
+    overflow-y: auto;
+    border-radius: 18px;
+    padding: 10px;
+    z-index: 200;
+    background: var(--bg-elevated);
+    border: 1px solid var(--line);
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .asd-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .asd-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: none;
+    background: none;
+    color: var(--accent-bright);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .asd-subhead {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 8px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+
+  .asd-empty {
+    padding: 12px 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .asd-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 11px;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+  }
+
+  .asd-row:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .asd-cov {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: var(--glass);
+  }
+
+  .asd-cov.empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  .asd-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .asd-t {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .asd-a {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .asd-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .asd-dot.ym { background: #ffcc00; }
+  .asd-dot.sp { background: #1db954; }
+  .asd-dot.sc { background: #ff5500; }
+
+  :global(.asd-play) {
+    color: var(--muted);
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
+  .asd-row:hover :global(.asd-play) {
+    opacity: 1;
+    color: var(--accent-bright);
+  }
+
+  .asd-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 8px 6px;
+  }
+
+  .asd-chip {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .asd-chip:hover {
+    border-color: var(--accent);
+    color: var(--accent-bright);
+  }
+
   .topbar-actions {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
   }
 
-  .topbar-search {
+  .air-jam-pill {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 14px;
-    border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.055);
-    color: rgba(255, 255, 255, 0.58);
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
     font-size: 12.5px;
-    font-family: inherit;
+    font-weight: 600;
     cursor: pointer;
-    min-width: 230px;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
   }
+  .air-jam-pill:hover {
+    border-color: var(--accent);
+  }
+  .air-jam-pill.live {
+    border-color: rgba(134, 239, 172, 0.45);
+    background: rgba(34, 197, 94, 0.12);
+    color: #86efac;
+  }
+  .air-jam-avs {
+    display: flex;
+    align-items: center;
+    margin-left: 2px;
+  }
+  .air-jam-av {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 1.5px solid var(--bg);
+    margin-left: -6px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .air-jam-av:first-child { margin-left: 0; }
 
-  .topbar-search:hover {
-    background: rgba(255, 255, 255, 0.09);
-    color: rgba(255, 255, 255, 0.85);
+  .air-profile-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px 0 5px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    max-width: 150px;
+  }
+  .air-profile-pill img {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .air-profile-pill span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .content-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 6px 24px 22px;
+    padding: 16px 28px 24px;
   }
 
   .dw-hud {

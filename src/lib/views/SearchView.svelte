@@ -26,6 +26,26 @@
   let searchSeq = 0;
   let liveTimer: ReturnType<typeof setTimeout> | null = null;
   let hintsDismissed = $state(false);
+  let lastSyncedGlobal = '';
+
+  $effect(() => {
+    const gq = player.globalSearchQuery;
+    if (gq === lastSyncedGlobal) return;
+    lastSyncedGlobal = gq;
+    if (gq !== query) {
+      query = gq;
+      hintsDismissed = false;
+      if (liveTimer) clearTimeout(liveTimer);
+      const q = gq.trim();
+      if (!q) {
+        clearSearch();
+      } else if (q.length >= 2) {
+        liveTimer = setTimeout(() => {
+          void doSearch(undefined, false);
+        }, 250);
+      }
+    }
+  });
 
   const liveSuggestions = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -78,6 +98,8 @@
 
   function clearSearch() {
     query = '';
+    lastSyncedGlobal = '';
+    player.globalSearchQuery = '';
     ymTracks = [];
     scTracks = [];
     spTracks = [];
@@ -184,6 +206,8 @@
       placeholder="Поиск по Яндекс Музыке, Spotify и SoundCloud..."
       oninput={() => {
         hintsDismissed = false;
+        lastSyncedGlobal = query;
+        player.globalSearchQuery = query;
         if (liveTimer) clearTimeout(liveTimer);
         const q = query.trim();
         if (!q) {
@@ -193,7 +217,7 @@
         if (q.length >= 2) {
           liveTimer = setTimeout(() => {
             void doSearch(undefined, false);
-          }, 280);
+          }, 250);
         }
       }}
       onkeydown={(e) => {

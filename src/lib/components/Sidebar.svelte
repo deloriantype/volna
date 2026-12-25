@@ -18,23 +18,38 @@
   );
   const showYmPins = $derived(ymPinnedArtists.length > 0 || !!player.settings?.yandex_token);
   const showScPins = $derived(player.scPinnedArtists.length > 0 || !!player.scAccount);
+
+  const quickArtists = $derived.by(() => {
+    const out: { id: string; name: string; cover_url?: string; source: 'yandex' | 'spotify' | 'soundcloud' }[] = [];
+    const seen = new Set<string>();
+    for (const a of ymPinnedArtists) {
+      const k = `yandex:${a.id}`;
+      if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'yandex' }); }
+    }
+    for (const a of player.spPinnedArtists) {
+      const k = `spotify:${a.id}`;
+      if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'spotify' }); }
+    }
+    for (const a of player.scPinnedArtists) {
+      const k = `soundcloud:${a.id}`;
+      if (!seen.has(k)) { seen.add(k); out.push({ ...a, source: 'soundcloud' }); }
+    }
+    return out.slice(0, 12);
+  });
 </script>
 
 <aside class="sidebar NavbarDesktop_root">
   <div class="brand" data-tauri-drag-region role="presentation">
-    <img class="air-wordmark" src="/brand/wordmark-dark.jpg" alt="Volna" draggable="false" />
+    <img
+      class="air-wordmark"
+      class:light={player.airTheme === 'light'}
+      src={player.airTheme === 'light' ? '/brand/wordmark-light.jpg' : '/brand/wordmark-dark.jpg'}
+      alt="Volna"
+      draggable="false"
+    />
   </div>
 
   <nav class="nav-list">
-    <button
-      class="nav-item"
-      class:active={player.activeTab === 'search'}
-      aria-current={player.activeTab === 'search' ? 'page' : undefined}
-      onclick={() => player.navigate('search')}
-    >
-      <Search size={18} />
-      <span>Поиск</span>
-    </button>
     <button
       class="nav-item"
       class:active={player.activeTab === 'wave'}
@@ -43,6 +58,15 @@
     >
       <Home size={18} />
       <span>Главная</span>
+    </button>
+    <button
+      class="nav-item"
+      class:active={player.activeTab === 'search'}
+      aria-current={player.activeTab === 'search' ? 'page' : undefined}
+      onclick={() => player.navigate('search')}
+    >
+      <Search size={18} />
+      <span>Поиск</span>
     </button>
     <button
       class="nav-item"
@@ -90,6 +114,7 @@
   <div class="divider"></div>
 
   <div class="sidebar-scroll">
+    <div class="sec-label">Моя полка</div>
     <button
       class="pl-row"
       class:active={player.activeTab === 'collection' && player.collectionSubTab === 'liked_ym' && !player.selectedPlaylist}
@@ -119,8 +144,41 @@
       <span class="pl-name">Spotify Лайки</span>
     </button>
 
-    <div class="sec-label" style="margin-top:8px">Закреплённые артисты</div>
-    {#if showSpPins || showYmPins || showScPins}
+    {#each player.customPlaylists.slice(0, 6) as pl (pl.id)}
+      <button
+        class="pl-row"
+        class:active={player.activeTab === 'collection' && player.collectionSubTab === 'playlists'}
+        onclick={() => player.openCollection('playlists')}
+      >
+        {#if pl.cover_url || pl.tracks[0]?.cover_url}
+          <img class="pl-mini-img" src={thumbCover(pl.cover_url || pl.tracks[0]?.cover_url || '', 100)} alt="" />
+        {:else}
+          <span class="pl-mini"><Disc size={13} /></span>
+        {/if}
+        <span class="pl-name">{pl.title}</span>
+      </button>
+    {/each}
+
+    <div class="sec-label" style="margin-top:10px">Артисты</div>
+    {#if quickArtists.length > 0}
+      <div class="air-artist-faces">
+        {#each quickArtists as artist (`${artist.source}:${artist.id}`)}
+          <button
+            type="button"
+            class="air-face-btn"
+            class:active={player.activeTab === 'artist' && player.selectedArtist?.source === artist.source && player.selectedArtist?.id === artist.id}
+            title={artist.name}
+            onclick={() => player.openArtist(artist.source, artist.id)}
+          >
+            {#if artist.cover_url}
+              <img src={thumbCover(artist.cover_url, 100)} alt={artist.name} loading="lazy" />
+            {:else}
+              <span>{artist.name.slice(0, 1).toUpperCase()}</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+    {:else if showSpPins || showYmPins || showScPins}
       {#if showSpPins}
         <button
           class="pin-group"
@@ -315,12 +373,11 @@
 
 <style>
   .sidebar {
-    width: 238px;
+    width: 236px;
     flex-shrink: 0;
     border-radius: 0;
-    border-right: 1px solid rgba(255, 255, 255, 0.07);
-    background: rgba(14, 14, 20, 0.54);
-    backdrop-filter: blur(36px) saturate(1.9);
+    border-right: 1px solid var(--line);
+    background: var(--bg);
     padding: 36px 12px 14px;
     display: flex;
     flex-direction: column;
@@ -332,74 +389,33 @@
   .brand {
     display: flex;
     align-items: center;
-    padding: 4px 10px 8px;
+    justify-content: flex-start;
+    padding: 2px 8px 6px;
     flex-shrink: 0;
   }
 
   .air-wordmark {
-    height: 30px;
+    height: 36px;
     width: auto;
-    max-width: 132px;
+    max-width: 164px;
     object-fit: contain;
     display: block;
     mix-blend-mode: lighten;
-    filter: drop-shadow(0 6px 16px rgba(var(--dw-a), 0.35));
-    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    filter: drop-shadow(0 6px 18px rgba(108, 134, 255, 0.3));
+    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease;
+  }
+
+  .air-wordmark.light {
+    mix-blend-mode: multiply;
+    filter: drop-shadow(0 4px 12px rgba(22, 44, 255, 0.14));
   }
 
   .air-wordmark:hover {
     transform: scale(1.03);
   }
 
-  .logo-box {
-    position: relative;
-    width: 42px;
-    height: 42px;
-    flex-shrink: 0;
-    filter: drop-shadow(0 6px 14px rgba(var(--dw-a), 0.55));
-    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .logo-box:hover {
-    transform: rotate(-8deg) scale(1.08);
-  }
-
-  .logo {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  .lw {
-    fill: none;
-    stroke: #fff;
-    stroke-width: 2.2;
-    stroke-linecap: round;
-    opacity: 0.95;
-    animation: lwDrift 3.4s linear infinite;
-  }
-  .lw2 { opacity: 0.55; animation-duration: 4.6s; animation-direction: reverse; }
-  .lw3 { opacity: 0.35; animation-duration: 5.8s; }
-  @keyframes lwDrift { to { transform: translateX(-24px); } }
-
-  .brand-copy {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .brand-name {
-    font-size: 21px;
-    font-weight: 900;
-    letter-spacing: -0.03em;
-    line-height: 1;
-    color: #fff;
-  }
-
-  .brand-name.tinted {
-    background: linear-gradient(95deg, #fff 20%, rgb(var(--dw-b)) 70%, rgb(var(--dw-c)) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+  .air-wordmark:hover {
+    transform: scale(1.03);
   }
 
   .nav-list {
@@ -410,6 +426,7 @@
   }
 
   .nav-item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 11px;
@@ -418,8 +435,8 @@
     border: none;
     border-radius: 12px;
     background: transparent;
-    color: rgba(255, 255, 255, 0.72);
-    font-size: 14px;
+    color: var(--muted);
+    font-size: 13.5px;
     font-weight: 600;
     font-family: inherit;
     cursor: pointer;
@@ -428,19 +445,30 @@
   }
 
   .nav-item:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: #fff;
+    background: var(--glass);
+    color: var(--ink);
   }
 
   .nav-item.active {
-    background: rgba(var(--dw-b), 0.2);
-    color: #fff;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 18px -6px rgba(var(--dw-b), 0.55);
+    background: rgba(130, 154, 255, 0.13);
+    color: var(--accent-bright);
+  }
+
+  .nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 22%;
+    bottom: 22%;
+    width: 3px;
+    border-radius: 99px;
+    background: var(--accent-bright);
+    box-shadow: 0 0 10px var(--accent-bright);
   }
 
   .divider {
     height: 1px;
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--line);
     margin: 2px 6px;
     flex-shrink: 0;
   }
@@ -460,8 +488,53 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.07em;
-    color: rgba(255, 255, 255, 0.38);
+    color: var(--muted);
     padding: 4px 10px;
+  }
+
+  .pl-mini-img {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .air-artist-faces {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 4px 10px 8px;
+  }
+
+  .air-face-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
+    padding: 0;
+    overflow: hidden;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    transition: transform 0.16s ease, border-color 0.16s ease;
+  }
+
+  .air-face-btn:hover,
+  .air-face-btn.active {
+    transform: translateY(-2px) scale(1.06);
+    border-color: var(--accent-bright);
+  }
+
+  .air-face-btn img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .pin-group {
@@ -549,7 +622,7 @@
     border: none;
     border-radius: 10px;
     background: transparent;
-    color: rgba(255, 255, 255, 0.76);
+    color: var(--muted);
     font-size: 13px;
     font-weight: 500;
     font-family: inherit;
@@ -559,13 +632,13 @@
   }
 
   .pl-row:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: #fff;
+    background: var(--glass);
+    color: var(--ink);
   }
 
   .pl-row.active {
-    background: rgba(255, 255, 255, 0.13);
-    color: #fff;
+    background: rgba(130, 154, 255, 0.13);
+    color: var(--accent-bright);
   }
 
   .pl-mini {
@@ -663,17 +736,17 @@
     border: none;
     padding: 8px 9px;
     border-radius: 12px;
-    background: rgba(0, 0, 0, 0.24);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--glass);
+    border: 1px solid var(--line);
     font-size: 12px;
     font-family: inherit;
-    color: rgba(255, 255, 255, 0.78);
+    color: var(--ink);
     cursor: pointer;
     text-align: left;
   }
 
   .account-pill:hover {
-    background: rgba(255, 255, 255, 0.09);
+    background: var(--surface-hover);
   }
 
   .acc-dots {
@@ -722,24 +795,24 @@
     width: 100%;
     padding: 7px 11px;
     border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--glass);
+    border: 1px solid var(--line);
     font-size: 12px;
     font-family: inherit;
-    color: rgba(255, 255, 255, 0.72);
+    color: var(--muted);
     cursor: pointer;
     text-align: left;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   }
 
   .dpi-pill:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.09);
-    color: #fff;
+    background: var(--surface-hover);
+    color: var(--ink);
   }
 
   .dpi-pill.on {
     border-color: rgba(48, 209, 88, 0.35);
-    color: #fff;
+    color: var(--ink);
   }
 
   .dpi-pill:disabled {
@@ -790,15 +863,15 @@
     width: 100%;
     padding: 8px 10px;
     border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.05);
-    color: #fff;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
     text-align: left;
     cursor: pointer;
     margin-bottom: 6px;
   }
   .cloud-mini-card:hover {
-    background: rgba(255, 255, 255, 0.09);
+    background: var(--surface-hover);
   }
   .cmc-name {
     font-size: 12px;
@@ -809,7 +882,7 @@
   }
   .cmc-sub {
     font-size: 10.5px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--muted);
   }
   .sb-unread {
     margin-left: auto;

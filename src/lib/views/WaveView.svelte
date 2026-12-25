@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Play, Pause, RefreshCw, LogIn, Flame, Disc } from 'lucide-svelte';
+  import { Play, Pause, RefreshCw, LogIn, Flame, Disc, SkipForward } from 'lucide-svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { player, formatTime, type Track, type LandingData, type Playlist } from '../stores/player.svelte';
 
@@ -135,13 +135,33 @@
 
   const isPlayingWave = $derived(player.isPlaying && player.isWaveMode);
 
-  const stackCovers = $derived.by(() => ({
-    t1: waveTracks[0] ?? null,
-    t2: waveTracks[1] ?? null,
-    t3: waveTracks[2] ?? null,
-    t4: waveTracks[3] ?? null,
-    t5: waveTracks[4] ?? null,
-  }));
+  const stackCovers = $derived.by(() => {
+    const pool: Track[] = [];
+    const seen = new Set<string>();
+    const push = (t: Track | null | undefined) => {
+      if (!t || !t.cover_url) return;
+      const k = `${t.source}:${t.id}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      pool.push(t);
+    };
+    if (player.isWaveMode && player.currentTrack) push(player.currentTrack);
+    for (const t of waveTracks) push(t);
+    for (const t of recentTracks) push(t);
+    for (const t of landing?.chart_tracks ?? []) push(t);
+    for (const t of spChart) push(t);
+    return {
+      t1: pool[0] ?? waveTracks[0] ?? null,
+      t2: pool[1] ?? null,
+      t3: pool[2] ?? null,
+      t4: pool[3] ?? null,
+      t5: pool[4] ?? null,
+    };
+  });
+
+  const heroTrack = $derived(
+    (player.isWaveMode && player.currentTrack) ? player.currentTrack : stackCovers.t1
+  );
 
   async function loadWave(
     autoPlay = false,
@@ -308,62 +328,61 @@
 </script>
 
 <div class="wave-view">
-  <section class="hero VibeBlock_">
+  <section class="air-hero VibeBlock_" class:playing={player.isPlaying}>
     <canvas bind:this={waveCanvas} data-test-id="VIBE_ANIMATION" class="wave-canvas VibeBlock_vibeAnimation" aria-hidden="true"></canvas>
-    {#if stackCovers.t1?.cover_url}
-      <div class="hero-bg">
-        <img src={stackCovers.t1.cover_url} alt="" />
-      </div>
-    {/if}
 
-    <div class="hero-text">
-      <div class="hero-top-meta">
-        <div class="hero-kicker">✦ ПЕРСОНАЛЬНЫЙ ПОТОК</div>
-        <span class="hero-live">
-          <i class="live-dot"></i>
-          LIVE FFT {player.isPlaying ? `· ${Math.round(bass * 100)}% BASS` : ''}
-        </span>
+    <div class="air-hero-left">
+      <div class="air-eq" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i>
       </div>
 
-      <h1 class="hero-h1">Моя волна</h1>
-      <p class="hero-sub">Бесконечный поток ЯМ + SoundCloud + Spotify, который дышит в такт твоему басу</p>
+      <h1 class="air-hero-h1">
+        {player.isWaveMode && heroTrack ? heroTrack.title : 'Моя волна'}
+      </h1>
+      {#if player.isWaveMode && heroTrack}
+        <button
+          type="button"
+          class="air-hero-artist"
+          onclick={() => {
+            const art = heroTrack.artists[0];
+            if (art?.id) player.openArtist(heroTrack.source, art.id);
+          }}
+        >
+          {heroTrack.artists.map((a) => a.name).join(', ')}
+        </button>
+      {:else}
+        <p class="air-hero-sub">Бесконечный поток ЯМ · SoundCloud · Spotify</p>
+      {/if}
 
-      <div class="seg">
+      <div class="air-sources">
+        <button type="button" class="air-src-pill" class:chosen={mixYm} onclick={() => toggleMixSource('ym')}>
+          <span class="sdot ym"></span> Яндекс
+        </button>
+        <button type="button" class="air-src-pill" class:chosen={mixSp} onclick={() => toggleMixSource('sp')}>
+          <span class="sdot sp"></span> Spotify
+        </button>
+        <button type="button" class="air-src-pill" class:chosen={mixSc} onclick={() => toggleMixSource('sc')}>
+          <span class="sdot sc"></span> SoundCloud
+        </button>
+      </div>
+
+      <div class="air-moods">
         {#each moods as m}
           <button
-            class="seg-btn"
-            class:active={activeMood === m.id}
+            type="button"
+            class="air-mood-pill"
+            class:chosen={activeMood === m.id}
             onclick={() => loadWave(false, m.id)}
           >
             {m.label}
           </button>
         {/each}
-        <button
-          class="seg-btn ym-mix"
-          class:active={mixYm}
-          onclick={() => toggleMixSource('ym')}
-        >
-          ЯМ
-        </button>
-        <button
-          class="seg-btn sc-mix"
-          class:active={mixSc}
-          onclick={() => toggleMixSource('sc')}
-        >
-          SC
-        </button>
-        <button
-          class="seg-btn sp-mix"
-          class:active={mixSp}
-          onclick={() => toggleMixSource('sp')}
-        >
-          Spotify
-        </button>
       </div>
 
-      <div class="hero-actions">
+      <div class="air-hero-actions">
         <button
-          class="cta"
+          type="button"
+          class="air-primary-cta"
           onclick={() => {
             if (isPlayingWave) {
               player.togglePlay();
@@ -377,83 +396,94 @@
           disabled={loading}
         >
           {#if isPlayingWave}
-            <Pause size={16} fill="currentColor" />
+            <Pause size={17} fill="currentColor" />
             <span>Пауза</span>
           {:else}
-            <Play size={16} fill="currentColor" />
+            <Play size={17} fill="currentColor" />
             <span>{loading ? 'Загрузка...' : 'Слушать волну'}</span>
           {/if}
         </button>
 
-        <button class="ghost-circle" onclick={() => loadWave(false)} title="Перемешать поток">
-          <RefreshCw size={16} />
+        <button
+          type="button"
+          class="air-round-btn"
+          onclick={() => player.next()}
+          title="Следующий трек"
+        >
+          <SkipForward size={16} />
         </button>
 
-        {#if stackCovers.t1}
-          <span class="hero-hint">В волне: {stackCovers.t1.title} — {stackCovers.t1.artists.map((a) => a.name).join(', ')}</span>
-        {/if}
+        <button
+          type="button"
+          class="air-round-btn"
+          onclick={() => loadWave(false)}
+          title="Обновить поток"
+        >
+          <RefreshCw size={16} />
+        </button>
       </div>
     </div>
 
     {#if stackCovers.t1}
       <div
-        class="hero-stack hero-fan-5"
+        id="air-fan"
+        class="air-fan"
         data-cover-tilt
-        style="transform: scale({1 + bass * 0.045});"
+        style="transform: scale({1 + bass * 0.035});"
       >
         {#if stackCovers.t5}
           <button
             type="button"
-            class="stack-card sc5"
+            class="jewel-case jc5"
             onclick={() => stackCovers.t5 && player.playTrack(stackCovers.t5, waveTracks, 4, true)}
-            title={stackCovers.t5.title}
+            title={`${stackCovers.t5.title} — ${stackCovers.t5.artists.map((a) => a.name).join(', ')}`}
           >
-            {#if stackCovers.t5.cover_url}<img src={stackCovers.t5.cover_url} alt="" />{/if}
+            <i>{#if stackCovers.t5.cover_url}<img src={stackCovers.t5.cover_url} alt="" />{/if}</i>
           </button>
         {/if}
         {#if stackCovers.t4}
           <button
             type="button"
-            class="stack-card sc4"
+            class="jewel-case jc4"
             onclick={() => stackCovers.t4 && player.playTrack(stackCovers.t4, waveTracks, 3, true)}
-            title={stackCovers.t4.title}
+            title={`${stackCovers.t4.title} — ${stackCovers.t4.artists.map((a) => a.name).join(', ')}`}
           >
-            {#if stackCovers.t4.cover_url}<img src={stackCovers.t4.cover_url} alt="" />{/if}
+            <i>{#if stackCovers.t4.cover_url}<img src={stackCovers.t4.cover_url} alt="" />{/if}</i>
           </button>
         {/if}
         {#if stackCovers.t3}
           <button
             type="button"
-            class="stack-card sc3"
+            class="jewel-case jc3"
             onclick={() => stackCovers.t3 && player.playTrack(stackCovers.t3, waveTracks, 2, true)}
-            title={stackCovers.t3.title}
+            title={`${stackCovers.t3.title} — ${stackCovers.t3.artists.map((a) => a.name).join(', ')}`}
           >
-            {#if stackCovers.t3.cover_url}<img src={stackCovers.t3.cover_url} alt="" />{/if}
+            <i>{#if stackCovers.t3.cover_url}<img src={stackCovers.t3.cover_url} alt="" />{/if}</i>
           </button>
         {/if}
         {#if stackCovers.t2}
           <button
             type="button"
-            class="stack-card sc2"
+            class="jewel-case jc2"
             onclick={() => stackCovers.t2 && player.playTrack(stackCovers.t2, waveTracks, 1, true)}
-            title={stackCovers.t2.title}
+            title={`${stackCovers.t2.title} — ${stackCovers.t2.artists.map((a) => a.name).join(', ')}`}
           >
-            {#if stackCovers.t2.cover_url}<img src={stackCovers.t2.cover_url} alt="" />{/if}
+            <i>{#if stackCovers.t2.cover_url}<img src={stackCovers.t2.cover_url} alt="" />{/if}</i>
           </button>
         {/if}
         <button
           type="button"
-          class="stack-card sc1"
+          class="jewel-case jc1"
           onclick={launchWaveFromStack}
-          title="Нажми, чтобы включить волну"
+          title="Включить волну"
         >
           <span class="cd-peek" aria-hidden="true"></span>
-          {#if stackCovers.t1.cover_url}
-            <img src={stackCovers.t1.cover_url} alt={stackCovers.t1.title} />
-          {/if}
-          <span class="stack-play"><Play size={16} fill="currentColor" style="margin-left:2px" /></span>
+          <i>
+            {#if stackCovers.t1.cover_url}
+              <img src={stackCovers.t1.cover_url} alt={stackCovers.t1.title} />
+            {/if}
+          </i>
         </button>
-        <div class="stack-badge">ON AIR</div>
       </div>
     {/if}
   </section>
@@ -469,16 +499,16 @@
       <div class="sec-head">
         <h2>Недавно слушали</h2>
       </div>
-      <div class="h-scroll">
+      <div class="air-cards">
         {#each recentTracks.slice(0, 12) as t, i}
-          <button class="sq-card recent" onclick={() => player.playTrack(t, recentTracks, i)}>
-            <div class="sq-cov">
+          <button class="air-tile" onclick={() => player.playTrack(t, recentTracks, i)}>
+            <div class="air-tile-cov">
               {#if t.cover_url}
                 <img src={t.cover_url} alt={t.title} loading="lazy" />
               {:else}
                 <div class="sq-empty">♪</div>
               {/if}
-              <div class="sq-play"><Play size={18} fill="currentColor" /></div>
+              <div class="air-tile-play"><Play size={16} fill="currentColor" /></div>
             </div>
             <div class="sq-title">{t.title}</div>
             <div class="sq-sub">{t.artists.map((a) => a.name).join(', ')}</div>
@@ -512,31 +542,32 @@
         <span class="sec-sub">Персональные подборки</span>
       </div>
       {#if forYouLoading}
-        <div class="h-scroll">
-          {#each Array(5) as _}
-            <div class="sq-card skel" aria-hidden="true">
-              <div class="sq-cov skel-box"></div>
-              <div class="skel-line"></div>
-              <div class="skel-line short"></div>
+        <div class="air-mixes">
+          {#each Array(3) as _}
+            <div class="air-mix skel" aria-hidden="true">
+              <div class="air-mix-cov skel-box"></div>
+              <div class="air-mix-meta"><div class="skel-line"></div><div class="skel-line short"></div></div>
             </div>
           {/each}
         </div>
       {:else if forYouError}
         <div class="fy-empty">{forYouError}</div>
       {:else if forYouPlaylists.length > 0}
-        <div class="h-scroll">
-          {#each forYouPlaylists as pl (pl.id)}
-            <button class="sq-card" onclick={() => player.openPlaylist(pl)}>
-              <div class="sq-cov">
+        <div class="air-mixes">
+          {#each forYouPlaylists.slice(0, 9) as pl (pl.id)}
+            <button class="air-mix" onclick={() => player.openPlaylist(pl)}>
+              <div class="air-mix-cov">
                 {#if pl.cover_url}
                   <img src={pl.cover_url} alt={pl.title} loading="lazy" />
                 {:else}
                   <div class="sq-empty">♫</div>
                 {/if}
-                <div class="sq-play"><Play size={18} fill="currentColor" /></div>
               </div>
-              <div class="sq-title">{pl.title}</div>
-              <div class="sq-sub">{pl.track_count > 0 ? `${pl.track_count} треков` : 'Подборка'}</div>
+              <div class="air-mix-meta">
+                <div class="sq-title">{pl.title}</div>
+                <div class="sq-sub">{pl.track_count > 0 ? `${pl.track_count} треков` : 'Персональный микс'}</div>
+              </div>
+              <span class="air-mix-play"><Play size={14} fill="currentColor" /></span>
             </button>
           {/each}
         </div>
@@ -552,16 +583,16 @@
         <h2><Disc size={18} /> Новые релизы</h2>
         <span class="sec-sub">Клик открывает альбом</span>
       </div>
-      <div class="h-scroll">
+      <div class="air-cards">
         {#each landing.new_releases.slice(0, 12) as al}
-          <button class="sq-card" onclick={() => player.openAlbum(al.id)}>
-            <div class="sq-cov">
+          <button class="air-tile" onclick={() => player.openAlbum(al.id)}>
+            <div class="air-tile-cov">
               {#if al.cover_url}
                 <img src={al.cover_url} alt={al.title} loading="lazy" />
               {:else}
                 <div class="sq-empty">♪</div>
               {/if}
-              <div class="sq-play"><Play size={18} fill="currentColor" /></div>
+              <div class="air-tile-play"><Play size={16} fill="currentColor" /></div>
             </div>
             <div class="sq-title">{al.title}</div>
             <div class="sq-sub">{al.artist_name ?? (al.year ? String(al.year) : '')}</div>
@@ -579,14 +610,14 @@
             <div class="sec-head">
               <h2><Flame size={18} /> Чарт Яндекс Музыки</h2>
             </div>
-            <div class="chart-grid">
+            <div class="chart-grid air-chart-2col">
               {#each landing.chart_tracks.slice(0, 10) as track, i}
                 <button
                   class="chart-row"
                   class:active={player.currentTrack?.id === track.id}
                   onclick={() => player.playTrack(track, landing?.chart_tracks ?? [], i)}
                 >
-                  <span class="chart-pos">{i + 1}</span>
+                  <span class="chart-pos">{String(i + 1).padStart(2, '0')}</span>
                   <div class="chart-cov">
                     {#if track.cover_url}
                       <img src={track.cover_url} alt={track.title} loading="lazy" />
@@ -613,14 +644,14 @@
               <div class="sec-head">
                 <h2><Disc size={18} /> Чарт Spotify</h2>
               </div>
-              <div class="chart-grid">
+              <div class="chart-grid air-chart-2col">
                 {#each spChart as track, i}
                   <button
                     class="chart-row"
                     class:active={player.currentTrack?.id === track.id}
                     onclick={() => player.playTrack(track, spChart, i)}
                   >
-                    <span class="chart-pos">{i + 1}</span>
+                    <span class="chart-pos">{String(i + 1).padStart(2, '0')}</span>
                     <div class="chart-cov">
                       {#if track.cover_url}
                         <img src={track.cover_url} alt={track.title} loading="lazy" />
@@ -648,31 +679,33 @@
   .wave-view {
     display: flex;
     flex-direction: column;
-    gap: 26px;
+    gap: 28px;
   }
 
-  /* Hero макета: живые волны + веер из 3 обложек */
-  .hero {
+  /* ── Full-Bleed Studio Hero Stage ── */
+  .air-hero {
     position: relative;
     overflow: hidden;
-    border-radius: 28px;
-    padding: 28px 34px;
+    margin: -16px -28px 2px;
+    min-height: 356px;
+    padding: 32px 38px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 28px;
-    min-height: 268px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid var(--line);
+    background:
+      linear-gradient(to bottom, transparent 81%, rgba(255, 255, 255, 0.06) 82%, var(--bg) 100%),
+      radial-gradient(ellipse at 68% 82%, rgba(40, 62, 148, 0.56), transparent 52%),
+      linear-gradient(120deg, #030304 20%, #101015 58%, #030304);
   }
 
-  .hero::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background: linear-gradient(95deg, rgba(13, 13, 22, 0.72) 16%, transparent 78%);
-    pointer-events: none;
+  :global(html[data-air-theme="light"]) .air-hero {
+    background:
+      linear-gradient(180deg, transparent 81%, rgba(135, 130, 145, 0.16) 83%, transparent),
+      linear-gradient(34deg, rgba(221, 217, 222, 0.4), transparent 28%, rgba(255, 255, 255, 0.6) 32%, transparent 38%, rgba(255, 255, 255, 0.5) 41%, transparent 50%),
+      radial-gradient(ellipse at 68% 96%, rgba(187, 193, 255, 0.55), transparent 52%),
+      #ebe8e7;
   }
 
   .wave-canvas {
@@ -680,318 +713,305 @@
     inset: 0;
     width: 100%;
     height: 100%;
-    z-index: 1;
     pointer-events: none;
+    z-index: 1;
+    opacity: 0.55;
   }
 
-  .hero-bg {
-    position: absolute;
-    inset: -30px;
-    z-index: 0;
-  }
-
-  .hero-bg img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: blur(54px) saturate(1.6);
-    opacity: 0.45;
-    transform: scale(1.22);
-  }
-
-  .hero-text,
-  .hero-stack {
+  .air-hero-left {
     position: relative;
-    z-index: 2;
-  }
-
-  .hero-text {
-    flex: 1;
+    z-index: 6;
+    max-width: 440px;
     min-width: 0;
   }
 
-  .hero-top-meta {
+  .air-eq {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    align-items: flex-end;
+    gap: 4px;
+    height: 22px;
+    margin-bottom: 12px;
+  }
+  .air-eq i {
+    display: block;
+    width: 4px;
+    border-radius: 99px;
+    background: var(--accent-bright);
+    height: 40%;
+  }
+  .air-eq i:nth-child(even) { height: 74%; animation-delay: -0.22s; }
+  .air-eq i:nth-child(3) { height: 100%; animation-delay: -0.4s; }
+  .air-hero.playing .air-eq i {
+    animation: airEqBounce 0.54s ease-in-out infinite alternate;
+  }
+  @keyframes airEqBounce {
+    to { height: 20%; }
+  }
+
+  .air-hero-h1 {
+    font-size: clamp(30px, 3vw, 44px);
+    font-weight: 780;
+    letter-spacing: -0.055em;
+    line-height: 1.08;
+    color: var(--ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .air-hero-artist {
+    display: inline-block;
+    margin-top: 6px;
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--muted);
+    font-size: 14.5px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .air-hero-artist:hover {
+    color: var(--accent-bright);
+  }
+
+  .air-hero-sub {
+    margin-top: 8px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  .air-sources,
+  .air-moods {
+    display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .air-moods {
+    margin-top: 8px;
   }
 
-  .hero-kicker {
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    color: rgb(var(--dw-b));
-  }
-
-  .hero-live {
+  .air-src-pill,
+  .air-mood-pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 10px;
-    border-radius: 99px;
-    font-family: monospace;
-    font-size: 10px;
-    font-weight: 700;
-    color: rgba(255, 255, 255, 0.72);
-    background: rgba(0, 0, 0, 0.34);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-  }
-
-  .live-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #22c55e;
-    box-shadow: 0 0 8px #22c55e;
-    animation: liveBlink 1.5s infinite;
-  }
-  @keyframes liveBlink { 50% { opacity: 0.35; } }
-
-  .hero-h1 {
-    font-size: 44px;
-    font-weight: 900;
-    letter-spacing: -0.035em;
-    line-height: 1.04;
-    margin-top: 8px;
-  }
-
-  .hero-sub {
-    font-size: 13.5px;
-    color: rgba(255, 255, 255, 0.65);
-    margin-top: 8px;
-    max-width: 470px;
-  }
-
-  .seg {
-    display: inline-flex;
-    gap: 3px;
-    padding: 4px;
-    margin-top: 15px;
-    border-radius: 99px;
-    background: rgba(0, 0, 0, 0.34);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    flex-wrap: wrap;
-  }
-
-  .seg-btn {
-    padding: 6px 14px;
-    border: none;
-    border-radius: 99px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.68);
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--muted);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     font-family: inherit;
     cursor: pointer;
-    transition: background-color 0.2s ease, color 0.2s ease;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  }
+  .air-src-pill:hover,
+  .air-mood-pill:hover {
+    color: var(--ink);
+    border-color: rgba(130, 154, 255, 0.35);
+  }
+  .air-src-pill.chosen,
+  .air-mood-pill.chosen {
+    background: rgba(100, 123, 255, 0.18);
+    border-color: rgba(121, 148, 255, 0.55);
+    color: var(--accent-bright);
   }
 
-  .seg-btn:hover {
-    color: #fff;
+  .sdot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
   }
+  .sdot.ym { background: #ffcc00; }
+  .sdot.sp { background: #1db954; }
+  .sdot.sc { background: #ff5500; }
 
-  .seg-btn.active {
-    background: #fff;
-    color: #0a0b10;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-  }
-
-  .seg-btn.ym-mix.active {
-    background: #ffcc00;
-    color: #111;
-  }
-
-  .seg-btn.sc-mix.active {
-    background: #ff5500;
-    color: #fff;
-  }
-
-  .seg-btn.sp-mix.active {
-    background: #1db954;
-    color: #fff;
-  }
-
-  .hero-actions {
+  .air-hero-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin-top: 16px;
-    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
   }
 
-  .cta {
+  .air-primary-cta {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 11px 24px;
+    gap: 9px;
+    height: 44px;
+    padding: 0 22px;
     border: none;
-    border-radius: 99px;
-    background: #fff;
-    color: #0a0b10;
-    font-weight: 800;
-    font-size: 13.5px;
+    border-radius: 13px;
+    background: linear-gradient(#526eff, #182cff);
+    box-shadow:
+      inset 0 1px 2px rgba(255, 255, 255, 0.58),
+      0 4px 20px rgba(41, 71, 255, 0.38);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
     font-family: inherit;
     cursor: pointer;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
-    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: filter 0.16s ease, transform 0.14s ease;
+  }
+  .air-primary-cta:hover:not(:disabled) {
+    filter: brightness(1.14);
+    transform: translateY(-1px);
+  }
+  .air-primary-cta:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .air-primary-cta:disabled {
+    opacity: 0.65;
+    cursor: wait;
   }
 
-  .cta:hover:not(:disabled) {
-    transform: scale(1.05) translateY(-1px);
-  }
-
-  .ghost-circle {
-    width: 40px;
-    height: 40px;
+  .air-round-btn {
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.08);
-    color: #fff;
+    border: 1px solid var(--line);
+    background: var(--glass);
+    color: var(--ink);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25), 0 4px 12px rgba(0, 0, 0, 0.18);
+    transition: transform 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  }
+  .air-round-btn:hover {
+    border-color: var(--accent-bright);
+    color: var(--accent-bright);
+    transform: translateY(-1px);
   }
 
-  .ghost-circle:hover {
-    transform: rotate(180deg) scale(1.08);
-    background: rgba(255, 255, 255, 0.16);
-  }
-
-  .hero-hint {
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.58);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 280px;
-  }
-
-  /* Интерактивный 3D-веер из 5 jewel-case обложек (Volna Air) */
-  .hero-stack {
+  /* ── 5-Card 3D Jewel-Case Carousel ── */
+  .air-fan {
     position: relative;
-    width: 310px;
-    height: 204px;
+    width: 470px;
+    max-width: 48%;
+    height: 292px;
     flex-shrink: 0;
-    perspective: 1200px;
+    z-index: 4;
     transition: transform 0.08s linear;
   }
 
-  .stack-card {
+  .jewel-case {
     position: absolute;
-    width: 158px;
-    height: 158px;
-    border-radius: 14px;
-    padding: 4px 4px 4px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.38);
-    background: linear-gradient(125deg, rgba(255, 255, 255, 0.28), rgba(40, 42, 54, 0.65) 45%, rgba(255, 255, 255, 0.16));
-    box-shadow: inset 0 0 0 1.5px rgba(14, 14, 20, 0.72), 0 22px 46px -12px rgba(0, 0, 0, 0.72);
+    width: 214px;
+    aspect-ratio: 1.15;
+    left: 50%;
+    bottom: 24px;
+    margin-left: -107px;
+    padding: 6px 8px 7px 24px;
+    background: linear-gradient(130deg, rgba(255, 255, 255, 0.58), rgba(166, 164, 177, 0.35) 28%, rgba(255, 255, 255, 0.55) 60%, rgba(119, 118, 129, 0.58));
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    border-radius: 5px;
+    box-shadow:
+      inset 0 0 0 2px rgba(40, 41, 56, 0.85),
+      inset 0 0 0 3px rgba(255, 255, 255, 0.78),
+      0 8px 18px rgba(0, 0, 0, 0.65),
+      0 14px 32px -14px rgba(131, 142, 255, 0.48);
     cursor: pointer;
-    overflow: visible;
-    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, opacity 0.3s ease;
+    -webkit-box-reflect: below 2px linear-gradient(transparent 88%, rgba(0, 0, 0, 0.32));
+    transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.4s ease;
   }
 
-  .stack-card::before {
+  .jewel-case::before,
+  .jewel-case::after {
     content: '';
     position: absolute;
-    left: 3px;
-    top: 6px;
-    bottom: 6px;
-    width: 6px;
-    border-radius: 2px;
-    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.65), rgba(70, 72, 88, 0.5) 2px, rgba(255, 255, 255, 0.3) 3px);
+    pointer-events: none;
+  }
+  .jewel-case::before {
+    inset: 4% auto 4% 2px;
+    width: 12px;
+    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.85), rgba(69, 69, 81, 0.68) 2px, #fff 3px);
+    border: 1px solid rgba(255, 255, 255, 0.75);
+  }
+  .jewel-case::after {
+    inset: 0;
+    background:
+      linear-gradient(127deg, rgba(255, 255, 255, 0.55), transparent 16%, transparent 62%, rgba(255, 255, 255, 0.14) 68%, transparent 78%),
+      linear-gradient(90deg, transparent 9%, rgba(255, 255, 255, 0.55) 9.5%, transparent 10%, transparent 97%, rgba(255, 255, 255, 0.6) 98%, transparent);
   }
 
-  .stack-card img {
+  .jewel-case i {
+    display: block;
     width: 100%;
     height: 100%;
-    border-radius: 8px;
+    overflow: hidden;
+    background: #14141a;
+    box-shadow: 0 0 0 1px rgba(20, 20, 25, 0.55);
+  }
+  .jewel-case i img {
+    width: 100%;
+    height: 100%;
     object-fit: cover;
     display: block;
   }
 
+  .jewel-case.jc1 {
+    z-index: 5;
+    transform: translateX(0) perspective(680px) rotateY(-4deg) scale(1);
+  }
+  .jewel-case.jc1:hover {
+    transform: translateX(0) translateY(-6px) perspective(680px) rotateY(-2deg) scale(1.03);
+  }
+  .jewel-case.jc2 {
+    z-index: 4;
+    transform: translateX(92px) perspective(680px) rotateY(-18deg) scale(0.86);
+    opacity: 0.92;
+  }
+  .jewel-case.jc3 {
+    z-index: 4;
+    transform: translateX(-92px) perspective(680px) rotateY(18deg) scale(0.86);
+    opacity: 0.92;
+  }
+  .jewel-case.jc4 {
+    z-index: 2;
+    transform: translateX(166px) perspective(680px) rotateY(-30deg) scale(0.72);
+    opacity: 0.72;
+  }
+  .jewel-case.jc5 {
+    z-index: 2;
+    transform: translateX(-166px) perspective(680px) rotateY(30deg) scale(0.72);
+    opacity: 0.72;
+  }
+
   .cd-peek {
     position: absolute;
-    right: -34px;
-    top: 11px;
-    width: 136px;
-    height: 136px;
+    top: 8%;
+    right: -32px;
+    width: 152px;
+    height: 152px;
     border-radius: 50%;
     z-index: -1;
     background:
-      repeating-radial-gradient(circle, rgba(255, 255, 255, 0.14) 0 1px, transparent 1.5px 3px),
-      conic-gradient(#877ae3, #fafaff, #68ddf4, #aba0aa, #f4c9ff, #fff, #8a99d2, #88fffc, #e089ff, #fafaff, #877ae3);
-    -webkit-mask-image: radial-gradient(transparent 14%, #000 14.5%);
-    mask-image: radial-gradient(transparent 14%, #000 14.5%);
-    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55), 0 14px 28px rgba(0, 0, 0, 0.5);
-    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      radial-gradient(circle, #0b0c12 0 18%, rgba(255, 255, 255, 0.75) 18.5% 21%, transparent 22%),
+      conic-gradient(from 35deg, #c5d2ff, #ffd0ec, #b5ffe8, #d0d7ff, #ffe9b8, #c5d2ff);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    animation: airCdSpin 10s linear infinite;
+    animation-play-state: paused;
+  }
+  .air-hero.playing .cd-peek {
+    animation-play-state: running;
+  }
+  @keyframes airCdSpin {
+    to { transform: rotate(360deg); }
   }
 
-  .stack-card.sc1 { left: 72px; top: 22px; z-index: 5; transform: translateZ(0) scale(1); }
-  .stack-card.sc2 { left: 16px; top: 22px; z-index: 4; transform: rotateY(28deg) scale(0.86); opacity: 0.9; }
-  .stack-card.sc3 { left: 132px; top: 22px; z-index: 3; transform: rotateY(-28deg) scale(0.86); opacity: 0.85; }
-  .stack-card.sc4 { left: -24px; top: 24px; z-index: 2; transform: rotateY(38deg) scale(0.74); opacity: 0.62; }
-  .stack-card.sc5 { left: 172px; top: 24px; z-index: 1; transform: rotateY(-38deg) scale(0.74); opacity: 0.55; }
-
-  .stack-card.sc1:hover { transform: translateY(-6px) scale(1.05); box-shadow: 0 28px 60px -10px rgba(var(--dw-a), 0.85); }
-  .stack-card.sc1:hover .cd-peek { transform: translateX(10px) rotate(42deg); }
-  .stack-card.sc2:hover { transform: rotateY(16deg) translateX(-10px) scale(0.92); opacity: 1; z-index: 6; }
-  .stack-card.sc3:hover { transform: rotateY(-16deg) translateX(10px) scale(0.92); opacity: 1; z-index: 6; }
-  .stack-card.sc4:hover { transform: rotateY(24deg) translateX(-12px) scale(0.82); opacity: 0.92; z-index: 6; }
-  .stack-card.sc5:hover { transform: rotateY(-24deg) translateX(12px) scale(0.82); opacity: 0.92; z-index: 6; }
-
-  .stack-play {
-    position: absolute;
-    right: 12px;
-    bottom: 12px;
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    background: #fff;
-    color: #0a0b10;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
-    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .hero-stack:hover .stack-play {
-    transform: scale(1.12);
-  }
-
-  .stack-badge {
-    position: absolute;
-    left: 4px;
-    bottom: 8px;
-    z-index: 4;
-    padding: 4px 10px;
-    border-radius: 99px;
-    font-family: monospace;
-    font-size: 10px;
-    font-weight: 800;
-    background: rgba(12, 12, 18, 0.78);
-    color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    backdrop-filter: blur(12px);
-  }
-
-  .notice {
-    padding: 16px 20px;
-    border-radius: 16px;
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
+  /* ── Editorial Shelves ── */
   .section {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
   }
 
   .sec-head {
@@ -1000,12 +1020,24 @@
     justify-content: space-between;
     gap: 12px;
   }
-
   .sec-head-left {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
+  }
+  .sec-head h2 {
+    font-size: 21px;
+    font-weight: 760;
+    letter-spacing: -0.04em;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink);
+  }
+  .sec-sub {
+    font-size: 12px;
+    color: var(--muted);
   }
 
   .fy-pills {
@@ -1013,137 +1045,105 @@
     align-items: center;
     gap: 5px;
   }
-
   .fy-pill {
-    height: 24px;
-    padding: 0 10px;
-    border-radius: 99px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.62);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 11px;
     font-size: 11.5px;
     font-weight: 700;
     font-family: inherit;
+    background: var(--glass);
+    color: var(--muted);
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: all 0.16s ease;
   }
-  .fy-pill:hover:not(:disabled):not(.active) {
-    background: rgba(255, 255, 255, 0.14);
-    color: #fff;
+  .fy-pill:hover:not(:disabled) {
+    color: var(--ink);
+    border-color: var(--accent-bright);
   }
-  .fy-pill.active.p-yandex {
-    background: #ffdb4d;
-    border-color: #ffdb4d;
-    color: #111;
-  }
-  .fy-pill.active.p-spotify {
-    background: #1db954;
-    border-color: #1db954;
-    color: #08120b;
-  }
-  .fy-pill.active.p-soundcloud {
-    background: #fb923c;
-    border-color: #fb923c;
-    color: #180b04;
+  .fy-pill.active {
+    background: rgba(100, 123, 255, 0.2);
+    border-color: rgba(121, 148, 255, 0.6);
+    color: var(--accent-bright);
   }
   .fy-pill:disabled {
-    opacity: 0.34;
+    opacity: 0.36;
     cursor: not-allowed;
   }
-
-  .sq-card.skel {
-    pointer-events: none;
-    cursor: default;
-  }
-  .skel-box {
-    background: rgba(255, 255, 255, 0.07);
-    animation: fyPulse 1.3s ease-in-out infinite;
-  }
-  .skel-line {
-    height: 12px;
-    border-radius: 6px;
-    margin-top: 8px;
-    background: rgba(255, 255, 255, 0.08);
-    animation: fyPulse 1.3s ease-in-out infinite;
-  }
-  .skel-line.short {
-    width: 60%;
-    height: 10px;
-    margin-top: 6px;
-  }
-  @keyframes fyPulse {
-    50% { opacity: 0.45; }
-  }
   .fy-empty {
-    padding: 18px 14px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.58);
     font-size: 13px;
+    color: var(--muted);
+    padding: 12px 2px;
   }
 
-  .sec-head h2 {
-    font-size: 21px;
-    font-weight: 800;
-    letter-spacing: -0.025em;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
+  /* 6-Column Album Cover Shelf */
+  .air-cards {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 18px;
+  }
+  @media (max-width: 1180px) {
+    .air-cards {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 820px) {
+    .air-cards {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
-  .sec-sub {
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.5);
-  }
-
-  .h-scroll {
-    display: flex;
-    gap: 14px;
-    overflow-x: auto;
-    padding: 10px 6px 26px;
-    margin: -6px -4px -18px;
-  }
-
-  .sq-card {
-    width: 168px;
-    flex-shrink: 0;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.05);
-    padding: 10px;
-    border-radius: 20px;
+  .air-tile {
+    border: none;
+    background: none;
+    padding: 0;
     text-align: left;
-    color: #fff;
+    color: inherit;
     font-family: inherit;
     cursor: pointer;
-    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease, background-color 0.2s ease, border-color 0.22s ease;
+    min-width: 0;
   }
 
-  .sq-card.recent {
-    width: 156px;
-  }
-
-  .sq-card:hover {
-    transform: translateY(-4px);
-    background: rgba(255, 255, 255, 0.09);
-    border-color: rgba(var(--dw-a), 0.45);
-    box-shadow: 0 12px 24px -10px rgba(var(--dw-a), 0.45), 0 0 0 1px rgba(var(--dw-a), 0.16);
-  }
-
-  .sq-cov {
+  .air-tile-cov {
     position: relative;
     width: 100%;
-    aspect-ratio: 1;
+    aspect-ratio: 1.08;
     border-radius: 14px;
     overflow: hidden;
-    background: rgba(255, 255, 255, 0.06);
-    margin-bottom: 9px;
+    background: var(--glass);
+    border: 1px solid var(--line);
+    margin-bottom: 8px;
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.24s ease;
   }
-
-  .sq-cov img {
+  .air-tile:hover .air-tile-cov {
+    transform: translateY(-5px);
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.32);
+  }
+  .air-tile-cov img {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
+  }
+  .air-tile-play {
+    position: absolute;
+    right: 9px;
+    bottom: 9px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #fff;
+    color: #111;
+    display: grid;
+    place-items: center;
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+  .air-tile:hover .air-tile-play {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 
   .sq-empty {
@@ -1152,132 +1152,182 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 28px;
-    color: rgba(255, 255, 255, 0.4);
+    font-size: 32px;
+    color: var(--muted);
   }
-
-  .sq-play {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    background: rgba(var(--dw-a), 0.92);
-    color: #fff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    opacity: 0;
-    transform: translateY(6px);
-    transition: opacity 0.16s ease, transform 0.16s ease;
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
-  }
-
-  .sq-card:hover .sq-play {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
   .sq-title {
     font-size: 13.5px;
-    font-weight: 700;
+    font-weight: 650;
+    color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
   .sq-sub {
-    font-size: 11.5px;
-    color: rgba(255, 255, 255, 0.55);
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    margin-top: 2px;
   }
 
+  /* 3-Column Wide Editorial Mix Banners */
+  .air-mixes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 980px) {
+    .air-mixes {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .air-mix {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 14px 8px 8px;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+    min-width: 0;
+    transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  }
+  .air-mix:hover {
+    background: var(--surface-hover);
+    border-color: rgba(130, 154, 255, 0.35);
+    transform: translateY(-2px);
+  }
+  .air-mix-cov {
+    width: 78px;
+    height: 68px;
+    border-radius: 12px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: var(--glass);
+  }
+  .air-mix-cov img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .air-mix-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .air-mix-play {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--glass);
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    opacity: 0;
+    transition: opacity 0.16s ease, background-color 0.16s ease;
+  }
+  .air-mix:hover .air-mix-play {
+    opacity: 1;
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .skel-box { background: var(--glass); animation: skelPulse 1.3s ease-in-out infinite; }
+  .skel-line { height: 12px; border-radius: 6px; width: 82%; background: var(--glass); animation: skelPulse 1.3s ease-in-out infinite; }
+  .skel-line.short { height: 10px; margin-top: 6px; width: 54%; }
+  @keyframes skelPulse { 0%,100%{opacity:0.45} 50%{opacity:0.9} }
+
+  /* ── Charts (2-col Ranked Grid) ── */
   .dual-col {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 22px;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
     align-items: start;
   }
-
   .dual-col.single {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 1fr;
   }
-
-  .dual-col .col {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+  @media (max-width: 1060px) {
+    .dual-col {
+      grid-template-columns: 1fr;
+    }
+  }
+  .col {
     min-width: 0;
   }
 
   .chart-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .dual-col.single .air-chart-2col {
     display: grid;
-    grid-template-columns: 1fr;
-    grid-auto-flow: row;
-    gap: 6px;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 18px;
   }
 
   .chart-row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 7px 11px;
-    border-radius: 14px;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 13px;
     border: 1px solid transparent;
     background: transparent;
-    color: #fff;
+    color: var(--ink);
     font-family: inherit;
-    text-align: left;
     cursor: pointer;
-    transition: background-color 0.16s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    text-align: left;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
   }
-
   .chart-row:hover {
-    background: rgba(255, 255, 255, 0.08);
-    transform: translateX(3px);
+    background: var(--glass);
+    border-color: var(--line);
   }
-
   .chart-row.active {
-    background: rgba(var(--dw-b), 0.18);
-    border-color: rgba(var(--dw-b), 0.4);
+    background: rgba(130, 154, 255, 0.14);
+    border-color: rgba(130, 154, 255, 0.3);
   }
 
   .chart-pos {
-    width: 22px;
-    text-align: center;
+    width: 24px;
     font-size: 13px;
-    font-weight: 700;
-    color: rgba(255, 255, 255, 0.52);
+    font-weight: 800;
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
-
+  .chart-row.active .chart-pos {
+    color: var(--accent-bright);
+  }
   .chart-cov {
-    width: 42px;
-    height: 42px;
-    border-radius: 9px;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
     overflow: hidden;
     flex-shrink: 0;
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--glass);
     display: flex;
     align-items: center;
     justify-content: center;
   }
-
   .chart-cov img {
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
-
   .chart-meta {
     flex: 1;
     min-width: 0;
   }
-
   .chart-title {
     font-size: 13.5px;
     font-weight: 600;
@@ -1285,24 +1335,21 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
   .chart-art {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
   .chart-dur {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
-
-  .list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  .notice {
+    padding: 12px 16px;
+    border-radius: 14px;
+    font-size: 13px;
   }
 </style>

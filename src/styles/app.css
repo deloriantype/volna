@@ -1,12 +1,47 @@
 :root {
-  --dw-a: 138, 99, 179;
-  --dw-b: 80, 160, 255;
-  --dw-c: 255, 90, 160;
-  --glass-blur: 20px;
-  --glass-opacity: 0.45;
+  --bg: #030304;
+  --bg-elevated: #0b0b0e;
+  --surface: #101013;
+  --surface-hover: #18181d;
+  --glass: rgba(255, 255, 255, 0.045);
+  --line: rgba(255, 255, 255, 0.09);
+  --ink: #f7f7fa;
+  --muted: #94949e;
+  --accent: #6c86ff;
+  --accent-bright: #829aff;
+  --accent-deep: #2541ff;
+
+  /* Legacy variable mappings for all modals & views */
+  --bg-primary: var(--bg);
+  --bg-secondary: var(--bg-elevated);
+  --text-primary: var(--ink);
+  --text-secondary: var(--muted);
+  --border: var(--line);
+  --accent-color: var(--accent);
+
+  --dw-a: 108, 134, 255;
+  --dw-b: 130, 154, 255;
+  --dw-c: 37, 65, 255;
+  --glass-blur: 24px;
+  --glass-opacity: 0.56;
   --volna-font: 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --volna-weight: 500;
-  --volna-tracking: 0px;
+  --volna-tracking: -0.02em;
+}
+
+:root[data-air-theme="light"] {
+  --bg: #f6f5f4;
+  --bg-elevated: #ffffff;
+  --surface: rgba(255, 255, 255, 0.78);
+  --surface-hover: rgba(255, 255, 255, 0.96);
+  --glass: rgba(255, 255, 255, 0.56);
+  --line: rgba(23, 23, 40, 0.12);
+  --ink: #131316;
+  --muted: #69696f;
+  --accent: #162cff;
+  --accent-bright: #364fff;
+  --accent-deep: #0915eb;
+  color-scheme: light;
 }
 
 * {
@@ -21,12 +56,16 @@ body {
   height: 100%;
   overflow: hidden;
   background: transparent;
-  color: #f4f4f8;
+  color: var(--ink);
   font-family: var(--volna-font);
   font-weight: var(--volna-weight);
   letter-spacing: var(--volna-tracking);
   user-select: none;
   -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.045em;
 }
 
 #app {
@@ -35,11 +74,13 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #060607;
+  background: var(--bg);
+  color: var(--ink);
   border-radius: 14px;
   border: none;
   outline: none;
   box-shadow: none;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 html.win-maximized #app {
@@ -389,6 +430,33 @@ html[data-style="persona"][data-mode="light"] .stage-root {
 html[data-style="persona"][data-mode="light"] .fs-root .btn-ghost,
 html[data-style="persona"][data-mode="light"] .stage-root .btn-ghost {
   color: rgba(255, 255, 255, 0.85);
+}
+
+html[data-air-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(19, 19, 22, 0.2);
+}
+html[data-air-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(19, 19, 22, 0.36);
+}
+html[data-air-theme="light"] .btn-ghost {
+  color: rgba(19, 19, 22, 0.72);
+}
+html[data-air-theme="light"] .btn-ghost:hover {
+  background: rgba(19, 19, 22, 0.08);
+  color: #131316;
+}
+html[data-air-theme="light"] .modal,
+html[data-air-theme="light"] .settings-modal,
+html[data-air-theme="light"] .drawer,
+html[data-air-theme="light"] .liquid-glass {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(23, 23, 40, 0.12) !important;
+  color: #131316 !important;
+  box-shadow: 0 20px 50px -16px rgba(20, 22, 40, 0.18) !important;
+}
+html[data-air-theme="light"] .fs-root,
+html[data-air-theme="light"] .stage-root {
+  color: #f4f4f8 !important;
 }
 
 /* ── Unified Light Mode Contrast Fixes (Apple Light + Persona Light) ── */

@@ -263,19 +263,19 @@
     grid-template-columns: 32px 44px 1.6fr 1fr 122px auto;
     align-items: center;
     gap: 12px;
-    padding: 7px 12px;
-    border-radius: 12px;
+    padding: 8px 12px;
+    border-radius: 13px;
     cursor: pointer;
-    transition: background-color 0.14s ease;
+    transition: background-color 0.14s ease, box-shadow 0.14s ease;
   }
 
   .track-row:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(130, 154, 255, 0.08);
   }
 
   .track-row.active {
-    background: rgba(var(--dw-b), 0.16);
-    box-shadow: inset 0 0 0 1px rgba(var(--dw-b), 0.35);
+    background: rgba(130, 154, 255, 0.14);
+    box-shadow: inset 0 0 0 1px rgba(130, 154, 255, 0.34);
   }
 
   .track-row.unavailable {
@@ -284,7 +284,7 @@
 
   .idx {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--muted);
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
@@ -293,9 +293,9 @@
     position: relative;
     width: 40px;
     height: 40px;
-    border-radius: 8px;
+    border-radius: 9px;
     overflow: hidden;
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--glass);
   }
 
   .cover-box img {
@@ -310,13 +310,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--muted);
   }
 
   .play-ov {
     position: absolute;
     inset: 0;
     background: rgba(0, 0, 0, 0.52);
+    color: #fff;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -341,8 +342,8 @@
 
   .name {
     font-size: 14px;
-    font-weight: 500;
-    color: #fff;
+    font-weight: 550;
+    color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -350,13 +351,13 @@
 
   .ver {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--muted);
     white-space: nowrap;
   }
 
   .artists {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.56);
+    color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
