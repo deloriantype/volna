@@ -1328,7 +1328,11 @@ export default {
         }
         const tokRes = await fetch('https://discord.com/api/oauth2/token', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Accept': 'application/json',
+            'User-Agent': 'VolnaCloud/1.0 (+https://volnamusic.online)',
+          },
           body: new URLSearchParams({
             client_id: env.DISCORD_CLIENT_ID,
             client_secret: env.DISCORD_CLIENT_SECRET,
@@ -1337,11 +1341,22 @@ export default {
             redirect_uri: `${url.origin}/auth/discord/callback`,
           }),
         });
-        const tokJson = (await tokRes.json()) as { access_token?: string };
-        if (!tokJson.access_token) return html('<h2>Не удалось получить токен Discord</h2>', 400);
+        const tokJson = (await tokRes.json().catch(() => ({}))) as {
+          access_token?: string;
+          error?: string;
+          error_description?: string;
+        };
+        if (!tokJson.access_token) {
+          console.error('[discord token error]', tokRes.status, tokJson.error, tokJson.error_description);
+          const det = tokJson.error ? ` (${escHtml(tokJson.error)})` : '';
+          return html(`<h2>Не удалось получить токен Discord${det}</h2>`, 400);
+        }
 
         const meRes = await fetch('https://discord.com/api/users/@me', {
-          headers: { Authorization: `Bearer ${tokJson.access_token}` },
+          headers: {
+            Authorization: `Bearer ${tokJson.access_token}`,
+            'User-Agent': 'VolnaCloud/1.0 (+https://volnamusic.online)',
+          },
         });
         const me = (await meRes.json()) as { id?: string; username?: string; global_name?: string; avatar?: string };
         if (!me.id) return html('<h2>Не удалось прочитать профиль Discord</h2>', 400);
@@ -3714,7 +3729,7 @@ export default {
         if (!user) return json({ error: 'Unauthorized' }, 401);
         const headers = new Headers(req.headers);
         headers.set('X-User-Id', user.id);
-        headers.set('X-Username', user.username);
+        headers.set('X-Username', encodeURIComponent(user.username || 'Слушатель'));
         headers.set('X-Avatar-Url', user.avatar_url || '');
         headers.set('X-Client-Type', (url.searchParams.get('client') || 'desktop').trim());
         const fwd = new Request('https://hub/live/ws', { headers, method: req.method });
@@ -3889,7 +3904,7 @@ export default {
         const stub = env.JAM_ROOM.get(env.JAM_ROOM.idFromName(`__VOLNA_VOICE_${roomId}__`));
         const headers = new Headers(req.headers);
         headers.set('X-User-Id', userId);
-        headers.set('X-User-Name', userName);
+        headers.set('X-User-Name', encodeURIComponent(userName || 'Модератор'));
         headers.set('X-User-Avatar', userAvatar);
         headers.set('X-User-Role', userRole);
         return stub.fetch(new Request('https://voice/voice/ws', { headers }));
@@ -4045,7 +4060,10 @@ export class JamRoom {
 
       const peerId = crypto.randomUUID().slice(0, 10);
       const userId = req.headers.get('X-User-Id') || peerId;
-      const name = (req.headers.get('X-User-Name') || 'Модератор').slice(0, 32);
+      const rawUname = req.headers.get('X-User-Name') || '';
+      let decodedUname = rawUname;
+      try { if (rawUname) decodedUname = decodeURIComponent(rawUname); } catch {}
+      const name = (decodedUname || 'Модератор').slice(0, 32);
       const avatar = req.headers.get('X-User-Avatar') || '';
       const role = req.headers.get('X-User-Role') || 'mod';
 
@@ -4235,7 +4253,10 @@ export class JamRoom {
         return new Response('Expected WebSocket', { status: 426 });
       }
       const userId = (req.headers.get('X-User-Id') || '').trim();
-      const username = (req.headers.get('X-Username') || 'Слушатель').trim();
+      const rawLiveName = req.headers.get('X-Username') || '';
+      let decodedLiveName = rawLiveName;
+      try { if (rawLiveName) decodedLiveName = decodeURIComponent(rawLiveName); } catch {}
+      const username = (decodedLiveName || 'Слушатель').trim();
       const clientType = (req.headers.get('X-Client-Type') || 'desktop').trim();
       if (!userId) return new Response('Unauthorized', { status: 401 });
 
