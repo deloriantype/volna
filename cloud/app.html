@@ -42,8 +42,17 @@
       padding:8px 16px; flex-shrink:0; border-bottom:1px solid var(--line);
       background:var(--glass); backdrop-filter:blur(22px); -webkit-backdrop-filter:blur(22px); z-index:10;
     }
-    .wm { height:24px; width:auto; border-radius:6px; object-fit:contain; display:block; }
+    .wm { height:24px; width:auto; object-fit:contain; display:block; mix-blend-mode:multiply; }
+    body.dark .wm { mix-blend-mode:lighten; }
     .tb-right { display:flex; align-items:center; gap:7px; }
+    .jam-top-btn {
+      height:34px; padding:0 11px; border-radius:999px; border:1px solid var(--line); background:var(--card);
+      display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700;
+    }
+    .jam-top-btn.on { border-color:#4ade80; color:#4ade80; }
+    @keyframes heartPop { 0%{transform:scale(1)} 40%{transform:scale(1.36)} 100%{transform:scale(1)} }
+    .like-heart { transition:color .18s, transform .18s; }
+    .like-heart.on { color:#ef4444 !important; animation:heartPop .34s ease; }
     .ico-btn {
       width:34px; height:34px; border-radius:50%; border:1px solid var(--line); background:var(--card);
       display:grid; place-items:center; flex-shrink:0; font-size:14px; font-weight:700;
@@ -295,6 +304,7 @@
     <header class="topbar">
       <img id="topWm" class="wm" alt="volna" />
       <div class="tb-right">
+        <button class="jam-top-btn" id="topJamBtn" onclick="switchTab('jam')" title="Volna Jam"><span class="on-dot" id="topJamDot"></span><span>Jam</span></button>
         <button class="ico-btn" id="themeBtn" onclick="toggleTheme()" title="Тема" aria-label="Тема"></button>
         <button class="ico-btn" onclick="openEq()" title="Эквалайзер" aria-label="Эквалайзер"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></button>
         <button class="av-btn" id="topAv" onclick="openProfile()">V</button>
@@ -336,6 +346,12 @@
             <button class="chip" data-m="phonk" onclick="pickMood('phonk',this)">Фонк</button>
           </div>
 
+          <div class="chips" id="waveSrcRow">
+            <button class="chip active" data-s="yandex" onclick="toggleWaveSrc('yandex',this)">ЯМ</button>
+            <button class="chip active" data-s="spotify" onclick="toggleWaveSrc('spotify',this)">Spotify</button>
+            <button class="chip active" data-s="soundcloud" onclick="toggleWaveSrc('soundcloud',this)">SC</button>
+          </div>
+
           <button id="pcPill" class="chip" style="display:none;width:100%;justify-content:space-between" onclick="resumePc()">
             <span style="display:flex;align-items:center;gap:7px;min-width:0;flex:1"><svg class="ico-svg" style="width:15px;height:15px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span id="pcPillTxt" style="overflow:hidden;text-overflow:ellipsis">Продолжить с ПК</span></span><svg class="ico-svg" style="width:14px;height:14px" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
           </button>
@@ -343,6 +359,12 @@
 
         <div>
           <div class="sec-head"><h2>Топ чарт</h2><button class="sec-btn" onclick="loadChart()">Обновить</button></div>
+          <div class="chips" style="margin-bottom:8px" id="chartSrcRow">
+            <button class="chip active" data-s="deezer" onclick="pickChartSrc('deezer',this)">Мир</button>
+            <button class="chip" data-s="yandex" onclick="pickChartSrc('yandex',this)">Яндекс</button>
+            <button class="chip" data-s="spotify" onclick="pickChartSrc('spotify',this)">Spotify</button>
+            <button class="chip" data-s="soundcloud" onclick="pickChartSrc('soundcloud',this)">SC</button>
+          </div>
           <div class="chips" style="margin-bottom:10px" id="chartGenreRow">
             <button class="chip active" data-g="all" onclick="pickChartGenre('all',this)">Все</button>
             <button class="chip" data-g="rap" onclick="pickChartGenre('rap',this)">Рэп</button>
@@ -352,27 +374,24 @@
           </div>
           <div id="chartList" class="chart-scroll"><div class="muted">Загрузка...</div></div>
         </div>
+      </section>
 
-        <div>
-          <div class="sec-head"><h2>Мне нравится (<span id="likesCnt">0</span>)</h2><button class="sec-btn" onclick="playAllLikes()">Слушать всё</button></div>
-          <div class="chips" style="margin-bottom:10px" id="likesPlatRow">
-            <button class="chip active" data-p="yandex" onclick="pickLikesPlat('yandex',this)">Яндекс (<span id="cYa">0</span>)</button>
-            <button class="chip" data-p="spotify" onclick="pickLikesPlat('spotify',this)">Spotify (<span id="cSp">0</span>)</button>
-            <button class="chip" data-p="soundcloud" onclick="pickLikesPlat('soundcloud',this)">SoundCloud (<span id="cSc">0</span>)</button>
-          </div>
-          <div id="likesList" class="t-list"><div class="muted">Загрузка...</div></div>
+      <!-- COLLECTION (ALL LIKES) -->
+      <section id="tab-collection" style="display:none;flex-direction:column;gap:14px">
+        <div class="sec-head"><h2>Коллекция (<span id="likesCnt">0</span>)</h2><button class="sec-btn" onclick="playAllLikes()">Слушать всё</button></div>
+        <div class="chips" id="likesPlatRow">
+          <button class="chip active" data-p="all" onclick="pickLikesPlat('all',this)">Все (<span id="cAll">0</span>)</button>
+          <button class="chip" data-p="yandex" onclick="pickLikesPlat('yandex',this)">Яндекс (<span id="cYa">0</span>)</button>
+          <button class="chip" data-p="spotify" onclick="pickLikesPlat('spotify',this)">Spotify (<span id="cSp">0</span>)</button>
+          <button class="chip" data-p="soundcloud" onclick="pickLikesPlat('soundcloud',this)">SC (<span id="cSc">0</span>)</button>
         </div>
-
-        <div>
-          <div class="sec-head"><h2>Плейлисты сообщества</h2><button class="sec-btn" onclick="loadPlaylists()">Обновить</button></div>
-          <div id="plRow" class="h-scroll"><div class="muted">Загрузка...</div></div>
-        </div>
+        <div id="likesList" class="t-list"><div class="muted">Загрузка...</div></div>
       </section>
 
       <!-- SEARCH -->
       <section id="tab-search" style="display:none;flex-direction:column;gap:12px">
         <div style="display:flex;gap:8px">
-          <input id="qInp" class="inp" placeholder="Трек или исполнитель..." onkeydown="if(event.key==='Enter')doSearch()" />
+          <input id="qInp" class="inp" placeholder="Трек или исполнитель..." oninput="if(!this.value.trim()){$('searchCommBox').style.display='block';$('searchList').innerHTML='';}" onkeydown="if(event.key==='Enter')doSearch()" />
           <button class="chip active" onclick="doSearch()">Найти</button>
         </div>
         <div class="chips" id="searchPlatRow">
@@ -380,7 +399,11 @@
           <button class="chip" data-p="yandex" onclick="pickSearchPlat('yandex',this)">Яндекс</button>
           <button class="chip" data-p="spotify" onclick="pickSearchPlat('spotify',this)">Spotify</button>
         </div>
-        <div id="searchList" class="t-list"><div class="muted" style="text-align:center;padding:24px">Введи запрос для поиска</div></div>
+        <div id="searchCommBox">
+          <div class="sec-head"><h2>Плейлисты сообщества</h2><button class="sec-btn" onclick="loadPlaylists()">Обновить</button></div>
+          <div id="plRow" class="h-scroll"><div class="muted">Загрузка...</div></div>
+        </div>
+        <div id="searchList" class="t-list"></div>
       </section>
 
       <!-- JAM -->
@@ -424,12 +447,16 @@
             <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('prev')">Назад</button>
             <button class="chip active" style="justify-content:center;padding:12px" onclick="sendRem('toggle_play')" id="rPlayBtn">Пауза / Плей</button>
             <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('next')">Вперёд</button>
-            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('like')">Лайк</button>
-            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('dislike')">Дизлайк</button>
-            <button class="chip" style="justify-content:center;padding:12px" onclick="sendRem('mute')">Mute</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button class="chip" style="justify-content:center;padding:11px" onclick="sendRem('like')">Лайк</button>
+            <button class="chip" style="justify-content:center;padding:11px" onclick="sendRem('dislike')">Дизлайк</button>
           </div>
           <div class="row-b muted"><span>Громкость ПК</span><b id="rVolLbl">100%</b></div>
-          <input id="rVol" type="range" min="0" max="100" value="100" style="width:100%;accent-color:var(--a)" oninput="$('rVolLbl').textContent=this.value+'%'" onchange="sendRem('volume',+this.value/100)">
+          <div style="display:flex;align-items:center;gap:10px">
+            <input id="rVol" type="range" min="0" max="100" value="100" style="flex:1;accent-color:var(--a)" oninput="$('rVolLbl').textContent=this.value+'%'" onchange="sendRem('volume',+this.value/100)">
+            <button class="ico-btn" onclick="sendRem('mute')" title="Выключить звук ПК" aria-label="Mute"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>
+          </div>
         </div>
       </section>
     </main>
@@ -447,7 +474,7 @@
     <nav class="tabbar">
       <button class="tab active" data-t="home" onclick="switchTab('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10v4M7.5 6v12M12 2v20M16.5 6v12M21 10v4"/></svg><span>Волна</span></button>
       <button class="tab" data-t="search" onclick="switchTab('search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Поиск</span></button>
-      <button class="tab" data-t="jam" onclick="switchTab('jam')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg><span>Jam</span></button>
+      <button class="tab" data-t="collection" onclick="switchTab('collection')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg><span>Коллекция</span></button>
       <button class="tab" data-t="friends" onclick="switchTab('friends')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg><span>Друзья</span><span id="dmBadge" class="dot-badge" style="display:none">0</span></button>
       <button class="tab" data-t="remote" onclick="switchTab('remote')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg><span>Remote</span></button>
     </nav>
@@ -461,6 +488,7 @@
         <button class="fs-top-btn" onclick="closeFs()" aria-label="Свернуть"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
         <div style="text-align:center;min-width:0"><div style="font-size:12px;font-weight:700;opacity:.75" id="fsCtx">Моя волна</div></div>
         <div style="display:flex;gap:6px">
+          <button class="fs-top-btn" onclick="pickAudioOutput()" title="Выход звука / AirPlay" aria-label="Выход звука"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg></button>
           <button class="fs-top-btn" onclick="openEq()" title="Эквалайзер" aria-label="Эквалайзер"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></button>
           <button class="fs-top-btn" id="fsJamBtn" style="display:none" onclick="if(curTrack)sendJamQ(curTrack)" title="В Jam" aria-label="В Jam"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
         </div>
@@ -489,7 +517,7 @@
           <button onclick="prevTrack()" title="Назад" aria-label="Назад"><svg class="ico-svg" style="width:22px;height:22px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg></button>
           <button class="fs-main-play" id="fsPlayBtn" onclick="togglePlay()" aria-label="Играть / Пауза"></button>
           <button onclick="nextTrack()" title="Вперёд" aria-label="Вперёд"><svg class="ico-svg" style="width:22px;height:22px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg></button>
-          <button onclick="toast('Добавлено в избранное')" title="Нравится" aria-label="Нравится"><svg class="ico-svg" style="width:21px;height:21px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
+          <button id="fsLikeBtn" class="like-heart" onclick="toggleMobileLike()" title="Нравится" aria-label="Нравится"><svg class="ico-svg" style="width:21px;height:21px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
         </div>
 
         <div class="fs-3">
@@ -575,7 +603,7 @@
 
 <script>
 const API = location.origin;
-const APP_VER = '2026-12-25-v17';
+const APP_VER = '2026-12-25-v18';
 const TOKEN_KEY = 'volna_mobile_jwt';
 const SVG_PLAY = '<svg class="ico-svg" style="width:18px;height:18px" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
 const SVG_PAUSE = '<svg class="ico-svg" style="width:18px;height:18px" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
@@ -622,8 +650,9 @@ function toggleTheme(){ applyTheme(document.body.classList.contains('dark')?'lig
 applyTheme(localStorage.getItem('volna_air_theme') || 'dark');
 
 let token = localStorage.getItem(TOKEN_KEY) || '', me = null, authMode = 'login', tgTimer = null;
-let chartTracks = [], chartGenre = 'all', myLikes = [], searchTracks = [], playlists = [], curQueue = [], curIdx = -1, curTrack = null;
-let curMood = 'wave', likesPlat = 'yandex', searchPlat = 'soundcloud', openedPl = [];
+let chartTracks = [], chartGenre = 'all', chartSrc = 'deezer', myLikes = [], searchTracks = [], playlists = [], curQueue = [], curIdx = -1, curTrack = null;
+let curMood = 'wave', waveSources = new Set(['yandex', 'spotify', 'soundcloud']), playedKeys = new Set();
+let likesPlat = 'all', searchPlat = 'soundcloud', openedPl = [];
 let friends = [], reqs = [], onlineMap = {}, dmUnread = {}, activeDm = null;
 let jamWs = null, jamPing = null, jamCode = '', jamMems = [], jamQ = [], jamChat = [], applyingJam = false;
 let liveWs = null, livePing = null, remTimer = null, hlsInst = null, playSeq = 0, lastPush = 0;
@@ -690,7 +719,38 @@ function logout(){
   $('mainApp').style.display='none'; $('authGate').classList.add('open');
 }
 
-// Track UI
+function syncFsLike(){
+  const btn = $('fsLikeBtn'); if(!btn) return;
+  const liked = !!(curTrack && myLikes.some(x=>String(x.id)===String(curTrack.id) && (x.source||'').toLowerCase()===(curTrack.source||'').toLowerCase()));
+  btn.classList.toggle('on', liked);
+  const svg = btn.querySelector('svg');
+  if(svg) svg.setAttribute('fill', liked ? 'currentColor' : 'none');
+}
+async function toggleMobileLike(){
+  if(!curTrack || !token) return;
+  try{
+    const d = await api('/me/likes/toggle', {method:'POST', body:JSON.stringify({track:curTrack})});
+    if(d.liked){
+      if(!myLikes.some(x=>String(x.id)===String(curTrack.id))) myLikes.unshift(curTrack);
+      toast('Добавлено в коллекцию');
+    }else{
+      myLikes = myLikes.filter(x=>String(x.id)!==String(curTrack.id));
+      toast('Убрано из коллекции');
+    }
+    $('likesCnt').textContent = d.total ?? myLikes.length;
+    renderLikes(); syncFsLike();
+  }catch(e){ toast(e.message); }
+}
+function pickAudioOutput(){
+  if(typeof audio.webkitShowPlaybackTargetPicker === 'function'){
+    try{ audio.webkitShowPlaybackTargetPicker(); return; }catch{}
+  }
+  if(navigator.mediaDevices && typeof navigator.mediaDevices.selectAudioOutput === 'function'){
+    navigator.mediaDevices.selectAudioOutput().then(dev=>{ if(dev?.deviceId && audio.setSinkId) audio.setSinkId(dev.deviceId); }).catch(()=>{});
+    return;
+  }
+  toast('На iOS/Android выбери устройство в Пункте управления');
+}
 function tArt(t){
   if(!t) return '';
   if(Array.isArray(t.artists)&&t.artists.length) return t.artists.map(a=>a.name).filter(Boolean).join(', ');
@@ -733,12 +793,16 @@ function updateUI(){
   $('fsArt').textContent = art;
   $('fsPlayBtn').innerHTML = playing ? SVG_PAUSE : SVG_PLAY;
   $('fsJamBtn').style.display = jamCode ? 'grid' : 'none';
+  $('topJamBtn')?.classList.toggle('on', !!jamCode);
+  $('topJamDot')?.classList.toggle('on', !!jamCode);
+  syncFsLike();
 }
 
 async function playFrom(list, idx, fromJam=false){
   if(!list || !list[idx]) return;
   const seq = ++playSeq;
   curQueue = list; curIdx = idx; curTrack = list[idx];
+  if(curTrack) playedKeys.add(`${(curTrack.source||'').toLowerCase()}:${curTrack.id}`);
   const art = tArt(curTrack), q = `${art} ${curTrack.title}`.trim();
   updateUI(); setupMediaSession(curTrack, art); loadLyrics(curTrack, art);
   if(hlsInst){ try{hlsInst.destroy()}catch{} hlsInst=null; }
@@ -782,10 +846,21 @@ function setupMediaSession(t, art){
     navigator.mediaSession.setActionHandler('pause', togglePlay);
     navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
     navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
+    navigator.mediaSession.setActionHandler('seekto', (d)=>{ if(d?.seekTime!==undefined && Number.isFinite(d.seekTime)){ audio.currentTime=d.seekTime; updateMediaPos(); } });
+    navigator.mediaSession.setActionHandler('seekbackward', (d)=>{ audio.currentTime=Math.max(0,(audio.currentTime||0)-(d?.seekOffset||10)); updateMediaPos(); });
+    navigator.mediaSession.setActionHandler('seekforward', (d)=>{ audio.currentTime=Math.min(audio.duration||9999,(audio.currentTime||0)+(d?.seekOffset||10)); updateMediaPos(); });
   }catch{}
 }
-audio.addEventListener('play', updateUI);
-audio.addEventListener('pause', updateUI);
+function updateMediaPos(){
+  if(!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+  const dur = (Number.isFinite(audio.duration)&&audio.duration>0)?audio.duration:((curTrack?.duration_ms||0)/1000);
+  if(dur>0){
+    try{ navigator.mediaSession.setPositionState({duration:dur, playbackRate:audio.playbackRate||1, position:Math.min(dur, audio.currentTime||0)}); }catch{}
+  }
+}
+audio.addEventListener('play', ()=>{ updateUI(); updateMediaPos(); });
+audio.addEventListener('pause', ()=>{ updateUI(); updateMediaPos(); });
+audio.addEventListener('loadedmetadata', updateMediaPos);
 audio.addEventListener('ended', ()=>{ if(repeatOn){ audio.currentTime=0; audio.play(); return; } if(!jamCode) nextTrack(); });
 audio.addEventListener('timeupdate', ()=>{
   const pos = audio.currentTime||0, dur = (Number.isFinite(audio.duration)&&audio.duration>0)?audio.duration:((curTrack?.duration_ms||180000)/1000);
@@ -808,16 +883,18 @@ async function startWaveByTrack(){
   if(!curTrack) return;
   $('fsCtx').textContent = 'Волна по треку';
   toast('Волна по треку...');
-  const q = tArt(curTrack) + ' ' + (curTrack.title||'');
-  const d = await api('/music/search?q='+encodeURIComponent(q)+'&sources=soundcloud').catch(()=>({tracks:[]}));
-  if(d.tracks?.length) playFrom(d.tracks, 0);
+  const art = tArt(curTrack), title = curTrack.title || '';
+  const d = await api(`/music/wave?mode=track&artist=${encodeURIComponent(art)}&title=${encodeURIComponent(title)}`).catch(()=>({tracks:[]}));
+  const list = (d.tracks||[]).filter(t=>String(t.id)!==String(curTrack.id));
+  if(list.length) playFrom(list, 0);
+  else toast('Похожие треки не найдены');
 }
 async function startArtistWave(artistName){
   const clean = String(artistName||'').split(',')[0].trim();
   if(!clean) return;
   $('fsCtx').textContent = 'Волна: ' + clean;
   toast('Волна по артисту: ' + clean);
-  const d = await api('/music/search?q='+encodeURIComponent(clean)+'&sources=soundcloud').catch(()=>({tracks:[]}));
+  const d = await api(`/music/wave?mode=artist&artist=${encodeURIComponent(clean)}`).catch(()=>({tracks:[]}));
   if(d.tracks?.length) playFrom(d.tracks, 0);
   else toast('Треки артиста не найдены');
 }
@@ -879,19 +956,36 @@ function setSpeed(v){ speed=v; audio.playbackRate=v; $('spdLbl').textContent=v.t
 
 // Wave, Chart (spam-filtered), Likes, Playlists, Search
 const VQ = { wave:'', energetic:'hyperpop electronic', calm:'lo-fi chill', happy:'dance pop', sad:'sad rap', phonk:'drift phonk' };
+function toggleWaveSrc(s, btn){
+  if(waveSources.has(s)){ if(waveSources.size===1) return; waveSources.delete(s); }
+  else waveSources.add(s);
+  btn.classList.toggle('active', waveSources.has(s));
+}
 function pickMood(m, btn){ curMood=m; document.querySelectorAll('#moodChips .chip').forEach(b=>b.classList.toggle('active',b===btn)); startWave(m); }
 async function startWave(m){
   toast('Подбираю поток...');
   try{
-    if(m==='wave' && myLikes.length){ playFrom([...myLikes].sort(()=>Math.random()-0.5), 0); return; }
-    const d = await api('/music/search?q='+encodeURIComponent(VQ[m]||'phonk')+'&sources=soundcloud');
-    if(d.tracks?.length) playFrom([...d.tracks].sort(()=>Math.random()-0.5), 0);
+    let pool = [];
+    if(m==='wave' && myLikes.length){
+      pool = myLikes.filter(t=>waveSources.has((t.source||'yandex').toLowerCase()));
+      if(!pool.length) pool = [...myLikes];
+    }else{
+      const q = VQ[m] || 'top hits 2026';
+      const d = await api('/music/search?q='+encodeURIComponent(q)+'&sources=soundcloud,audius');
+      pool = d.tracks || [];
+    }
+    let fresh = pool.filter(t=>!playedKeys.has(`${(t.source||'').toLowerCase()}:${t.id}`));
+    if(!fresh.length){ playedKeys.clear(); fresh = pool.filter(t=>!curTrack || String(t.id)!==String(curTrack.id)); }
+    if(!fresh.length) fresh = pool;
+    const shuffled = [...fresh].sort(()=>Math.random()-0.5);
+    if(shuffled.length) playFrom(shuffled, 0);
   }catch(e){ toast(e.message); }
 }
+function pickChartSrc(s, btn){ chartSrc=s; document.querySelectorAll('#chartSrcRow .chip').forEach(b=>b.classList.toggle('active',b===btn)); loadChart(); }
 function pickChartGenre(g, btn){ chartGenre=g; document.querySelectorAll('#chartGenreRow .chip').forEach(b=>b.classList.toggle('active',b===btn)); loadChart(); }
 async function loadChart(){
   try{
-    const d = await api('/music/chart?genre='+encodeURIComponent(chartGenre));
+    const d = await api('/music/chart?source='+encodeURIComponent(chartSrc)+'&genre='+encodeURIComponent(chartGenre));
     const bad = /slot|gacor|judi|togel|situs|casino|bet/i;
     chartTracks = (d.tracks||[]).filter(t=>!bad.test(t.title||'') && !bad.test(tArt(t)));
     renderTracks('chartList', chartTracks.slice(0,24), 'chart');
@@ -902,12 +996,20 @@ function renderLikes(){
   const ya=myLikes.filter(t=>(t.source||'').toLowerCase()==='yandex');
   const sp=myLikes.filter(t=>(t.source||'').toLowerCase()==='spotify');
   const sc=myLikes.filter(t=>(t.source||'').toLowerCase()==='soundcloud');
-  $('cYa').textContent=ya.length; $('cSp').textContent=sp.length; $('cSc').textContent=sc.length;
-  const map={yandex:ya, spotify:sp, soundcloud:sc};
-  renderTracks('likesList', (map[likesPlat]||[]).slice(0,30), 'likes');
+  $('cAll').textContent=myLikes.length; $('cYa').textContent=ya.length; $('cSp').textContent=sp.length; $('cSc').textContent=sc.length;
+  const map={all:myLikes, yandex:ya, spotify:sp, soundcloud:sc};
+  renderTracks('likesList', (map[likesPlat]||[]).slice(0,120), 'likes');
 }
-function playAllLikes(){ const list=myLikes.filter(t=>(t.source||'').toLowerCase()===likesPlat); if(list.length) playFrom(list,0); else if(myLikes.length) playFrom(myLikes,0); }
-async function loadLikes(){ if(!me) return; try{ const d=await api('/users/'+encodeURIComponent(me.id)); myLikes=d.liked_tracks||[]; $('likesCnt').textContent=d.liked_total??myLikes.length; renderLikes(); }catch{} }
+function playAllLikes(){ const list=likesPlat==='all'?myLikes:myLikes.filter(t=>(t.source||'').toLowerCase()===likesPlat); if(list.length) playFrom(list,0); else if(myLikes.length) playFrom(myLikes,0); }
+async function loadLikes(){
+  if(!me) return;
+  try{
+    const d=await api('/users/'+encodeURIComponent(me.id)+'/liked?all=1');
+    myLikes=d.tracks||[];
+    $('likesCnt').textContent=d.total??myLikes.length;
+    renderLikes(); syncFsLike();
+  }catch{}
+}
 async function loadPlaylists(){
   try{
     const d = await api('/playlists?sort=popular'); playlists = d.playlists||[];
@@ -922,7 +1024,9 @@ function playPlAll(){ if(openedPl.length){ playFrom(openedPl,0); $('plSheet').cl
 
 function pickSearchPlat(p, btn){ searchPlat=p; document.querySelectorAll('#searchPlatRow .chip').forEach(b=>b.classList.toggle('active',b===btn)); if($('qInp').value.trim()) doSearch(); }
 async function doSearch(){
-  const q = $('qInp').value.trim(); if(!q) return;
+  const q = $('qInp').value.trim();
+  if(!q){ $('searchCommBox').style.display='block'; $('searchList').innerHTML=''; return; }
+  $('searchCommBox').style.display='none';
   $('searchList').innerHTML='<div class="muted">Поиск...</div>';
   if(searchPlat==='yandex'||searchPlat==='spotify'){
     const ql=q.toLowerCase();
@@ -1012,11 +1116,12 @@ function connectLive(){
 }
 
 function switchTab(name){
-  ['home','search','jam','friends','remote'].forEach(t=>$('tab-'+t).style.display=t===name?'flex':'none');
+  ['home','search','collection','jam','friends','remote'].forEach(t=>$('tab-'+t).style.display=t===name?'flex':'none');
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active', b.dataset.t===name));
   clearInterval(remTimer);
   if(name==='remote'){ pollRemote(); remTimer=setInterval(()=>{if(!document.hidden)pollRemote()},5000); }
   if(name==='friends') loadFriends();
+  if(name==='collection') renderLikes();
 }
 
 async function boot(){

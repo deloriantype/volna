@@ -2124,7 +2124,9 @@ class CloudStore {
       iceServers: [{ urls: 'stun:91.186.214.184:3478' }, { urls: 'stun:stun.l.google.com:19302' }],
     };
     try {
-      const r = await fetch(`${this.apiUrl}/voice/ice-config`);
+      const r = await fetch(`${this.apiUrl}/voice/ice-config`, {
+        headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+      });
       const d = (await r.json().catch(() => null)) as { iceServers?: RTCIceServer[] } | null;
       if (d && Array.isArray(d.iceServers) && d.iceServers.length > 0) {
         this.cachedVoiceIce = { iceServers: d.iceServers };
@@ -2188,6 +2190,8 @@ class CloudStore {
         if (pc.connectionState === 'connected' && this.activeCall && !this.activeCall.connected) {
           this.activeCall = { ...this.activeCall, connected: true };
           if (!this.callStartedAt) this.callStartedAt = Date.now();
+        } else if (pc.connectionState === 'failed') {
+          player.showToast('Не удалось установить голосовое соединение (ICE failed)');
         }
       };
       pc.ontrack = (ev) => {

@@ -5,7 +5,7 @@ import { APP_HTML } from './appHtml';
 import { LANDING_HTML } from './landingHtml';
 import { APP_ICON_PNG_B64 } from './appIconPng';
 
-const APP_BUILD_ID = '2026-12-25-v17';
+const APP_BUILD_ID = '2026-12-25-v18';
 
 const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -161,7 +161,7 @@ async function searchSoundCloudTracks(q: string, limit = 15): Promise<Array<Reco
   }
 }
 
-async function resolveScStreamUrl(rawId: string): Promise<{ url: string; isHls: boolean } | null> {
+async function resolveScStreamUrl(rawId: string, preferHls = false): Promise<{ url: string; isHls: boolean } | null> {
   let cid = await getScClientId();
   if (!cid) return null;
   try {
@@ -187,10 +187,17 @@ async function resolveScStreamUrl(rawId: string): Promise<{ url: string; isHls: 
     const pushUnique = (item?: (typeof pool)[number]) => {
       if (item && !ordered.includes(item)) ordered.push(item);
     };
-    pushUnique(pool.find((x) => x.format?.protocol === 'progressive' && (x.format?.mime_type || '').includes('mpeg')));
-    for (const x of pool) if (x.format?.protocol === 'progressive') pushUnique(x);
-    for (const x of pool) if (x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mp4')) pushUnique(x);
-    for (const x of pool) if (x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mpeg')) pushUnique(x);
+    if (preferHls) {
+      for (const x of pool) if (x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mp4')) pushUnique(x);
+      pushUnique(pool.find((x) => x.format?.protocol === 'progressive' && (x.format?.mime_type || '').includes('mpeg')));
+      for (const x of pool) if (x.format?.protocol === 'progressive') pushUnique(x);
+      for (const x of pool) if (x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mpeg')) pushUnique(x);
+    } else {
+      pushUnique(pool.find((x) => x.format?.protocol === 'progressive' && (x.format?.mime_type || '').includes('mpeg')));
+      for (const x of pool) if (x.format?.protocol === 'progressive') pushUnique(x);
+      for (const x of pool) if (x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mp4')) pushUnique(x);
+      for (const x of pool) if (x.format?.protocol === 'hls' && (x.format?.mime_type || '').includes('mpeg')) pushUnique(x);
+    }
     for (const x of pool) pushUnique(x);
 
     for (const chosen of ordered) {
@@ -1870,13 +1877,37 @@ export default {
       const userLikedMatch = path.match(/^\/users\/([a-zA-Z0-9_-]+)\/liked$/);
       if (userLikedMatch && req.method === 'GET') {
         const targetId = userLikedMatch[1];
-        const target = await env.DB.prepare('SELECT id, liked_public, liked_count FROM users WHERE id = ?')
-          .bind(targetId).first<{ id: string; liked_public?: number; liked_count?: number }>();
+        const target = await env.DB.prepare('SELECT id, liked_public, liked_count, liked_tracks_json FROM users WHERE id = ?')
+          .bind(targetId).first<{ id: string; liked_public?: number; liked_count?: number; liked_tracks_json?: string }>();
         if (!target) return json({ error: 'Пользователь не найден' }, 404);
         const viewer = await requireUser(req, env);
         const likedPublic = (target.liked_public ?? 1) !== 0;
         if (!likedPublic && viewer?.id !== target.id) {
           return json({ error: 'Лайки пользователя скрыты' }, 403);
+        }
+        const wantAll = url.searchParams.get('all') === '1' && viewer?.id === target.id;
+        if (wantAll) {
+          const allRows = (await env.DB.prepare(
+            'SELECT tracks_json FROM user_liked_chunks WHERE user_id = ? ORDER BY chunk_idx ASC'
+          ).bind(target.id).all<{ tracks_json: string }>()).results;
+          const combined: unknown[] = [];
+          for (const r of allRows) {
+            try {
+              const parsed = JSON.parse(r.tracks_json || '[]');
+              if (Array.isArray(parsed)) combined.push(...parsed);
+            } catch {}
+            if (combined.length >= 5000) break;
+          }
+          if (combined.length === 0 && target.liked_tracks_json) {
+            try {
+              const legacy = JSON.parse(target.liked_tracks_json || '[]');
+              if (Array.isArray(legacy)) combined.push(...legacy);
+            } catch {}
+          }
+          return json({
+            tracks: combined.slice(0, 5000),
+            total: target.liked_count || combined.length,
+          });
         }
         const chunk = Math.max(0, parseInt(url.searchParams.get('chunk') || '0', 10) || 0);
         const row = await env.DB.prepare(
@@ -1898,6 +1929,45 @@ export default {
           has_more: !!nextRow,
           total: target.liked_count || 0,
         });
+      }
+
+      if (path === '/me/likes/toggle' && req.method === 'POST') {
+        const user = await requireUser(req, env);
+        if (!user) return json({ error: 'Unauthorized' }, 401);
+        const body = (await req.json().catch(() => ({}))) as { track?: Record<string, unknown> };
+        const tr = body.track;
+        if (!tr || !tr.id) return json({ error: 'Missing track' }, 400);
+        const tid = String(tr.id);
+        const tsrc = String(tr.source || 'soundcloud').toLowerCase();
+        const chunk0 = await env.DB.prepare(
+          'SELECT tracks_json FROM user_liked_chunks WHERE user_id = ? AND chunk_idx = 0'
+        ).bind(user.id).first<{ tracks_json: string }>();
+        let list: Array<Record<string, unknown>> = [];
+        if (chunk0?.tracks_json) {
+          try {
+            const parsed = JSON.parse(chunk0.tracks_json);
+            if (Array.isArray(parsed)) list = parsed;
+          } catch {}
+        }
+        const idx = list.findIndex((x) => String(x.id || '') === tid && String(x.source || '').toLowerCase() === tsrc);
+        let liked = false;
+        let delta = 0;
+        if (idx >= 0) {
+          list.splice(idx, 1);
+          liked = false;
+          delta = -1;
+        } else {
+          list.unshift(tr);
+          if (list.length > 500) list = list.slice(0, 500);
+          liked = true;
+          delta = 1;
+        }
+        await env.DB.prepare(
+          'INSERT OR REPLACE INTO user_liked_chunks (user_id, chunk_idx, tracks_json) VALUES (?, 0, ?)'
+        ).bind(user.id, JSON.stringify(list)).run();
+        const newTotal = Math.max(0, (user.liked_count || list.length) + delta);
+        await env.DB.prepare('UPDATE users SET liked_count = ? WHERE id = ?').bind(newTotal, user.id).run();
+        return json({ ok: true, liked, total: newTotal });
       }
 
       const inviteMatch = path.match(/^\/invite\/([a-zA-Z0-9_-]+)$/);
@@ -2392,6 +2462,10 @@ export default {
       }
 
       if (path === '/voice/ice-config' && req.method === 'GET') {
+        const u = await requireUser(req, env);
+        const mod = u ? null : await getModAuth(req, env);
+        const adm = u || mod ? { ok: true } : await getAdminAuth(req, env);
+        if (!u && !mod && !adm.ok) return json({ error: 'Unauthorized' }, 401);
         const iceServers: Array<Record<string, unknown>> = [
           { urls: ['stun:91.186.214.184:3478', 'stun:stun.l.google.com:19302'] },
         ];
@@ -2718,14 +2792,53 @@ export default {
 
       if (path === '/music/chart' && req.method === 'GET') {
         const genre = (url.searchParams.get('genre') || 'all').trim().toLowerCase();
-        const dzEndpointMap: Record<string, string> = {
-          all: 'https://api.deezer.com/chart/0/tracks?limit=24',
-          rap: 'https://api.deezer.com/chart/116/tracks?limit=24',
-          pop: 'https://api.deezer.com/chart/132/tracks?limit=24',
-          electronic: 'https://api.deezer.com/chart/106/tracks?limit=24',
-          phonk: 'https://api.deezer.com/search?q=phonk&order=RANKING&limit=24',
+        const chartSrc = (url.searchParams.get('source') || 'deezer').trim().toLowerCase();
+        const mapDzTrack = (t: Record<string, unknown>, outSource = 'deezer') => {
+          const art = (t.artist || {}) as Record<string, unknown>;
+          const alb = (t.album || {}) as Record<string, unknown>;
+          return {
+            id: `dz:${t.id}`,
+            source: outSource,
+            title: String(t.title || 'Untitled'),
+            artist: String(art.name || 'Unknown'),
+            artists: [{ id: String(art.id || ''), name: String(art.name || 'Unknown') }],
+            cover_url: String(alb.cover_big || alb.cover_medium || art.picture_big || ''),
+            duration_ms: Math.round(Number(t.duration || 0) * 1000),
+            play_count: Number(t.rank || 0),
+          };
         };
-        const dzUrl = dzEndpointMap[genre] || dzEndpointMap.all;
+        if (chartSrc === 'soundcloud') {
+          const scQMap: Record<string, string> = {
+            all: 'top hits 2025 2026',
+            phonk: 'drift phonk',
+            rap: 'russian rap hip hop',
+            electronic: 'electronic deep house dnb',
+            pop: 'pop dance hits',
+          };
+          const bad = /slot|gacor|judi|togel|situs|casino|bet/i;
+          const sc = (await searchSoundCloudTracks(scQMap[genre] || scQMap.all, 24))
+            .filter((t) => !bad.test(String(t.title || '')) && !bad.test(String(t.artist || '')));
+          return json({ tracks: sc.slice(0, 24), genre, source: chartSrc });
+        }
+        const dzUrl = chartSrc === 'yandex'
+          ? (genre === 'phonk' ? 'https://api.deezer.com/search?q=russian+phonk&order=RANKING&limit=24'
+            : genre === 'rap' ? 'https://api.deezer.com/search?q=russian+rap&order=RANKING&limit=24'
+            : genre === 'electronic' ? 'https://api.deezer.com/search?q=russian+electronic&order=RANKING&limit=24'
+            : 'https://api.deezer.com/search?q=russian+hits+2026&order=RANKING&limit=24')
+          : chartSrc === 'spotify'
+          ? (genre === 'phonk' ? 'https://api.deezer.com/search?q=phonk+viral&order=RANKING&limit=24'
+            : genre === 'rap' ? 'https://api.deezer.com/chart/116/tracks?limit=24&index=12'
+            : genre === 'pop' ? 'https://api.deezer.com/chart/132/tracks?limit=24&index=12'
+            : genre === 'electronic' ? 'https://api.deezer.com/chart/106/tracks?limit=24&index=12'
+            : 'https://api.deezer.com/chart/0/tracks?limit=24&index=10')
+          : ({
+              all: 'https://api.deezer.com/chart/0/tracks?limit=24',
+              rap: 'https://api.deezer.com/chart/116/tracks?limit=24',
+              pop: 'https://api.deezer.com/chart/132/tracks?limit=24',
+              electronic: 'https://api.deezer.com/chart/106/tracks?limit=24',
+              phonk: 'https://api.deezer.com/search?q=phonk&order=RANKING&limit=24',
+            }[genre] || 'https://api.deezer.com/chart/0/tracks?limit=24');
+
         let dzTracks: Array<Record<string, unknown>> = [];
         try {
           const r = await fetch(dzUrl, { headers: { 'Accept': 'application/json', 'User-Agent': 'VolnaCloud/1.0' } });
@@ -2734,36 +2847,84 @@ export default {
             const rows = Array.isArray(d.data) ? d.data : [];
             dzTracks = rows
               .filter((t) => t && t.id && t.title && (t.artist as Record<string, unknown> | undefined)?.name)
-              .map((t) => {
-                const art = (t.artist || {}) as Record<string, unknown>;
-                const alb = (t.album || {}) as Record<string, unknown>;
-                return {
-                  id: `dz:${t.id}`,
-                  source: 'deezer',
-                  title: String(t.title || 'Untitled'),
-                  artist: String(art.name || 'Unknown'),
-                  artists: [{ id: String(art.id || ''), name: String(art.name || 'Unknown') }],
-                  cover_url: String(alb.cover_big || alb.cover_medium || art.picture_big || ''),
-                  duration_ms: Math.round(Number(t.duration || 0) * 1000),
-                  play_count: Number(t.rank || 0),
-                };
-              });
+              .map((t) => mapDzTrack(t, chartSrc === 'yandex' || chartSrc === 'spotify' ? chartSrc : 'deezer'));
           }
         } catch {}
         if (dzTracks.length > 0) {
-          return json({ tracks: dzTracks.slice(0, 24), genre });
+          return json({ tracks: dzTracks.slice(0, 24), genre, source: chartSrc });
         }
-        // Fallback if Deezer is temporarily unreachable
-        const genreQueryMap: Record<string, string> = {
-          all: 'top hits 2025 2026',
-          phonk: 'drift phonk',
-          rap: 'russian rap hip hop',
-          electronic: 'electronic deep house dnb',
-          pop: 'pop dance hits',
+        const sc = await searchSoundCloudTracks(genre === 'phonk' ? 'drift phonk' : 'top hits 2026', 18);
+        return json({ tracks: sc.slice(0, 24), genre, source: 'soundcloud' });
+      }
+
+      if (path === '/music/wave' && req.method === 'GET') {
+        const mode = (url.searchParams.get('mode') || 'artist').trim().toLowerCase();
+        const artistQ = (url.searchParams.get('artist') || '').split(',')[0].trim();
+        const titleQ = (url.searchParams.get('title') || '').trim();
+        const out: Array<Record<string, unknown>> = [];
+        const seen = new Set<string>();
+        const pushDz = (t: Record<string, unknown>) => {
+          const art = (t.artist || {}) as Record<string, unknown>;
+          const alb = (t.album || {}) as Record<string, unknown>;
+          const aName = String(art.name || 'Unknown');
+          const tTitle = String(t.title || 'Untitled');
+          const sig = `${aName.toLowerCase()}|${tTitle.toLowerCase()}`;
+          if (!t.id || seen.has(sig)) return;
+          seen.add(sig);
+          out.push({
+            id: `dz:${t.id}`,
+            source: 'deezer',
+            title: tTitle,
+            artist: aName,
+            artists: [{ id: String(art.id || ''), name: aName }],
+            cover_url: String(alb.cover_big || alb.cover_medium || art.picture_big || ''),
+            duration_ms: Math.round(Number(t.duration || 0) * 1000),
+            play_count: Number(t.rank || 0),
+          });
         };
-        const scQ = genreQueryMap[genre] || genreQueryMap.all;
-        const sc = await searchSoundCloudTracks(scQ, 18);
-        return json({ tracks: sc.slice(0, 24), genre });
+        if (artistQ) {
+          try {
+            const arRes = await fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(artistQ)}&limit=1`);
+            const arJson = (await arRes.json().catch(() => null)) as { data?: Array<{ id?: number }> } | null;
+            const aid = arJson?.data?.[0]?.id;
+            if (aid) {
+              const [topRes, relRes] = await Promise.all([
+                fetch(`https://api.deezer.com/artist/${aid}/top?limit=15`).then((r) => r.json() as Promise<{ data?: Array<Record<string, unknown>> }>).catch(() => null),
+                fetch(`https://api.deezer.com/artist/${aid}/related?limit=6`).then((r) => r.json() as Promise<{ data?: Array<Record<string, unknown>> }>).catch(() => null),
+              ]);
+              if (mode === 'artist' && Array.isArray(topRes?.data)) {
+                for (const t of topRes.data) pushDz(t);
+              }
+              const relArtists = Array.isArray(relRes?.data) ? relRes.data.slice(0, 5) : [];
+              const relTops = await Promise.all(
+                relArtists.map((ra) =>
+                  ra.id ? fetch(`https://api.deezer.com/artist/${String(ra.id)}/top?limit=4`).then((r) => r.json() as Promise<{ data?: Array<Record<string, unknown>> }>).catch(() => null) : Promise.resolve(null)
+                )
+              );
+              for (const rt of relTops) {
+                if (Array.isArray(rt?.data)) for (const t of rt.data) pushDz(t);
+              }
+              if (mode === 'track' && Array.isArray(topRes?.data)) {
+                for (const t of topRes.data.slice(0, 6)) pushDz(t);
+              }
+            }
+          } catch {}
+        }
+        if (out.length === 0) {
+          const fallbackQ = mode === 'track' ? `${artistQ} ${titleQ}`.trim() : artistQ;
+          if (fallbackQ) {
+            const sc = await searchSoundCloudTracks(fallbackQ, 18);
+            for (const t of sc) {
+              const sig = `${String(t.artist || '').toLowerCase()}|${String(t.title || '').toLowerCase()}`;
+              if (!seen.has(sig)) { seen.add(sig); out.push(t); }
+            }
+          }
+        }
+        for (let i = out.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [out[i], out[j]] = [out[j], out[i]];
+        }
+        return json({ tracks: out.slice(0, 24), mode });
       }
 
       if (path === '/music/resolve' && req.method === 'GET') {
@@ -2780,7 +2941,7 @@ export default {
         }
         if ((id.startsWith('sc:') || (source === 'soundcloud' && /^\d+$/.test(id))) && useSc) {
           const rawScId = id.startsWith('sc:') ? id.slice(3) : id;
-          const resolved = await resolveScStreamUrl(rawScId);
+          const resolved = await resolveScStreamUrl(rawScId, true);
           if (resolved) {
             return json({
               ok: true,
@@ -2796,7 +2957,7 @@ export default {
               const sid = String(item.id || '');
               if (sid.startsWith('sc:')) {
                 const rawScId = sid.slice(3);
-                const resolved = await resolveScStreamUrl(rawScId);
+                const resolved = await resolveScStreamUrl(rawScId, true);
                 if (resolved) {
                   return json({
                     ok: true,
@@ -4053,6 +4214,8 @@ export class JamRoom {
   >();
   private remoteStates = new Map<string, { state: unknown; updatedAt: number; username: string }>();
   private allowedCallUserId = '';
+  private originalHostUserId = '';
+  private hostGraceTimer: ReturnType<typeof setTimeout> | null = null;
   private chatHistory: { id: string; name: string; text: string; isHost: boolean; ts: number }[] = [];
   private jamQueue: unknown[] = [];
   private roomState: {
@@ -4394,8 +4557,20 @@ export class JamRoom {
     const userId = (req.headers.get('X-User-Id') || '').trim();
     const isCreator = req.headers.get('X-Is-Creator') === '1';
     const memberId = crypto.randomUUID().slice(0, 8);
-    const sameUserIsHost = !!userId && Array.from(this.sessions.values()).some((s) => s.userId === userId && s.isHost);
-    const isHost = this.sessions.size === 0 || sameUserIsHost;
+    if (!this.originalHostUserId && userId) {
+      this.originalHostUserId = userId;
+    }
+    let isHost = false;
+    if (userId && userId === this.originalHostUserId) {
+      if (this.hostGraceTimer) { clearTimeout(this.hostGraceTimer); this.hostGraceTimer = null; }
+      for (const s of this.sessions.values()) {
+        if (s.userId !== userId) s.isHost = false;
+      }
+      isHost = true;
+    } else {
+      const sameUserIsHost = !!userId && Array.from(this.sessions.values()).some((s) => s.userId === userId && s.isHost);
+      isHost = this.sessions.size === 0 || sameUserIsHost;
+    }
     this.sessions.set(server, { id: memberId, userId, name, isHost, isCreator });
 
     server.send(JSON.stringify({ type: 'welcome', memberId, isHost, isCreator }));
@@ -4556,8 +4731,21 @@ export class JamRoom {
     this.sessions.delete(ws);
     const stillHasHost = Array.from(this.sessions.values()).some((s) => s.isHost);
     if (!stillHasHost && this.sessions.size > 0) {
-      const next = this.sessions.values().next().value;
-      if (next) next.isHost = true;
+      if (leaving.userId && leaving.userId === this.originalHostUserId) {
+        if (this.hostGraceTimer) clearTimeout(this.hostGraceTimer);
+        this.hostGraceTimer = setTimeout(() => {
+          this.hostGraceTimer = null;
+          const hasHostNow = Array.from(this.sessions.values()).some((s) => s.isHost);
+          if (!hasHostNow && this.sessions.size > 0) {
+            const next = this.sessions.values().next().value;
+            if (next) next.isHost = true;
+            this.broadcast({ type: 'members', members: this.memberList() });
+          }
+        }, 20_000);
+      } else {
+        const next = this.sessions.values().next().value;
+        if (next) next.isHost = true;
+      }
     }
     this.broadcast({ type: 'members', members: this.memberList() });
   }

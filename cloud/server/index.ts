@@ -356,6 +356,9 @@ const server = Bun.serve<WsUpgradeData>({
     return res;
   },
   websocket: {
+    idleTimeout: 120,
+    sendPings: true,
+    maxPayloadLength: 1024 * 1024,
     open(ws) {
       ws.data.bridge.server.attach(ws);
     },
