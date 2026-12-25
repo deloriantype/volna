@@ -3,8 +3,10 @@
   import { player } from '../stores/player.svelte';
   import { cloud } from '../stores/cloud.svelte';
 
+  const FORCE_TUNECRAFT = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_FORCE_TUNECRAFT === '1';
   const isTuneCraftUser = $derived(
-    cloud.user?.id === '071fd7db-a25e-4c24-96f6-51d1a17218c3' ||
+    FORCE_TUNECRAFT ||
+      cloud.user?.id === '071fd7db-a25e-4c24-96f6-51d1a17218c3' ||
       cloud.user?.username?.toLowerCase() === 'wredcrystalsswarovski' ||
       (cloud.user as { tg_username?: string } | null)?.tg_username?.toLowerCase() === 'wredcrystalsswarovski'
   );

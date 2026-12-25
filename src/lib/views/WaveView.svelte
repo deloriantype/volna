@@ -311,17 +311,40 @@
   onMount(() => {
     let raf = 0;
     let lastDraw = 0;
+    let cachedW = 0;
+    let cachedH = 0;
+    let canvasVisible = true;
+    const ro = typeof ResizeObserver !== 'undefined' && waveCanvas
+      ? new ResizeObserver((entries) => {
+          for (const ent of entries) {
+            cachedW = ent.contentRect.width;
+            cachedH = ent.contentRect.height;
+          }
+        })
+      : null;
+    if (ro && waveCanvas) ro.observe(waveCanvas);
+    const io = typeof IntersectionObserver !== 'undefined' && waveCanvas
+      ? new IntersectionObserver((entries) => {
+          canvasVisible = entries[0]?.isIntersecting ?? true;
+        })
+      : null;
+    if (io && waveCanvas) io.observe(waveCanvas);
+
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
-      if (document.hidden || player.fullscreenOpen || player.stageOpen || hideVibeAnim) return;
-      const minStep = player.isPlaying ? 42 : 120;
+      if (document.hidden || player.fullscreenOpen || player.stageOpen || hideVibeAnim || !canvasVisible) return;
+      const minStep = player.isPlaying ? 16 : 33;
       if (now - lastDraw < minStep) return;
       if (waveCanvas) {
-        const rect = waveCanvas.getBoundingClientRect();
-        if (rect.width <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) return;
+        if (cachedW <= 0) {
+          const rect = waveCanvas.getBoundingClientRect();
+          cachedW = rect.width;
+          cachedH = rect.height;
+        }
+        if (cachedW <= 0) return;
         lastDraw = now;
-        const targetW = Math.max(120, Math.floor(rect.width * 0.5));
-        const targetH = Math.max(60, Math.floor(rect.height * 0.5));
+        const targetW = Math.max(120, Math.floor(cachedW * 0.6));
+        const targetH = Math.max(60, Math.floor(cachedH * 0.6));
         if (waveCanvas.width !== targetW || waveCanvas.height !== targetH) {
           waveCanvas.width = targetW;
           waveCanvas.height = targetH;
@@ -381,7 +404,11 @@
       }
     };
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      io?.disconnect();
+    };
   });
 </script>
 

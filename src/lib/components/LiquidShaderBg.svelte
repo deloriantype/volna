@@ -119,6 +119,14 @@
 
     const gl = glCanvas.getContext('webgl2', { alpha: false, antialias: false });
     if (!gl) return;
+    let isIntelGpu = false;
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        const rend = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+        isIntelGpu = /intel|arc|uhd|iris/i.test(rend);
+      }
+    } catch {}
 
     const vsSrc = `#version 300 es
       in vec2 a_pos;
@@ -200,15 +208,19 @@
     }));
 
     const resize = () => {
-      const eco = dw.perfProfile === 'eco';
-      const scale = eco ? 0.16 : 0.22;
-      glCanvas.width = Math.min(320, Math.max(120, Math.floor(window.innerWidth * scale)));
-      glCanvas.height = Math.min(180, Math.max(68, Math.floor(window.innerHeight * scale)));
+      const eco = dw.perfProfile === 'eco' || isIntelGpu;
+      const scale = eco ? 0.16 : 0.24;
+      const maxW = isIntelGpu ? 240 : 320;
+      const maxH = isIntelGpu ? 135 : 180;
+      glCanvas.width = Math.min(maxW, Math.max(120, Math.floor(window.innerWidth * scale)));
+      glCanvas.height = Math.min(maxH, Math.max(68, Math.floor(window.innerHeight * scale)));
       gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-      const wantPartBuf = dw.enabled && dw.particles && !eco && !isPersona && !isLight;
+      const wantPartBuf = dw.enabled && dw.particles && dw.perfProfile !== 'eco' && !isPersona && !isLight;
       if (wantPartBuf) {
-        partCanvas.width = Math.min(800, Math.max(160, Math.floor(window.innerWidth * 0.5)));
-        partCanvas.height = Math.min(450, Math.max(90, Math.floor(window.innerHeight * 0.5)));
+        const pMaxW = isIntelGpu ? 480 : 640;
+        const pMaxH = isIntelGpu ? 270 : 360;
+        partCanvas.width = Math.min(pMaxW, Math.max(160, Math.floor(window.innerWidth * (isIntelGpu ? 0.35 : 0.5))));
+        partCanvas.height = Math.min(pMaxH, Math.max(90, Math.floor(window.innerHeight * (isIntelGpu ? 0.35 : 0.5))));
       } else {
         partCanvas.width = 1;
         partCanvas.height = 1;
@@ -233,20 +245,13 @@
       const idleLow = !player.isPlaying && smoothBass < 0.004 && Math.abs(targetPx - curPx) < 0.1;
       const lim = dw.fpsLimit ?? 'native';
       let minStep =
-        lim === '30' ? 42.0
-        : lim === '60' ? 42.0
-        : lim === '120' ? 42.0
-        : lim === '144' ? 42.0
-        : 42.0;
-      if (!player.isPlaying) {
-        minStep = Math.max(minStep, 100.0);
-      }
-      if (idleLow) {
-        if (!enabled || isPersona || isLight) {
-          minStep = Math.max(minStep, 250.0);
-        } else {
-          minStep = Math.max(minStep, 140.0);
-        }
+        lim === '30' ? 32.0
+        : lim === '60' ? 15.8
+        : lim === '120' ? 7.8
+        : lim === '144' ? 6.4
+        : 15.8;
+      if (!player.isPlaying || idleLow) {
+        minStep = Math.max(minStep, 33.0);
       }
       if (minStep > 0 && now - lastDraw < minStep) return;
       const dt = Math.min(0.1, (now - (lastDraw || now)) / 1000 || 0.016);
@@ -281,8 +286,10 @@
 
       const wantParticles = !!(pCtx && enabled && dw.particles && dw.perfProfile !== 'eco' && player.isPlaying && !isPersona && !isLight);
       if (wantParticles && pCtx) {
-        const pw = Math.min(800, Math.max(160, Math.floor(window.innerWidth * 0.5)));
-        const ph = Math.min(450, Math.max(90, Math.floor(window.innerHeight * 0.5)));
+        const pMaxW = isIntelGpu ? 480 : 640;
+        const pMaxH = isIntelGpu ? 270 : 360;
+        const pw = Math.min(pMaxW, Math.max(160, Math.floor(window.innerWidth * (isIntelGpu ? 0.35 : 0.5))));
+        const ph = Math.min(pMaxH, Math.max(90, Math.floor(window.innerHeight * (isIntelGpu ? 0.35 : 0.5))));
         if (partCanvas.width !== pw || partCanvas.height !== ph) {
           partCanvas.width = pw;
           partCanvas.height = ph;
@@ -297,7 +304,8 @@
         const boost = (1 + smoothBass * 2.2) * spd;
         const col = player.colors.b;
         pCtx.fillStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${0.65 * op})`;
-        const count = Math.min(particles.length, Math.max(5, Math.round((dw.particleDensity ?? 50) * 0.8)));
+        const maxCount = isIntelGpu ? 18 : particles.length;
+        const count = Math.min(maxCount, Math.max(5, Math.round((dw.particleDensity ?? 50) * 0.8)));
         for (let idx = 0; idx < count; idx++) {
           const p = particles[idx];
           p.x += p.vx * boost;
