@@ -18,23 +18,34 @@ const spStatus = document.getElementById('spStatus');
 
 if (spBtn && spStatus) {
   spBtn.addEventListener('click', () => {
-    spStatus.textContent = 'Ищем сессию Spotify...';
+    spStatus.textContent = 'Ищем токен и сессию Spotify...';
     spStatus.classList.add('show');
     api.runtime.sendMessage({ action: 'grab_spotify_cookies' }, (res) => {
-      if (!res || !res.ok || !res.sp_dc) {
-        spStatus.textContent = (res && res.error) || 'Кука sp_dc не найдена — войдите в open.spotify.com';
+      if (!res || !res.ok || (!res.sp_dc && !res.access_token)) {
+        spStatus.textContent =
+          (res && res.error) || 'Сессия не найдена — откройте open.spotify.com и нажмите F5';
         return;
       }
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(res.sp_dc).catch(() => {});
+      const copyVal = res.access_token || res.sp_dc;
+      if (copyVal && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(copyVal).catch(() => {});
       }
-      const target = 'volna://auth/spotify?sp_dc=' + encodeURIComponent(res.sp_dc);
+      const params = [];
+      if (res.access_token) params.push('token=' + encodeURIComponent(res.access_token));
+      if (res.sp_dc) params.push('sp_dc=' + encodeURIComponent(res.sp_dc));
+      const target = 'volna://auth/spotify?' + params.join('&');
       try {
         api.tabs.create({ url: target });
       } catch (_) {
         window.open(target);
       }
-      spStatus.textContent = 'Готово! Подтвердите открытие Volna (sp_dc также скопирован в буфер).';
+      if (res.access_token && res.sp_dc) {
+        spStatus.textContent = 'Готово! Подтвердите открытие Volna (access_token + sp_dc отправлены).';
+      } else if (res.access_token) {
+        spStatus.textContent = 'Отправлен access_token (sp_dc не найден).';
+      } else {
+        spStatus.textContent = 'Отправлен sp_dc. Если не сработает — обновите open.spotify.com (F5) и нажмите снова.';
+      }
     });
   });
 }

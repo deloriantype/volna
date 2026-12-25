@@ -97,9 +97,11 @@
       };
       try {
         api.runtime.sendMessage({ action: 'grab_spotify_cookies' }, (res) => {
-          if (res && res.ok && res.sp_dc) {
-            const target = 'volna://auth/spotify?sp_dc=' + encodeURIComponent(res.sp_dc);
-            sendSpUrl(target);
+          if (res && res.ok && (res.access_token || res.sp_dc)) {
+            const params = [];
+            if (res.access_token) params.push('token=' + encodeURIComponent(res.access_token));
+            if (res.sp_dc) params.push('sp_dc=' + encodeURIComponent(res.sp_dc));
+            sendSpUrl('volna://auth/spotify?' + params.join('&'));
           }
         });
       } catch (_) {}
