@@ -2009,7 +2009,7 @@ async fn play_track(
             {
                 if flagged_preview {
                     let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await
-                        .map_err(|_| "Трек Яндекс Музыки доступен только с подпиской и не найден в бесплатных источниках".to_string())?;
+                        .map_err(|_| "Без Яндекс Плюса трек недоступен в Яндексе, а бесплатные источники не ответили — включите «Обход DPI» в Настройках".to_string())?;
                     track.bitrate = Some(128);
                     track.codec = Some(sc_codec);
                     sc_b
@@ -2023,7 +2023,7 @@ async fn play_track(
                     if let Some(b) = ym_bytes {
                         if is_truncated_preview(&b, &codec, track.duration_ms, flagged_preview) {
                             let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await
-                                .map_err(|_| "Трек Яндекс Музыки доступен только с подпиской и не найден в бесплатных источниках".to_string())?;
+                                .map_err(|_| "Без Яндекс Плюса трек недоступен в Яндексе, а бесплатные источники не ответили — включите «Обход DPI» в Настройках".to_string())?;
                             track.bitrate = Some(128);
                             track.codec = Some(sc_codec);
                             sc_b
@@ -5891,6 +5891,7 @@ async fn open_soundcloud_auth(
     let mut builder = WebviewWindowBuilder::new(&app, "soundcloud-auth", WebviewUrl::External(auth_url))
         .title("Вход в SoundCloud")
         .inner_size(500.0, 700.0)
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .center();
     #[cfg(not(target_os = "macos"))]
     {

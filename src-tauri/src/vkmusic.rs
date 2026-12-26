@@ -128,6 +128,9 @@ pub async fn get_liked_tracks(
             let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
             let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
             if code == 5 {
+                if msg.to_lowercase().contains("user is blocked") {
+                    return Err("Аккаунт ВКонтакте временно заморожен защитой VK — разморозьте страницу на vk.com и войдите заново".to_string());
+                }
                 return Err(format!("VK_AUTH_EXPIRED:{msg}"));
             }
             if matches!(code, 14 | 29) {
@@ -194,6 +197,9 @@ pub async fn get_playlists(
         let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
         let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
         if code == 5 {
+            if msg.to_lowercase().contains("user is blocked") {
+                return Err("Аккаунт ВКонтакте временно заморожен защитой VK — разморозьте страницу на vk.com и войдите заново".to_string());
+            }
             return Err(format!("VK_AUTH_EXPIRED:{msg}"));
         }
         return Err(format!("VK API: {msg}"));
@@ -305,6 +311,9 @@ pub async fn get_playlist_tracks(
             let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
             let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
             if code == 5 {
+                if msg.to_lowercase().contains("user is blocked") {
+                    return Err("Аккаунт ВКонтакте временно заморожен защитой VK — разморозьте страницу на vk.com и войдите заново".to_string());
+                }
                 return Err(format!("VK_AUTH_EXPIRED:{msg}"));
             }
             if matches!(code, 14 | 29) {
