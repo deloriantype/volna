@@ -279,15 +279,16 @@ class CloudStore {
       positionSec?: number;
       updatedAtMs?: number;
       serverNowMs?: number;
+      seq?: number;
     };
     recvMonoMs: number;
   } | null = null;
   private remoteApplyRunning = false;
   private jamPushThrottleTimer: ReturnType<typeof setTimeout> | null = null;
-  private jamRemoteReleaseTimer: ReturnType<typeof setTimeout> | null = null;
   private jamFailedKey = '';
   private jamFailedAt = 0;
   private jamLastCorrectiveSeekAt = 0;
+  private jamLastSeq = 0;
   private lastJamSentKey = '';
   private applyingRemote = false;
   private useNativeHttp = false;
@@ -1712,6 +1713,7 @@ class CloudStore {
     if (!isReconnect) {
       this.leaveJam(true, true);
       this.jamBackoffMs = 1500;
+      this.jamLastSeq = 0;
     } else {
       this.clearJamTimers();
       if (this.ws) {
@@ -1765,7 +1767,7 @@ class CloudStore {
         try { ws.send(JSON.stringify({ type: 'ping', t: performance.now() })); } catch {}
       }, 15_000);
       this.jamHeartbeatTimer = setInterval(() => {
-        if (this.ws === ws && this.jamIsHost && player.currentTrack && player.isPlaying) {
+        if (this.ws === ws && this.jamIsHost && player.currentTrack && player.isPlaying && !player.isLoadingTrack) {
           this.sendJamStateNow();
         }
       }, 12_000);
@@ -1806,6 +1808,8 @@ class CloudStore {
           positionSec?: number;
           updatedAtMs?: number;
           serverNowMs?: number;
+          seq?: number;
+          action?: string;
           allowGuestsControl?: boolean;
           name?: string;
           fromId?: string;
@@ -1921,6 +1925,17 @@ class CloudStore {
         if (msg.allowGuestsControl !== undefined) {
           this.jamAllowGuestsControl = msg.allowGuestsControl;
         }
+        if (msg.type === 'guest_control') {
+          this.jamAllowGuestsControl = !!msg.allowGuestsControl;
+          return;
+        }
+        if (msg.type === 'jam_action') {
+          if (this.jamIsHost) {
+            if (msg.action === 'next') void player.next(false);
+            else if (msg.action === 'prev') player.prev();
+          }
+          return;
+        }
         if (msg.type === 'state') {
           this.pendingRemoteState = { msg, recvMonoMs: performance.now() };
           void this.drainRemoteState();
@@ -1951,16 +1966,16 @@ class CloudStore {
   private async drainRemoteState() {
     if (this.remoteApplyRunning) return;
     this.remoteApplyRunning = true;
-    if (this.jamRemoteReleaseTimer) {
-      clearTimeout(this.jamRemoteReleaseTimer);
-      this.jamRemoteReleaseTimer = null;
-    }
     this.applyingRemote = true;
     try {
       while (this.pendingRemoteState) {
         const item = this.pendingRemoteState;
         this.pendingRemoteState = null;
         const msg = item.msg;
+        if (typeof msg.seq === 'number') {
+          if (msg.seq < this.jamLastSeq) continue;
+          this.jamLastSeq = msg.seq;
+        }
         if (!msg.track || !msg.track.id) continue;
 
         this.jamCurrentTrack = msg.track;
@@ -1972,10 +1987,8 @@ class CloudStore {
         let loadedNewTrack = false;
         if (!sameTrack) {
           this.stopJamRelay(false);
-          // Не долбим повторно трек, который у этого пользователя уже не смог загрузиться
-          // (например нет входа в Яндекс Музыку) — переключаемся на стрим от хоста.
           if (failedRecently) continue;
-          await player.playTrack(msg.track, [msg.track], 0, false);
+          await player.playTrack(msg.track, [msg.track], 0, false, false);
           loadedNewTrack = true;
           if (this.pendingRemoteState) continue;
           if (msg.isPlaying !== false && !player.isPlaying && !player.isLoadingTrack) {
@@ -1989,7 +2002,16 @@ class CloudStore {
             continue;
           }
           this.jamFailedKey = '';
+          if (msg.isPlaying === false) {
+            await player.applyRemotePlayback(false);
+          }
         } else if (failedRecently) {
+          if (this.jamRelayRemoteAudio && typeof msg.isPlaying === 'boolean') {
+            try {
+              if (msg.isPlaying) void this.jamRelayRemoteAudio.play();
+              else this.jamRelayRemoteAudio.pause();
+            } catch {}
+          }
           continue;
         }
 
@@ -2008,8 +2030,6 @@ class CloudStore {
           );
         }
 
-        // Если у гостя трек уже закончился локально (обрезанная версия/превью),
-        // не перематываем и не возобновляем его — это и вызывало повторный запуск с начала.
         const endedLocally = player.endedTrackKey === trackKey;
         if (endedLocally && targetSec > 3) continue;
         if (endedLocally && targetSec <= 3) player.endedTrackKey = '';
@@ -2022,27 +2042,21 @@ class CloudStore {
             (loadedNewTrack || sinceSeek > 6000)
           ) {
             this.jamLastCorrectiveSeekAt = Date.now();
-            await player.seek(targetSec);
+            await player.seekRemote(targetSec);
           }
         }
-        if (
-          typeof msg.isPlaying === 'boolean' &&
-          player.isPlaying !== msg.isPlaying &&
-          !player.isLoadingTrack
-        ) {
-          await player.togglePlay();
+        if (typeof msg.isPlaying === 'boolean' && !player.isLoadingTrack) {
+          await player.applyRemotePlayback(msg.isPlaying);
         }
       }
     } finally {
       this.remoteApplyRunning = false;
-      this.jamRemoteReleaseTimer = setTimeout(() => {
-        this.applyingRemote = false;
-      }, 400);
+      this.applyingRemote = false;
     }
   }
 
   private sendJamStateNow() {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.applyingRemote) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     if (!this.jamIsHost && !this.jamAllowGuestsControl) return;
     const t = player.currentTrack;
     const compactTrack: Track | null = t
@@ -2073,8 +2087,14 @@ class CloudStore {
     );
   }
 
+  sendJamAction(action: 'next' | 'prev') {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (!this.jamIsHost && !this.jamAllowGuestsControl) return;
+    this.ws.send(JSON.stringify({ type: 'jam_action', action }));
+  }
+
   pushJamState(immediate = false) {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.applyingRemote) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     if (!this.jamIsHost && !this.jamAllowGuestsControl) return;
     const key = `${player.currentTrack?.source ?? ''}:${player.currentTrack?.id ?? ''}:${player.isPlaying}`;
     if (immediate || key !== this.lastJamSentKey) {
@@ -2716,6 +2736,7 @@ class CloudStore {
     this.pendingRemoteState = null;
     this.remoteApplyRunning = false;
     this.applyingRemote = false;
+    this.jamLastSeq = 0;
     if (this.ws) {
       try { this.ws.close(); } catch {}
       this.ws = null;
