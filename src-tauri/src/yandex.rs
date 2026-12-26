@@ -503,13 +503,26 @@ pub async fn get_wave_tracks(
     mood: Option<&str>,
     queue_track_id: Option<&str>,
 ) -> Result<(Vec<Track>, Option<String>)> {
-    let station = match mood.unwrap_or("default") {
-        "energetic" => "mood:energetic",
-        "calm" => "mood:calm",
-        "sad" => "mood:sad",
-        "happy" => "mood:happy",
-        _ => "user:onyourwave",
-    };
+    let station = "user:onyourwave";
+    if queue_track_id.is_none() {
+        let mood_energy = match mood.unwrap_or("default") {
+            "energetic" => "active",
+            "happy" => "fun",
+            "sad" => "sad",
+            "calm" => "calm",
+            _ => "all",
+        };
+        let _ = client
+            .post(format!("{YM_API}/rotor/station/{station}/settings2"))
+            .header("Authorization", auth_header(token))
+            .json(&serde_json::json!({
+                "moodEnergy": mood_energy,
+                "diversity": "default",
+                "language": "any"
+            }))
+            .send()
+            .await;
+    }
     let mut req = client
         .get(format!("{YM_API}/rotor/station/{station}/tracks"))
         .header("Authorization", auth_header(token))
@@ -544,19 +557,13 @@ pub async fn get_wave_tracks(
 pub async fn send_wave_feedback(
     client: &reqwest::Client,
     token: &str,
-    mood: Option<&str>,
+    _mood: Option<&str>,
     batch_id: Option<&str>,
     feedback_type: &str,
     track_id: Option<&str>,
     total_played_sec: Option<f64>,
 ) -> Result<()> {
-    let station = match mood.unwrap_or("default") {
-        "energetic" => "mood:energetic",
-        "calm" => "mood:calm",
-        "sad" => "mood:sad",
-        "happy" => "mood:happy",
-        _ => "user:onyourwave",
-    };
+    let station = "user:onyourwave";
     let mut body = serde_json::Map::new();
     body.insert("type".to_string(), Value::String(feedback_type.to_string()));
     body.insert("timestamp".to_string(), Value::String(chrono::Utc::now().to_rfc3339()));

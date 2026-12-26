@@ -153,8 +153,10 @@
     };
     for (const t of waveTracks) push(t);
     for (const t of recentTracks) push(t);
-    for (const t of landing?.chart_tracks ?? []) push(t);
-    for (const t of spChart) push(t);
+    if (pool.length < 3) {
+      for (const t of landing?.chart_tracks ?? []) push(t);
+      for (const t of spChart) push(t);
+    }
     return pool;
   });
 

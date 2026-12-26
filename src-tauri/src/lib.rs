@@ -560,14 +560,19 @@ async fn get_wave_tracks(
             }
         }
         if collected.is_empty() {
-            if let Ok(landing) = yandex::get_landing(&state.ym_client, &settings.yandex_token).await {
-                collected.extend(landing.chart_tracks);
+            for q in base_queries.iter().take(3) {
+                if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, q).await {
+                    collected.extend(found.into_iter().take(6));
+                }
             }
             if collected.is_empty() {
-                for q in base_queries.iter().take(2) {
-                    if let Ok(found) = yandex::search(&state.ym_client, &settings.yandex_token, q).await {
-                        collected.extend(found.into_iter().take(8));
-                    }
+                let mut local_ym = state.db.get_local_liked_tracks(Some("yandex"));
+                shuffle_slice(&mut local_ym, 0xA1_0004);
+                collected.extend(local_ym.into_iter().take(12));
+            }
+            if collected.is_empty() {
+                if let Ok(landing) = yandex::get_landing(&state.ym_client, &settings.yandex_token).await {
+                    collected.extend(landing.chart_tracks);
                 }
             }
             enrich_tracks(&state, &settings, &mut collected).await;
@@ -731,7 +736,7 @@ async fn get_wave_tracks(
             pool.extend(sc_liked_backup);
         }
 
-        // EU VPS SoundCloud Wave fallback when direct SC API is unreachable/blocked
+        // EU VPS SoundCloud search fallback when direct SC API is unreachable/blocked
         if pool.len() < 6 {
             let mut vps_queries: Vec<String> = sc_q.iter().take(2).cloned().collect();
             if vps_queries.is_empty() {
@@ -744,8 +749,8 @@ async fn get_wave_tracks(
                 let req_fut = if !artist_q.is_empty() {
                     state
                         .ym_client
-                        .get("https://eu.volnamusic.online/music/wave")
-                        .query(&[("mode", "artist"), ("artist", artist_q.as_str())])
+                        .get("https://eu.volnamusic.online/music/search")
+                        .query(&[("q", artist_q.as_str()), ("sources", "soundcloud")])
                 } else {
                     state
                         .ym_client
@@ -759,7 +764,7 @@ async fn get_wave_tracks(
                                 let title = item["title"].as_str().unwrap_or("").trim().to_string();
                                 let artist = item["artist"].as_str().unwrap_or("Unknown").trim().to_string();
                                 let id = item["id"].as_str().unwrap_or("").trim().to_string();
-                                if title.is_empty() || id.is_empty() {
+                                if title.is_empty() || !id.starts_with("sc:") {
                                     continue;
                                 }
                                 pool.push(Track {
