@@ -484,7 +484,7 @@ async fn get_wave_tracks(
     shuffle_slice(&mut base_sc_seeds, 0xA1_0002);
     shuffle_slice(&mut base_sp_artist_seeds, 0xA1_0003);
 
-    let sc_c = state.sc_client.lock().unwrap().clone();
+    let (sc_c, sc_alt) = sc_clients(&state);
     let sp_c = state.sp_client.lock().unwrap().clone();
     let last_ym_id = state.last_ym_wave_id.lock().unwrap().clone();
     let cached_sc_uid = *state.sc_user_id.lock().unwrap();
@@ -576,56 +576,89 @@ async fn get_wave_tracks(
     };
 
     // 2. SoundCloud Discovery пул (concurrent)
+    static SC_WAVE_LIKED_CACHE: once_cell::sync::Lazy<
+        std::sync::Mutex<Option<(std::time::Instant, String, Vec<Track>)>>,
+    > = once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
     let sc_queries = base_queries.clone();
     let sc_fut = async {
         let mut pool: Vec<Track> = Vec::new();
         if !eff_mix_sc {
             return (pool, None::<String>, None::<u64>);
         }
+        let sc_tok = settings.soundcloud_oauth_token.trim().to_string();
         let mut cid = settings.soundcloud_client_id.clone();
         let mut new_cid: Option<String> = None;
         if cid.is_empty() {
-            if let Ok(found_cid) = soundcloud::discover_client_id(&sc_c).await {
+            let found = match soundcloud::discover_client_id(&sc_c).await {
+                Ok(c) if !c.is_empty() => Ok(c),
+                _ => soundcloud::discover_client_id(&sc_alt).await,
+            };
+            if let Ok(found_cid) = found {
                 cid = found_cid.clone();
                 new_cid = Some(found_cid);
             }
-        }
-        if cid.is_empty() {
-            return (pool, new_cid, None);
         }
 
         let mut sc_seeds = base_sc_seeds.clone();
         let mut sc_q = sc_queries;
         let mut discovered_uid: Option<u64> = None;
+        let mut sc_liked_backup: Vec<Track> = Vec::new();
 
-        if sc_seeds.len() < 2 && !settings.soundcloud_oauth_token.trim().is_empty() {
-            let sc_uid = match cached_sc_uid {
-                Some(id) => Some(id),
-                None => soundcloud::verify_token(&sc_c, &cid, &settings.soundcloud_oauth_token)
-                    .await
-                    .ok()
-                    .map(|info| {
-                        discovered_uid = Some(info.id);
-                        info.id
-                    }),
+        if !sc_tok.is_empty() {
+            let cached_sc_liked = {
+                let g = SC_WAVE_LIKED_CACHE.lock().unwrap();
+                g.as_ref().and_then(|(ts, tok, list)| {
+                    if tok == &sc_tok && ts.elapsed() < std::time::Duration::from_secs(1800) {
+                        Some(list.clone())
+                    } else {
+                        None
+                    }
+                })
             };
-            if let Some(uid) = sc_uid {
-                if let Ok(mut liked) = soundcloud::get_liked_tracks(
-                    &sc_c,
-                    &cid,
-                    &settings.soundcloud_oauth_token,
-                    uid,
-                )
-                .await
-                {
-                    shuffle_slice(&mut liked, 0x5C_1001);
-                    for t in liked.into_iter().take(12) {
-                        if sc_seeds.len() < 4 && !sc_seeds.contains(&t.id) {
-                            sc_seeds.push(t.id.clone());
-                        }
-                        if let Some(a) = t.artists.first() {
-                            push_query(&mut sc_q, a.name.clone());
-                        }
+
+            let liked_res = if let Some(list) = cached_sc_liked {
+                Ok(list)
+            } else if !cid.is_empty() {
+                let sc_uid = match cached_sc_uid {
+                    Some(id) => Some(id),
+                    None => {
+                        let v = match soundcloud::verify_token(&sc_c, &cid, &sc_tok).await {
+                            Ok(info) => Ok(info),
+                            Err(_) => soundcloud::verify_token(&sc_alt, &cid, &sc_tok).await,
+                        };
+                        v.ok().map(|info| {
+                            discovered_uid = Some(info.id);
+                            info.id
+                        })
+                    }
+                };
+                if let Some(uid) = sc_uid {
+                    let res = match soundcloud::get_liked_tracks(&sc_c, &cid, &sc_tok, uid).await {
+                        Ok(list) => Ok(list),
+                        Err(_) => soundcloud::get_liked_tracks(&sc_alt, &cid, &sc_tok, uid).await,
+                    };
+                    if let Ok(ref list) = res {
+                        *SC_WAVE_LIKED_CACHE.lock().unwrap() =
+                            Some((std::time::Instant::now(), sc_tok.clone(), list.clone()));
+                    }
+                    res
+                } else {
+                    Err(anyhow::anyhow!("no sc uid"))
+                }
+            } else {
+                Err(anyhow::anyhow!("no sc cid"))
+            };
+
+            if let Ok(mut liked) = liked_res {
+                shuffle_slice(&mut liked, 0x5C_1001);
+                sc_liked_backup = liked.iter().filter(|t| t.available).take(20).cloned().collect();
+                for t in liked.into_iter().take(12) {
+                    if sc_seeds.len() < 4 && !sc_seeds.contains(&t.id) {
+                        sc_seeds.push(t.id.clone());
+                    }
+                    if let Some(a) = t.artists.first() {
+                        push_query(&mut sc_q, a.name.clone());
                     }
                 }
             }
@@ -634,30 +667,128 @@ async fn get_wave_tracks(
         shuffle_slice(&mut sc_seeds, 0x5C_2002);
         shuffle_slice(&mut sc_q, 0x5C_3003);
 
-        for tid in sc_seeds.iter().take(2) {
-            if let Ok(rel) = soundcloud::get_related_tracks(
-                &sc_c,
-                &cid,
-                &settings.soundcloud_oauth_token,
-                tid,
-                14,
-            )
-            .await
-            {
-                pool.extend(rel.into_iter().filter(|t| t.available));
+        if !cid.is_empty() {
+            for tid in sc_seeds.iter().take(2) {
+                let rel_res = match soundcloud::get_related_tracks(&sc_c, &cid, &sc_tok, tid, 14).await {
+                    Ok(v) => Ok(v),
+                    Err(_) => soundcloud::get_related_tracks(&sc_alt, &cid, &sc_tok, tid, 14).await,
+                };
+                if let Ok(rel) = rel_res {
+                    pool.extend(rel.into_iter().filter(|t| t.available));
+                }
+            }
+
+            for q in sc_q.iter().take(3) {
+                if pool.len() >= 18 {
+                    break;
+                }
+                let search_res = match soundcloud::search_tracks(&sc_c, &cid, &sc_tok, q).await {
+                    Ok(v) => Ok(v),
+                    Err(_) => soundcloud::search_tracks(&sc_alt, &cid, &sc_tok, q).await,
+                };
+                if let Ok(found) = search_res {
+                    pool.extend(found.into_iter().filter(|t| t.available).take(7));
+                }
+            }
+
+            // Stale client_id self-heal
+            if pool.is_empty() && new_cid.is_none() {
+                let refreshed = match soundcloud::discover_client_id(&sc_c).await {
+                    Ok(c) if !c.is_empty() => Ok(c),
+                    _ => soundcloud::discover_client_id(&sc_alt).await,
+                };
+                if let Ok(fresh_cid) = refreshed {
+                    if fresh_cid != cid {
+                        cid = fresh_cid.clone();
+                        new_cid = Some(fresh_cid);
+                        if let Some(tid) = sc_seeds.first() {
+                            let rel_res = match soundcloud::get_related_tracks(&sc_c, &cid, &sc_tok, tid, 14).await {
+                                Ok(v) => Ok(v),
+                                Err(_) => soundcloud::get_related_tracks(&sc_alt, &cid, &sc_tok, tid, 14).await,
+                            };
+                            if let Ok(rel) = rel_res {
+                                pool.extend(rel.into_iter().filter(|t| t.available));
+                            }
+                        }
+                        for q in sc_q.iter().take(2) {
+                            if pool.len() >= 18 {
+                                break;
+                            }
+                            let search_res = match soundcloud::search_tracks(&sc_c, &cid, &sc_tok, q).await {
+                                Ok(v) => Ok(v),
+                                Err(_) => soundcloud::search_tracks(&sc_alt, &cid, &sc_tok, q).await,
+                            };
+                            if let Ok(found) = search_res {
+                                pool.extend(found.into_iter().filter(|t| t.available).take(7));
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        for q in sc_q.iter().take(2) {
-            if pool.len() >= 18 {
-                break;
+        if pool.len() < 6 && !sc_liked_backup.is_empty() {
+            pool.extend(sc_liked_backup);
+        }
+
+        // EU VPS SoundCloud Wave fallback when direct SC API is unreachable/blocked
+        if pool.len() < 6 {
+            let mut vps_queries: Vec<String> = sc_q.iter().take(2).cloned().collect();
+            if vps_queries.is_empty() {
+                vps_queries.push(String::new());
             }
-            if let Ok(found) =
-                soundcloud::search_tracks(&sc_c, &cid, &settings.soundcloud_oauth_token, q).await
-            {
-                pool.extend(found.into_iter().filter(|t| t.available).take(7));
+            for artist_q in vps_queries {
+                if pool.len() >= 14 {
+                    break;
+                }
+                let req_fut = if !artist_q.is_empty() {
+                    state
+                        .ym_client
+                        .get("https://eu.volnamusic.online/music/wave")
+                        .query(&[("mode", "artist"), ("artist", artist_q.as_str())])
+                } else {
+                    state
+                        .ym_client
+                        .get("https://eu.volnamusic.online/music/chart")
+                        .query(&[("genre", "all")])
+                };
+                if let Ok(resp) = req_fut.timeout(std::time::Duration::from_secs(10)).send().await {
+                    if let Ok(val) = resp.json::<serde_json::Value>().await {
+                        if let Some(arr) = val["tracks"].as_array() {
+                            for item in arr.iter().take(12) {
+                                let title = item["title"].as_str().unwrap_or("").trim().to_string();
+                                let artist = item["artist"].as_str().unwrap_or("Unknown").trim().to_string();
+                                let id = item["id"].as_str().unwrap_or("").trim().to_string();
+                                if title.is_empty() || id.is_empty() {
+                                    continue;
+                                }
+                                pool.push(Track {
+                                    id,
+                                    source: TrackSource::Soundcloud,
+                                    title,
+                                    version: None,
+                                    artists: vec![Artist { id: String::new(), name: artist, cover_url: None }],
+                                    album: None,
+                                    cover_url: item["cover_url"].as_str().map(|s| s.to_string()),
+                                    duration_ms: item["duration_ms"].as_u64().unwrap_or(180_000),
+                                    explicit: false,
+                                    available: true,
+                                    bitrate: None,
+                                    codec: None,
+                                    fckcensor_applied: false,
+                                    play_count: item["play_count"].as_u64(),
+                                    slopless: None,
+                                    stream_url: None,
+                                    share_url: None,
+                                    background_video_url: None,
+                                });
+                            }
+                        }
+                    }
+                }
             }
         }
+
         shuffle_slice(&mut pool, 0x5C_0001);
         (pool, new_cid, discovered_uid)
     };
