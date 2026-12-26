@@ -5,9 +5,10 @@ use crate::discord_rpc::{DiscordRpc, RpcConfig};
 use crate::dpi_proxy::{DpiConfig, DpiProxy, DpiStrategy};
 use crate::fckcensor::FckCensorEngine;
 use crate::matching;
-use crate::models::{AppSettings, Playlist, Track, TrackSource};
+use crate::models::{AppSettings, LyricsLine, Playlist, Track, TrackSource};
 use crate::soundcloud;
 use crate::spotify;
+use crate::vkmusic;
 use crate::yandex;
 use crate::youtube;
 use gpui::RenderImage;
@@ -17,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct UiSnapshot {
     pub revision: u64,
     pub loading_wave: bool,
@@ -31,11 +32,22 @@ pub struct UiSnapshot {
     pub has_sc: bool,
     pub has_yt: bool,
     pub has_vk: bool,
+    pub mix_ym: bool,
+    pub mix_sp: bool,
+    pub mix_sc: bool,
+    pub mix_yt: bool,
+    pub mix_vk: bool,
+    pub dpi_enabled: bool,
     pub dpi_running: bool,
     pub audio_quality: String,
     pub volume: f32,
     pub repeat_mode: String,
     pub shuffle: bool,
+    pub eq_enabled: bool,
+    pub eq_bands: [f32; 10],
+    pub eq_preset: String,
+    pub playback_speed: f32,
+    pub reverb_mix: f32,
     pub wave_tracks: Vec<Track>,
     pub recent_tracks: Vec<Track>,
     pub chart_tracks: Vec<Track>,
@@ -44,10 +56,12 @@ pub struct UiSnapshot {
     pub search_query: String,
     pub collection_tracks: Vec<Track>,
     pub collection_loading: bool,
+    pub selected_playlist: Option<Playlist>,
     pub playlists: Vec<Playlist>,
     pub current_queue: Vec<Track>,
     pub current_idx: Option<usize>,
     pub current_track: Option<Track>,
+    pub lyrics: Vec<LyricsLine>,
     pub is_playing: bool,
     pub pos_secs: f64,
     pub dur_secs: f64,
@@ -55,6 +69,62 @@ pub struct UiSnapshot {
     pub accent_a: [u8; 3],
     pub accent_b: [u8; 3],
     pub covers: HashMap<String, Arc<RenderImage>>,
+}
+
+impl Default for UiSnapshot {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            loading_wave: false,
+            loading_track: false,
+            status_msg: String::new(),
+            ym_name: None,
+            sp_name: None,
+            sc_name: None,
+            has_ym: false,
+            has_sp: false,
+            has_sc: false,
+            has_yt: false,
+            has_vk: false,
+            mix_ym: true,
+            mix_sp: true,
+            mix_sc: true,
+            mix_yt: false,
+            mix_vk: false,
+            dpi_enabled: false,
+            dpi_running: false,
+            audio_quality: "high".to_string(),
+            volume: 0.8,
+            repeat_mode: "none".to_string(),
+            shuffle: false,
+            eq_enabled: false,
+            eq_bands: [0.0; 10],
+            eq_preset: "flat".to_string(),
+            playback_speed: 1.0,
+            reverb_mix: 0.0,
+            wave_tracks: Vec::new(),
+            recent_tracks: Vec::new(),
+            chart_tracks: Vec::new(),
+            search_tracks: Vec::new(),
+            search_loading: false,
+            search_query: String::new(),
+            collection_tracks: Vec::new(),
+            collection_loading: false,
+            selected_playlist: None,
+            playlists: Vec::new(),
+            current_queue: Vec::new(),
+            current_idx: None,
+            current_track: None,
+            lyrics: Vec::new(),
+            is_playing: false,
+            pos_secs: 0.0,
+            dur_secs: 0.0,
+            liked_keys: HashSet::new(),
+            accent_a: [108, 134, 255],
+            accent_b: [130, 154, 255],
+            covers: HashMap::new(),
+        }
+    }
 }
 
 pub struct Backend {
@@ -87,26 +157,6 @@ pub fn track_key(t: &Track) -> String {
     format!("{s}:{}", t.id)
 }
 
-pub fn src_badge(s: &TrackSource) -> &'static str {
-    match s {
-        TrackSource::Yandex => "ЯМ",
-        TrackSource::Spotify => "SP",
-        TrackSource::Soundcloud => "SC",
-        TrackSource::Youtube => "YT",
-        TrackSource::Vk => "VK",
-    }
-}
-
-pub fn src_color(s: &TrackSource) -> u32 {
-    match s {
-        TrackSource::Yandex => 0xffcc00,
-        TrackSource::Spotify => 0x1ed760,
-        TrackSource::Soundcloud => 0xff6a2a,
-        TrackSource::Youtube => 0xff3b3b,
-        TrackSource::Vk => 0x3b82f6,
-    }
-}
-
 pub fn format_dur(ms: u64) -> String {
     let sec = ms / 1000;
     format!("{}:{:02}", sec / 60, sec % 60)
@@ -119,7 +169,7 @@ pub fn format_sec(sec: f64) -> String {
 
 fn rgba_to_render_image(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
     for px in rgba.pixels_mut() {
-        px.0.swap(0, 2); // RGBA -> BGRA for GPUI
+        px.0.swap(0, 2); // RGBA -> BGRA
     }
     Arc::new(RenderImage::new(smallvec![image::Frame::new(rgba)]))
 }
@@ -127,7 +177,7 @@ fn rgba_to_render_image(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
 fn load_wordmark() -> Option<Arc<RenderImage>> {
     let bytes = include_bytes!("../../public/brand/wordmark-transparent.png");
     let dyn_img = image::load_from_memory(bytes).ok()?;
-    let rgba = dyn_img.thumbnail(240, 80).to_rgba8();
+    let rgba = dyn_img.thumbnail(360, 100).to_rgba8();
     Some(rgba_to_render_image(rgba))
 }
 
@@ -154,6 +204,16 @@ impl Backend {
             .unwrap();
 
         let audio = Arc::new(NativeAudio::new(settings.volume));
+        let mut bands = [0.0f32; 10];
+        for (i, b) in settings.eq_bands.iter().take(10).enumerate() {
+            bands[i] = *b;
+        }
+        audio.set_eq(
+            settings.eq_enabled,
+            &bands,
+            settings.playback_speed,
+            settings.reverb_mix,
+        );
 
         let initial_snap = UiSnapshot {
             revision: 1,
@@ -164,16 +224,26 @@ impl Backend {
             has_sc: !settings.soundcloud_oauth_token.trim().is_empty(),
             has_yt: !settings.ytmusic_account.trim().is_empty() || settings.ytmusic_standalone,
             has_vk: !settings.vk_token.trim().is_empty(),
+            mix_ym: settings.wave_mix_yandex,
+            mix_sp: settings.wave_mix_spotify,
+            mix_sc: settings.wave_mix_soundcloud,
+            mix_yt: settings.wave_mix_youtube,
+            mix_vk: settings.wave_mix_vk,
+            dpi_enabled: settings.dpi_bypass_enabled,
             audio_quality: settings.audio_quality.clone(),
             volume: settings.volume,
-            repeat_mode: "off".to_string(),
+            repeat_mode: "none".to_string(),
+            eq_enabled: settings.eq_enabled,
+            eq_bands: bands,
+            eq_preset: settings.eq_preset.clone(),
+            playback_speed: settings.playback_speed,
+            reverb_mix: settings.reverb_mix,
             accent_a: [108, 134, 255],
             accent_b: [130, 154, 255],
             ..Default::default()
         };
 
         let discord_rpc = Arc::new(DiscordRpc::new(RpcConfig::from_addons(&settings.addons_config)));
-
         let fckcensor = Arc::new(FckCensorEngine::new(&db));
 
         Arc::new(Self {
@@ -208,28 +278,7 @@ impl Backend {
             let s = b.settings.lock().unwrap().clone();
 
             if s.dpi_bypass_enabled {
-                let strat = DpiStrategy::from_str_lossy(&s.dpi_strategy);
-                if let Ok(proxy) = DpiProxy::start(
-                    s.dpi_port,
-                    DpiConfig {
-                        enabled: true,
-                        strategy: strat,
-                        use_doh: true,
-                    },
-                ) {
-                    let p_url = proxy.proxy_url();
-                    *b.dpi_proxy.lock().unwrap() = Some(proxy);
-                    if let Ok(cli) = reqwest::Client::builder()
-                        .proxy(reqwest::Proxy::all(&p_url).unwrap())
-                        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
-                        .timeout(std::time::Duration::from_secs(20))
-                        .build()
-                    {
-                        *b.sc_client.lock().unwrap() = cli.clone();
-                        *b.sp_client.lock().unwrap() = cli;
-                    }
-                    b.update_snap(|sn| sn.dpi_running = true);
-                }
+                b.start_dpi_inner(&s);
             }
 
             let rec = b.db.get_recent_tracks(24);
@@ -265,6 +314,9 @@ impl Backend {
                         sn.sp_name = Some(acc.display_name);
                         sn.has_sp = true;
                     });
+                    if let Ok(pls) = spotify::get_user_playlists(&sp_c, &s.spotify_access_token).await {
+                        b.update_snap(|sn| sn.playlists.extend(pls));
+                    }
                 }
             }
 
@@ -294,6 +346,91 @@ impl Backend {
         });
     }
 
+    fn start_dpi_inner(self: &Arc<Self>, s: &AppSettings) {
+        let strat = DpiStrategy::from_str_lossy(&s.dpi_strategy);
+        if let Ok(proxy) = DpiProxy::start(
+            s.dpi_port,
+            DpiConfig {
+                enabled: true,
+                strategy: strat,
+                use_doh: true,
+            },
+        ) {
+            let p_url = proxy.proxy_url();
+            *self.dpi_proxy.lock().unwrap() = Some(proxy);
+            if let Ok(cli) = reqwest::Client::builder()
+                .proxy(reqwest::Proxy::all(&p_url).unwrap())
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+                .timeout(std::time::Duration::from_secs(20))
+                .build()
+            {
+                *self.sc_client.lock().unwrap() = cli.clone();
+                *self.sp_client.lock().unwrap() = cli;
+            }
+            self.update_snap(|sn| {
+                sn.dpi_running = true;
+                sn.dpi_enabled = true;
+            });
+        }
+    }
+
+    pub fn toggle_dpi(self: &Arc<Self>) {
+        let mut s = self.settings.lock().unwrap();
+        s.dpi_bypass_enabled = !s.dpi_bypass_enabled;
+        let enabled = s.dpi_bypass_enabled;
+        let copy = s.clone();
+        let _ = self.db.save_settings(&s);
+        drop(s);
+
+        if enabled {
+            self.start_dpi_inner(&copy);
+        } else {
+            *self.dpi_proxy.lock().unwrap() = None;
+            let base = reqwest::Client::builder()
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+                .timeout(std::time::Duration::from_secs(20))
+                .build()
+                .unwrap();
+            *self.sc_client.lock().unwrap() = base.clone();
+            *self.sp_client.lock().unwrap() = base;
+            self.update_snap(|sn| {
+                sn.dpi_enabled = false;
+                sn.dpi_running = false;
+            });
+        }
+    }
+
+    pub fn toggle_wave_source(self: &Arc<Self>, src: &str, current_mood: &str) {
+        {
+            let mut s = self.settings.lock().unwrap();
+            match src {
+                "ym" => s.wave_mix_yandex = !s.wave_mix_yandex,
+                "sp" => s.wave_mix_spotify = !s.wave_mix_spotify,
+                "sc" => s.wave_mix_soundcloud = !s.wave_mix_soundcloud,
+                "yt" => s.wave_mix_youtube = !s.wave_mix_youtube,
+                "vk" => s.wave_mix_vk = !s.wave_mix_vk,
+                _ => {}
+            }
+            let _ = self.db.save_settings(&s);
+            let (my, msp, msc, myt, mvk) = (
+                s.wave_mix_yandex,
+                s.wave_mix_spotify,
+                s.wave_mix_soundcloud,
+                s.wave_mix_youtube,
+                s.wave_mix_vk,
+            );
+            drop(s);
+            self.update_snap(|sn| {
+                sn.mix_ym = my;
+                sn.mix_sp = msp;
+                sn.mix_sc = msc;
+                sn.mix_yt = myt;
+                sn.mix_vk = mvk;
+            });
+        }
+        self.load_wave(current_mood);
+    }
+
     pub fn load_wave(self: &Arc<Self>, mood: &str) {
         let b = self.clone();
         let m = mood.to_string();
@@ -307,27 +444,47 @@ impl Backend {
         let s = self.settings.lock().unwrap().clone();
         let mut combined: Vec<Track> = Vec::new();
 
-        if !s.yandex_token.trim().is_empty() {
+        if s.wave_mix_yandex && !s.yandex_token.trim().is_empty() {
             let mood_opt = if mood == "default" { None } else { Some(mood) };
             if let Ok((list, _)) = yandex::get_wave_tracks(&self.ym_client, &s.yandex_token, mood_opt, None).await {
-                combined.extend(list);
+                combined.extend(list.into_iter().take(15));
             }
         }
-        if combined.is_empty() && !s.soundcloud_oauth_token.trim().is_empty() {
+        if s.wave_mix_soundcloud && !s.soundcloud_oauth_token.trim().is_empty() {
             let sc_c = self.sc_client.lock().unwrap().clone();
             let cid = if s.soundcloud_client_id.trim().is_empty() {
                 soundcloud::discover_client_id(&sc_c).await.unwrap_or_default()
             } else {
                 s.soundcloud_client_id.clone()
             };
-            if let Ok(list) = soundcloud::search_tracks(&sc_c, &cid, &s.soundcloud_oauth_token, "phonk").await {
-                combined.extend(list);
+            let q = match mood {
+                "energetic" => "phonk workout",
+                "calm" => "chill lofi ambient",
+                "happy" => "pop dance upbeat",
+                "sad" => "sad indie",
+                _ => "trending electronic",
+            };
+            if let Ok(list) = soundcloud::search_tracks(&sc_c, &cid, &s.soundcloud_oauth_token, q).await {
+                combined.extend(list.into_iter().take(8));
+            }
+        }
+        if s.wave_mix_vk && !s.vk_token.trim().is_empty() {
+            if let Ok(list) = vkmusic::get_liked_tracks(&self.ym_client, &s.vk_token, 20).await {
+                combined.extend(list.into_iter().take(8));
             }
         }
         if combined.is_empty() {
             let sc_c = self.sc_client.lock().unwrap().clone();
             if let Ok(list) = youtube::search_tracks(&sc_c, "top music hits 2025").await {
                 combined.extend(list);
+            }
+        }
+
+        if s.fckcensor_enabled {
+            for t in &mut combined {
+                if t.source == TrackSource::Yandex {
+                    self.fckcensor.apply_to_track(t);
+                }
             }
         }
 
@@ -357,6 +514,7 @@ impl Backend {
         let seq = self.play_seq.fetch_add(1, Ordering::SeqCst) + 1;
         self.update_snap(|sn| {
             sn.current_track = Some(track.clone());
+            sn.lyrics.clear();
             if let Some(i) = idx_opt {
                 sn.current_idx = Some(i);
             }
@@ -375,6 +533,35 @@ impl Backend {
                     sn.accent_a = colors.a;
                     sn.accent_b = colors.b;
                 });
+            });
+        }
+
+        // Load lyrics in background
+        {
+            let b = self.clone();
+            let t_lyr = track.clone();
+            tokio::spawn(async move {
+                let tok = b.settings.lock().unwrap().yandex_token.clone();
+                let artist_first = t_lyr.artists.first().map(|a| a.name.clone()).unwrap_or_default();
+                if t_lyr.source == TrackSource::Yandex && !tok.is_empty() {
+                    if let Some(data) = yandex::get_lyrics_with_duration(
+                        &b.ym_client,
+                        &b.ym_client,
+                        &t_lyr.id,
+                        &tok,
+                        &t_lyr.title,
+                        &artist_first,
+                        Some(t_lyr.duration_ms),
+                    )
+                    .await
+                    {
+                        b.update_snap(|sn| {
+                            if sn.current_track.as_ref().map(|c| &c.id) == Some(&t_lyr.id) {
+                                sn.lyrics = data.lines;
+                            }
+                        });
+                    }
+                }
             });
         }
 
@@ -555,15 +742,17 @@ impl Backend {
 
     pub fn load_collection(self: &Arc<Self>, source: &'static str) {
         let b = self.clone();
-        self.update_snap(|sn| sn.collection_loading = true);
+        self.update_snap(|sn| {
+            sn.collection_loading = true;
+            sn.selected_playlist = None;
+        });
         self.rt.spawn(async move {
             let s = b.settings.lock().unwrap().clone();
             let sc_c = b.sc_client.lock().unwrap().clone();
             let sp_c = b.sp_client.lock().unwrap().clone();
-            let mut list: Vec<Track> = Vec::new();
-
             let ym_uid = *b.uid.lock().unwrap();
             let sc_uid = *b.sc_uid.lock().unwrap();
+            let mut list: Vec<Track> = Vec::new();
 
             match source {
                 "yandex" => {
@@ -592,13 +781,59 @@ impl Backend {
                         }
                     }
                 }
-                _ => {
-                    if let Some(uid) = ym_uid {
-                        if let Ok(tr) = yandex::get_liked_tracks(&b.ym_client, &s.yandex_token, uid).await {
+                "vk" => {
+                    if !s.vk_token.trim().is_empty() {
+                        if let Ok(tr) = vkmusic::get_liked_tracks(&b.ym_client, &s.vk_token, 200).await {
                             list = tr;
                         }
                     }
                 }
+                _ => {}
+            }
+            b.prefetch_covers(&list);
+            b.update_snap(|sn| {
+                sn.collection_tracks = list;
+                sn.collection_loading = false;
+            });
+        });
+    }
+
+    pub fn open_playlist(self: &Arc<Self>, pl: Playlist) {
+        let b = self.clone();
+        self.update_snap(|sn| {
+            sn.selected_playlist = Some(pl.clone());
+            sn.collection_loading = true;
+            sn.collection_tracks.clear();
+        });
+        self.rt.spawn(async move {
+            let s = b.settings.lock().unwrap().clone();
+            let sp_c = b.sp_client.lock().unwrap().clone();
+            let mut list: Vec<Track> = Vec::new();
+            match pl.source {
+                TrackSource::Yandex => {
+                    let uid = pl.uid.or_else(|| *b.uid.lock().unwrap()).unwrap_or(0);
+                    let kind = pl.kind.unwrap_or(0);
+                    if uid != 0 && kind != 0 {
+                        if let Ok(tr) = yandex::get_playlist_tracks(&b.ym_client, &s.yandex_token, uid, kind).await {
+                            list = tr;
+                        }
+                    }
+                }
+                TrackSource::Spotify => {
+                    if !s.spotify_access_token.trim().is_empty() {
+                        if let Ok(tr) = spotify::get_playlist_tracks(&sp_c, &s.spotify_access_token, &pl.id).await {
+                            list = tr;
+                        }
+                    }
+                }
+                TrackSource::Vk => {
+                    if !s.vk_token.trim().is_empty() {
+                        if let Ok(tr) = vkmusic::get_playlist_tracks(&b.ym_client, &s.vk_token, &pl.id).await {
+                            list = tr;
+                        }
+                    }
+                }
+                _ => {}
             }
             b.prefetch_covers(&list);
             b.update_snap(|sn| {
@@ -635,6 +870,64 @@ impl Backend {
         });
     }
 
+    pub fn dislike_current(self: &Arc<Self>) {
+        let cur = self.snap.lock().unwrap().current_track.clone();
+        if let Some(t) = cur {
+            if t.source == TrackSource::Yandex {
+                let b = self.clone();
+                self.rt.spawn(async move {
+                    let tok = b.settings.lock().unwrap().yandex_token.clone();
+                    let ym_uid = *b.uid.lock().unwrap();
+                    if let Some(uid) = ym_uid {
+                        let _ = yandex::dislike_track(&b.ym_client, &tok, uid, &t.id).await;
+                    }
+                });
+            }
+        }
+        self.next();
+    }
+
+    pub fn cycle_repeat(self: &Arc<Self>) {
+        self.update_snap(|sn| {
+            sn.repeat_mode = match sn.repeat_mode.as_str() {
+                "none" => "all".to_string(),
+                "all" => "one".to_string(),
+                _ => "none".to_string(),
+            };
+        });
+    }
+
+    pub fn set_eq(self: &Arc<Self>, enabled: bool, bands: [f32; 10], preset: &str, speed: f32, reverb: f32) {
+        self.audio.set_eq(enabled, &bands, speed, reverb);
+        {
+            let mut s = self.settings.lock().unwrap();
+            s.eq_enabled = enabled;
+            s.eq_bands = bands.to_vec();
+            s.eq_preset = preset.to_string();
+            s.playback_speed = speed;
+            s.reverb_mix = reverb;
+            let _ = self.db.save_settings(&s);
+        }
+        let p = preset.to_string();
+        self.update_snap(|sn| {
+            sn.eq_enabled = enabled;
+            sn.eq_bands = bands;
+            sn.eq_preset = p;
+            sn.playback_speed = speed;
+            sn.reverb_mix = reverb;
+        });
+    }
+
+    pub fn set_audio_quality(self: &Arc<Self>, q: &str) {
+        {
+            let mut s = self.settings.lock().unwrap();
+            s.audio_quality = q.to_string();
+            let _ = self.db.save_settings(&s);
+        }
+        let q_s = q.to_string();
+        self.update_snap(|sn| sn.audio_quality = q_s);
+    }
+
     pub fn toggle_play(self: &Arc<Self>) {
         let playing = self.audio.toggle_play();
         self.discord_rpc.set_paused(!playing);
@@ -642,12 +935,23 @@ impl Backend {
     }
 
     pub fn next(self: &Arc<Self>) {
-        let (queue, cur_idx, shuffle) = {
+        let (queue, cur_idx, shuffle, repeat) = {
             let sn = self.snap.lock().unwrap();
-            (sn.current_queue.clone(), sn.current_idx, sn.shuffle)
+            (
+                sn.current_queue.clone(),
+                sn.current_idx,
+                sn.shuffle,
+                sn.repeat_mode.clone(),
+            )
         };
         if queue.is_empty() {
             return;
+        }
+        if repeat == "one" {
+            if let Some(i) = cur_idx {
+                self.play_from_list(queue, i);
+                return;
+            }
         }
         let next_i = if shuffle && queue.len() > 1 {
             let seed = std::time::SystemTime::now()
@@ -702,7 +1006,7 @@ impl Backend {
     pub fn prefetch_covers(self: &Arc<Self>, list: &[Track]) {
         let urls: Vec<String> = list
             .iter()
-            .take(28)
+            .take(32)
             .filter_map(|t| t.cover_url.clone())
             .collect();
         for u in urls {
@@ -738,10 +1042,10 @@ impl Backend {
             if resp.status().is_success() {
                 if let Ok(bytes) = resp.bytes().await {
                     if let Ok(dyn_img) = image::load_from_memory(&bytes) {
-                        let rgba = dyn_img.thumbnail(200, 200).to_rgba8();
+                        let rgba = dyn_img.thumbnail(240, 240).to_rgba8();
                         let render_img = rgba_to_render_image(rgba);
                         self.update_snap(|sn| {
-                            if sn.covers.len() > 260 {
+                            if sn.covers.len() > 280 {
                                 sn.covers.clear();
                             }
                             sn.covers.insert(clean.clone(), render_img);
