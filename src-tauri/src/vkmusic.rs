@@ -1,9 +1,33 @@
 use crate::models::{Artist, Playlist, Track, TrackSource};
+use once_cell::sync::Lazy;
 use serde_json::Value;
+use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
 
 const VK_API_BASE: &str = "https://api.vk.com/method";
-const VK_API_VER: &str = "5.131";
+const VK_API_VER: &str = "5.199";
 pub const VK_WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+static VK_API_GATE: Lazy<Mutex<Option<Instant>>> = Lazy::new(|| Mutex::new(None));
+static VK_HTTP_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    reqwest::Client::builder()
+        .user_agent(VK_WEB_UA)
+        .timeout(Duration::from_secs(20))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+});
+
+async fn vk_rate_gate() {
+    let mut last = VK_API_GATE.lock().await;
+    if let Some(prev) = *last {
+        let elapsed = prev.elapsed();
+        let min_gap = Duration::from_millis(1500);
+        if elapsed < min_gap {
+            tokio::time::sleep(min_gap - elapsed).await;
+        }
+    }
+    *last = Some(Instant::now());
+}
 
 fn parse_vk_items(items: &[Value]) -> Vec<Track> {
     let mut out = Vec::new();
@@ -57,7 +81,7 @@ fn parse_vk_items(items: &[Value]) -> Vec<Track> {
 }
 
 pub async fn search_tracks(
-    client: &reqwest::Client,
+    _client: &reqwest::Client,
     token: &str,
     query: &str,
     limit: usize,
@@ -66,11 +90,16 @@ pub async fn search_tracks(
     if tok.is_empty() || query.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let resp = client
+    vk_rate_gate().await;
+    let resp = VK_HTTP_CLIENT
         .get(format!("{VK_API_BASE}/audio.search"))
         .header("User-Agent", VK_WEB_UA)
+        .header("Accept", "*/*")
+        .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
         .header("Origin", "https://vk.com")
         .header("Referer", "https://vk.com/")
+        .header("Sec-Fetch-Site", "same-site")
+        .header("Sec-Fetch-Mode", "cors")
         .query(&[
             ("access_token", tok),
             ("v", VK_API_VER),
@@ -102,18 +131,24 @@ pub async fn get_liked_tracks(
     if tok.is_empty() {
         return Ok(Vec::new());
     }
-    let safe_limit = limit.min(5000);
+    let _ = client;
+    let safe_limit = limit.min(400);
     let mut all: Vec<Track> = Vec::new();
     let mut offset: usize = 0;
-    let page_size: usize = 200;
+    let page_size: usize = 100;
 
     while all.len() < safe_limit {
         let count = page_size.min(safe_limit - all.len());
-        let resp = client
+        vk_rate_gate().await;
+        let resp = VK_HTTP_CLIENT
             .get(format!("{VK_API_BASE}/audio.get"))
             .header("User-Agent", VK_WEB_UA)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
             .header("Origin", "https://vk.com")
             .header("Referer", "https://vk.com/")
+            .header("Sec-Fetch-Site", "same-site")
+            .header("Sec-Fetch-Mode", "cors")
             .query(&[
                 ("access_token", tok),
                 ("v", VK_API_VER),
@@ -128,6 +163,9 @@ pub async fn get_liked_tracks(
             let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
             let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
             if code == 5 {
+                if msg.to_lowercase().contains("user is blocked") {
+                    return Err("Аккаунт ВКонтакте временно заморожен защитой VK — разморозьте страницу на vk.com и войдите заново".to_string());
+                }
                 return Err(format!("VK_AUTH_EXPIRED:{msg}"));
             }
             if matches!(code, 14 | 29) {
@@ -161,7 +199,7 @@ pub async fn get_liked_tracks(
         if fetched_raw < count || all.len() >= safe_limit {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(850)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
     }
 
     Ok(all)
@@ -171,15 +209,21 @@ pub async fn get_playlists(
     client: &reqwest::Client,
     token: &str,
 ) -> Result<Vec<Playlist>, String> {
+    let _ = client;
     let tok = token.trim();
     if tok.is_empty() {
         return Ok(Vec::new());
     }
-    let resp = client
+    vk_rate_gate().await;
+    let resp = VK_HTTP_CLIENT
         .get(format!("{VK_API_BASE}/audio.getPlaylists"))
         .header("User-Agent", VK_WEB_UA)
+        .header("Accept", "*/*")
+        .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
         .header("Origin", "https://vk.com")
         .header("Referer", "https://vk.com/")
+        .header("Sec-Fetch-Site", "same-site")
+        .header("Sec-Fetch-Mode", "cors")
         .query(&[
             ("access_token", tok),
             ("v", VK_API_VER),
@@ -194,6 +238,9 @@ pub async fn get_playlists(
         let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
         let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
         if code == 5 {
+            if msg.to_lowercase().contains("user is blocked") {
+                return Err("Аккаунт ВКонтакте временно заморожен защитой VK — разморозьте страницу на vk.com и войдите заново".to_string());
+            }
             return Err(format!("VK_AUTH_EXPIRED:{msg}"));
         }
         return Err(format!("VK API: {msg}"));
@@ -254,7 +301,7 @@ pub async fn get_playlists(
 }
 
 pub async fn get_playlist_tracks(
-    client: &reqwest::Client,
+    _client: &reqwest::Client,
     token: &str,
     playlist_id: &str,
 ) -> Result<Vec<Track>, String> {
@@ -291,11 +338,16 @@ pub async fn get_playlist_tracks(
         if !access_key.is_empty() {
             params.push(("access_key", access_key));
         }
-        let resp = client
+        vk_rate_gate().await;
+        let resp = VK_HTTP_CLIENT
             .get(format!("{VK_API_BASE}/audio.get"))
             .header("User-Agent", VK_WEB_UA)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
             .header("Origin", "https://vk.com")
             .header("Referer", "https://vk.com/")
+            .header("Sec-Fetch-Site", "same-site")
+            .header("Sec-Fetch-Mode", "cors")
             .query(&params)
             .send()
             .await
@@ -305,6 +357,9 @@ pub async fn get_playlist_tracks(
             let code = err_obj.get("error_code").and_then(|v| v.as_i64()).unwrap_or(0);
             let msg = err_obj.get("error_msg").and_then(|v| v.as_str()).unwrap_or("VK API error");
             if code == 5 {
+                if msg.to_lowercase().contains("user is blocked") {
+                    return Err("Аккаунт ВКонтакте временно заморожен защитой VK — разморозьте страницу на vk.com и войдите заново".to_string());
+                }
                 return Err(format!("VK_AUTH_EXPIRED:{msg}"));
             }
             if matches!(code, 14 | 29) {

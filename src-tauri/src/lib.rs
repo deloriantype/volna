@@ -2009,7 +2009,7 @@ async fn play_track(
             {
                 if flagged_preview {
                     let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await
-                        .map_err(|_| "Трек Яндекс Музыки доступен только с подпиской и не найден в бесплатных источниках".to_string())?;
+                        .map_err(|_| "Без Яндекс Плюса трек недоступен в Яндексе, а бесплатные источники не ответили — включите «Обход DPI» в Настройках".to_string())?;
                     track.bitrate = Some(128);
                     track.codec = Some(sc_codec);
                     sc_b
@@ -2023,7 +2023,7 @@ async fn play_track(
                     if let Some(b) = ym_bytes {
                         if is_truncated_preview(&b, &codec, track.duration_ms, flagged_preview) {
                             let (sc_b, sc_codec) = resolve_via_soundcloud_fallback(&state, &settings, &track).await
-                                .map_err(|_| "Трек Яндекс Музыки доступен только с подпиской и не найден в бесплатных источниках".to_string())?;
+                                .map_err(|_| "Без Яндекс Плюса трек недоступен в Яндексе, а бесплатные источники не ответили — включите «Обход DPI» в Настройках".to_string())?;
                             track.bitrate = Some(128);
                             track.codec = Some(sc_codec);
                             sc_b
@@ -3229,8 +3229,9 @@ fn local_liked_key(track: &Track) -> String {
     let src = match track.source {
         TrackSource::Yandex => "yandex",
         TrackSource::Soundcloud => "soundcloud",
-        #[allow(unreachable_patterns)]
-        _ => "spotify",
+        TrackSource::Spotify => "spotify",
+        TrackSource::Youtube => "youtube",
+        TrackSource::Vk => "vk",
     };
     format!("{src}:{}", track.id)
 }
@@ -3678,6 +3679,17 @@ async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Re
 }
 
 async fn refresh_vk_token(state: &AppState) -> Result<String, String> {
+    static LAST_VK_REFRESH: once_cell::sync::Lazy<std::sync::Mutex<Option<std::time::Instant>>> =
+        once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+    {
+        let mut g = LAST_VK_REFRESH.lock().unwrap();
+        if let Some(prev) = *g {
+            if prev.elapsed() < std::time::Duration::from_secs(300) {
+                return Err("Сессия VK обновлялась недавно — подождите пару минут или войдите заново.".to_string());
+            }
+        }
+        *g = Some(std::time::Instant::now());
+    }
     let cookies = state.settings.lock().unwrap().vk_cookies.clone();
     if cookies.trim().is_empty() {
         return Err("Сессия VK истекла — войдите заново через «Войти в VK».".to_string());
@@ -3731,7 +3743,7 @@ async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, S
         let g = state.vk_liked_cache.lock().unwrap();
         match g.as_ref() {
             Some((ts, t, list)) if t == &tok => {
-                if ts.elapsed() < std::time::Duration::from_secs(1800) {
+                if ts.elapsed() < std::time::Duration::from_secs(21600) {
                     (Some(list.clone()), None)
                 } else {
                     (None, Some(list.clone()))
@@ -3743,10 +3755,10 @@ async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, S
     if let Some(cached) = fresh_cached {
         return Ok(cached);
     }
-    let res = match vkmusic::get_liked_tracks(&state.ym_client, &tok, 5000).await {
+    let res = match vkmusic::get_liked_tracks(&state.ym_client, &tok, 400).await {
         Ok(l) => Ok((tok, l)),
         Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => match refresh_vk_token(&state).await {
-            Ok(fresh) => match vkmusic::get_liked_tracks(&state.ym_client, &fresh, 5000).await {
+            Ok(fresh) => match vkmusic::get_liked_tracks(&state.ym_client, &fresh, 400).await {
                 Ok(l) => Ok((fresh, l)),
                 Err(e2) => Err(e2),
             },
@@ -4095,8 +4107,9 @@ async fn toggle_like_track(
         match track.source {
             TrackSource::Yandex => "yandex",
             TrackSource::Soundcloud => "soundcloud",
-            #[allow(unreachable_patterns)]
-            _ => "spotify",
+            TrackSource::Spotify => "spotify",
+            TrackSource::Youtube => "youtube",
+            TrackSource::Vk => "vk",
         }
     };
     match target {
@@ -4131,8 +4144,9 @@ async fn toggle_like_track(
     let src = match track.source {
         TrackSource::Yandex => "yandex",
         TrackSource::Soundcloud => "soundcloud",
-        #[allow(unreachable_patterns)]
-        _ => "spotify",
+        TrackSource::Spotify => "spotify",
+        TrackSource::Youtube => "youtube",
+        TrackSource::Vk => "vk",
     };
     if liked {
         let _ = state.db.clear_local_unliked(src, &track.id);
@@ -5891,6 +5905,8 @@ async fn open_soundcloud_auth(
     let mut builder = WebviewWindowBuilder::new(&app, "soundcloud-auth", WebviewUrl::External(auth_url))
         .title("Вход в SoundCloud")
         .inner_size(500.0, 700.0)
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Allow)
         .center();
     #[cfg(not(target_os = "macos"))]
     {
@@ -6194,6 +6210,7 @@ async fn start_spotify_auth(
             let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
                 .title("Вход в Spotify (OAuth)")
                 .inner_size(500.0, 720.0)
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Allow)
                 .center();
             #[cfg(not(target_os = "macos"))]
             {
@@ -6627,6 +6644,7 @@ async fn start_spotify_auth(
     let mut builder = WebviewWindowBuilder::new(app, "spotify-auth", WebviewUrl::External(auth_url))
         .title("Вход в Spotify")
         .inner_size(500.0, 720.0)
+        .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Allow)
         .center();
     #[cfg(not(target_os = "macos"))]
     {
@@ -7098,7 +7116,7 @@ async fn get_spotify_liked_tracks(app: AppHandle, state: State<'_, AppState>) ->
     let mut seen: std::collections::HashSet<String> = remote.iter().map(|t| t.id.clone()).collect();
     let mut merged = Vec::with_capacity(local_sp.len() + remote.len());
     for lt in local_sp {
-        if seen.insert(lt.id.clone()) {
+        if lt.source == TrackSource::Spotify && seen.insert(lt.id.clone()) {
             merged.push(lt);
         }
     }

@@ -4264,12 +4264,14 @@ export class JamRoom {
     positionSec: number;
     updatedAtMs: number;
     allowGuestsControl: boolean;
+    seq: number;
   } = {
     track: null,
     isPlaying: false,
     positionSec: 0,
     updatedAtMs: Date.now(),
     allowGuestsControl: false,
+    seq: 0,
   };
 
   async fetch(req: Request): Promise<Response> {
@@ -4759,6 +4761,7 @@ export class JamRoom {
             this.roomState.isPlaying = true;
             this.roomState.positionSec = 0;
             this.roomState.updatedAtMs = Date.now();
+            this.roomState.seq += 1;
             this.broadcast({ type: 'jam_queue', queue: this.jamQueue });
             this.broadcast({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() });
           }
@@ -4770,9 +4773,24 @@ export class JamRoom {
           return;
         }
 
+        if (msg.type === 'jam_action' && canControl && (msg.action === 'next' || msg.action === 'prev')) {
+          for (const [ws, m] of this.sessions.entries()) {
+            if (m.isHost && ws !== server) {
+              try {
+                ws.send(JSON.stringify({ type: 'jam_action', action: msg.action, by: meta.name }));
+              } catch {}
+            }
+          }
+          return;
+        }
+
         if (msg.type === 'set_guest_control' && meta.isHost) {
           this.roomState.allowGuestsControl = !!msg.allowGuestsControl;
-          this.broadcast({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() });
+          this.broadcast({
+            type: 'guest_control',
+            allowGuestsControl: this.roomState.allowGuestsControl,
+            members: this.memberList(),
+          });
         } else if (msg.type === 'sync_state' && canControl) {
           if (msg.track !== undefined) this.roomState.track = msg.track;
           if (msg.isPlaying !== undefined) this.roomState.isPlaying = msg.isPlaying;
@@ -4780,6 +4798,7 @@ export class JamRoom {
             this.roomState.positionSec = msg.positionSec;
           }
           this.roomState.updatedAtMs = Date.now();
+          this.roomState.seq += 1;
           this.broadcast({ type: 'state', ...this.roomState, serverNowMs: Date.now(), members: this.memberList() }, server);
         }
       } catch {}

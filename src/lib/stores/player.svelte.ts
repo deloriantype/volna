@@ -1725,7 +1725,7 @@ class PlayerStore {
 
   private altSourceIndex = 0;
 
-  async playTrack(track: Track, list?: Track[], idx?: number, fromWave?: boolean) {
+  async playTrack(track: Track, list?: Track[], idx?: number, fromWave?: boolean, notifyJam = true) {
     const seq = ++this.playSeq;
     this.altSourceIndex = 0;
     this.endedTrackKey = '';
@@ -1769,7 +1769,7 @@ class PlayerStore {
       this.consecutiveErrors = 0;
       this.currentTrack = updated;
       this.isPlaying = true;
-      this.notifyJamSync();
+      if (notifyJam) this.notifyJamSync(true);
       if (this.isWaveMode) {
         this.waveTracks = this.queue.slice(this.queueIndex, this.queueIndex + 24);
         if (this.queue.length - this.queueIndex <= 6) {
@@ -1838,7 +1838,7 @@ class PlayerStore {
       if (seq !== this.playSeq) return;
       this.currentTrack = updated;
       this.isPlaying = true;
-      this.notifyJamSync();
+      this.notifyJamSync(true);
       this.showToast('Источник аудио переключён');
     } catch (e) {
       if (seq !== this.playSeq) return;
@@ -1861,12 +1861,31 @@ class PlayerStore {
       await invoke('audio_resume');
       this.isPlaying = true;
     }
-    this.notifyJamSync();
+    this.notifyJamSync(true);
+  }
+
+  async applyRemotePlayback(shouldPlay: boolean) {
+    if (!this.currentTrack || this.isPlaying === shouldPlay) return;
+    if (shouldPlay) {
+      await invoke('audio_resume');
+      this.isPlaying = true;
+    } else {
+      await invoke('audio_pause');
+      this.isPlaying = false;
+      this.telemetry = { ...this.telemetry, is_playing: false, bass: 0, beat_impulse: 0 };
+    }
   }
 
   async seek(sec: number) {
     this.telemetry = { ...this.telemetry, position_sec: sec };
     this.notifyJamSync(true);
+    try {
+      await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
+    } catch {}
+  }
+
+  async seekRemote(sec: number) {
+    this.telemetry = { ...this.telemetry, position_sec: sec };
     try {
       await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
     } catch {}
@@ -1943,14 +1962,28 @@ class PlayerStore {
   async next(fromEnded = false) {
     try {
       const { cloud } = await import('./cloud.svelte');
-      if (cloud.jamConnected && cloud.jamQueue.length > 0) {
-        if (fromEnded) {
-          if (cloud.jamIsHost) {
+      if (cloud.jamConnected) {
+        if (cloud.jamQueue.length > 0) {
+          if (fromEnded) {
+            if (cloud.jamIsHost) {
+              cloud.playFromJamQueue(0);
+            }
+            return;
+          }
+          if (cloud.jamIsHost || cloud.jamAllowGuestsControl) {
             cloud.playFromJamQueue(0);
+          } else {
+            this.showToast('Управление плеером доступно только хосту');
           }
           return;
-        } else {
-          cloud.playFromJamQueue(0);
+        }
+        if (!cloud.jamIsHost) {
+          if (fromEnded) return;
+          if (cloud.jamAllowGuestsControl) {
+            cloud.sendJamAction('next');
+          } else {
+            this.showToast('Управление плеером доступно только хосту');
+          }
           return;
         }
       }
@@ -2003,14 +2036,27 @@ class PlayerStore {
   }
 
   prev() {
-    if (this.queue.length === 0) return;
-    if (this.telemetry.position_sec > 3) {
-      this.seek(0);
-      return;
-    }
-    achievements.recordEvent('skip', this.telemetry.position_sec);
-    const prevIdx = this.queueIndex > 0 ? this.queueIndex - 1 : this.queue.length - 1;
-    this.playTrack(this.queue[prevIdx], this.queue, prevIdx, this.isWaveMode);
+    void (async () => {
+      try {
+        const { cloud } = await import('./cloud.svelte');
+        if (cloud.jamConnected && !cloud.jamIsHost) {
+          if (cloud.jamAllowGuestsControl) {
+            cloud.sendJamAction('prev');
+          } else {
+            this.showToast('Управление плеером доступно только хосту');
+          }
+          return;
+        }
+      } catch {}
+      if (this.queue.length === 0) return;
+      if (this.telemetry.position_sec > 3) {
+        this.seek(0);
+        return;
+      }
+      achievements.recordEvent('skip', this.telemetry.position_sec);
+      const prevIdx = this.queueIndex > 0 ? this.queueIndex - 1 : this.queue.length - 1;
+      this.playTrack(this.queue[prevIdx], this.queue, prevIdx, this.isWaveMode);
+    })();
   }
 
   async copyCurrentTrackName() {

@@ -218,6 +218,8 @@ impl Database {
                 norm_sig TEXT NOT NULL,
                 created_at INTEGER NOT NULL
             );
+            UPDATE local_liked_tracks SET source = 'vk' WHERE source = 'spotify' AND track_json LIKE '%\"source\":\"vk\"%';
+            UPDATE local_liked_tracks SET source = 'youtube' WHERE source = 'spotify' AND track_json LIKE '%\"source\":\"youtube\"%';
             ",
         )?;
         let _ = conn.execute("ALTER TABLE custom_playlists ADD COLUMN cover_url TEXT DEFAULT ''", []);
@@ -563,8 +565,9 @@ impl Database {
         let src = match track.source {
             TrackSource::Yandex => "yandex",
             TrackSource::Soundcloud => "soundcloud",
-            #[allow(unreachable_patterns)]
-            _ => "spotify",
+            TrackSource::Spotify => "spotify",
+            TrackSource::Youtube => "youtube",
+            TrackSource::Vk => "vk",
         };
         let key = format!("{src}:{}", track.id);
         let json = serde_json::to_string(track)?;
