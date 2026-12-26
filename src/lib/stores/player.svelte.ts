@@ -1383,6 +1383,9 @@ class PlayerStore {
   async logoutYandex() {
     await invoke('logout_yandex');
     this.account = null;
+    this.ymPlaylists = [];
+    this.likedYm = [];
+    this.likedLoaded = { ...this.likedLoaded, yandex: false };
     if (this.settings) {
       this.settings = { ...this.settings, yandex_token: '' };
     }

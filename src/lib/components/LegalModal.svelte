@@ -124,33 +124,34 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.</pre>
     display: flex;
     flex-direction: column;
     gap: 14px;
-    background: rgba(16, 18, 28, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    background: var(--bg-elevated, rgba(16, 18, 28, 0.96));
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+    color: var(--ink, #fff);
   }
   .lg-modal.sm { width: min(430px, 100%); }
   .lg-head { display: flex; align-items: center; justify-content: space-between; }
-  .lg-title { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 16px; color: #fff; }
+  .lg-title { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 16px; color: var(--ink, #fff); }
   .lg-close {
-    width: 28px; height: 28px; border-radius: 50%; border: none;
-    background: rgba(255, 255, 255, 0.08); color: #fff; cursor: pointer;
+    width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line, transparent);
+    background: var(--glass, rgba(255, 255, 255, 0.08)); color: var(--ink, #fff); cursor: pointer;
     display: flex; align-items: center; justify-content: center;
   }
-  .lg-p { margin: 0; font-size: 13px; color: rgba(255, 255, 255, 0.75); line-height: 1.5; }
+  .lg-p { margin: 0; font-size: 13px; color: var(--muted, rgba(255, 255, 255, 0.75)); line-height: 1.5; }
   .lg-links { display: flex; flex-direction: column; gap: 6px; }
   .lg-link {
     display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border-radius: 10px;
-    border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05);
-    color: rgba(255,255,255,0.9); font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left;
+    border: 1px solid var(--line, rgba(255,255,255,0.1)); background: var(--glass, rgba(255,255,255,0.05));
+    color: var(--ink, rgba(255,255,255,0.9)); font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left;
   }
-  .lg-link:hover { background: rgba(255,255,255,0.1); }
-  .lg-body { overflow-y: auto; padding-right: 4px; font-size: 13px; color: rgba(255,255,255,0.8); line-height: 1.55; }
-  .lg-body h4 { margin: 12px 0 4px; font-size: 13.5px; color: #fff; }
+  .lg-link:hover { background: var(--surface-hover, rgba(255,255,255,0.1)); }
+  .lg-body { overflow-y: auto; padding-right: 4px; font-size: 13px; color: var(--muted, rgba(255,255,255,0.8)); line-height: 1.55; }
+  .lg-body h4 { margin: 12px 0 4px; font-size: 13.5px; color: var(--ink, #fff); }
   .lg-body h4:first-child { margin-top: 0; }
   .lg-body p { margin: 0 0 8px; }
   .lg-pre {
     margin: 0; white-space: pre-wrap; font-family: monospace; font-size: 11.5px;
-    color: rgba(255,255,255,0.78); background: rgba(0,0,0,0.3); padding: 12px; border-radius: 10px;
+    color: var(--ink, rgba(255,255,255,0.78)); background: var(--surface, rgba(0,0,0,0.3)); border: 1px solid var(--line, transparent); padding: 12px; border-radius: 10px;
   }
   .lg-accept {
     padding: 10px 16px; border-radius: 11px; border: none;

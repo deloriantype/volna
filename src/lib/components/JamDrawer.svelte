@@ -446,23 +446,23 @@
     padding: 10px 12px; border-radius: 12px;
     background: rgba(var(--dw-a), 0.18); border: 1px solid rgba(var(--dw-b), 0.35);
   }
-  .jd-lbl { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: rgba(255,255,255,0.6); display: flex; align-items: center; gap: 5px; }
-  .jd-code { font-family: monospace; font-size: 18px; font-weight: 900; letter-spacing: 0.12em; color: #fff; }
+  .jd-lbl { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: var(--muted, rgba(255,255,255,0.6)); display: flex; align-items: center; gap: 5px; }
+  .jd-code { font-family: monospace; font-size: 18px; font-weight: 900; letter-spacing: 0.12em; color: var(--ink, #fff); }
   .jd-btn {
     display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 9px;
-    border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.1);
-    color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid var(--line, rgba(255,255,255,0.16)); background: var(--glass, rgba(255,255,255,0.1));
+    color: var(--ink, #fff); font-size: 11.5px; font-weight: 600; cursor: pointer;
   }
   .jd-status { font-size: 12px; color: #86efac; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .jd-status.err { color: #fca5a5; }
   .jd-now {
     display: flex; align-items: center; gap: 10px; padding: 8px 10px;
-    border-radius: 12px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; background: var(--glass, rgba(255,255,255,0.06)); border: 1px solid var(--line, rgba(255,255,255,0.08));
   }
   .jd-now img { width: 38px; height: 38px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
   .jd-now-info { min-width: 0; flex: 1; }
-  .jd-now-title { font-size: 12.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .jd-now-art { font-size: 11px; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jd-now-title { font-size: 12.5px; font-weight: 700; color: var(--ink, #fff); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jd-now-art { font-size: 11px; color: var(--muted, rgba(255,255,255,0.62)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .jd-toggle-row {
     width: 100%;
     display: flex;
@@ -471,9 +471,9 @@
     gap: 10px;
     padding: 8px 11px;
     border-radius: 11px;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    background: rgba(255, 255, 255, 0.045);
-    color: rgba(255, 255, 255, 0.88);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.09));
+    background: var(--glass, rgba(255, 255, 255, 0.045));
+    color: var(--ink, rgba(255, 255, 255, 0.88));
     font-size: 12px;
     font-weight: 600;
     font-family: inherit;
@@ -482,8 +482,8 @@
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
   .jd-toggle-row:hover {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.16);
+    background: var(--surface-hover, rgba(255, 255, 255, 0.08));
+    border-color: var(--line, rgba(255, 255, 255, 0.16));
   }
   .jd-switch {
     position: relative;
@@ -515,7 +515,8 @@
   .jd-members { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; padding-right: 2px; }
   .jd-mem {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
-    padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,0.05); font-size: 12.5px;
+    padding: 7px 10px; border-radius: 10px; background: var(--glass, rgba(255,255,255,0.05)); border: 1px solid var(--line, transparent); font-size: 12.5px;
+    color: var(--ink, #fff);
   }
   .jd-tags { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
   .host-tag { font-size: 9.5px; font-weight: 800; padding: 2px 6px; border-radius: 99px; background: rgb(var(--dw-a)); color: #fff; }
@@ -533,16 +534,16 @@
     justify-content: space-between;
     padding: 8px 11px;
     border-radius: 11px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.06);
-    color: #fff;
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+    background: var(--glass, rgba(255, 255, 255, 0.06));
+    color: var(--ink, #fff);
     font-size: 12px;
     font-weight: 700;
     font-family: inherit;
     cursor: pointer;
     transition: background-color 0.15s ease;
   }
-  .jd-invite-toggle:hover { background: rgba(255, 255, 255, 0.11); }
+  .jd-invite-toggle:hover { background: var(--surface-hover, rgba(255, 255, 255, 0.11)); }
   .jd-invite-lbl { display: inline-flex; align-items: center; gap: 6px; }
   .jd-invite-cnt {
     min-width: 17px;
@@ -574,24 +575,25 @@
   }
   .jd-invite-empty {
     font-size: 11.5px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--muted, rgba(255, 255, 255, 0.5));
     text-align: center;
     padding: 8px 6px;
   }
   .jd-fname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
   .jd-fname-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .jd-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.22); flex-shrink: 0; }
-  .jd-dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+  .jd-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted, rgba(255,255,255,0.22)); opacity: 0.4; flex-shrink: 0; }
+  .jd-dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; opacity: 1; }
   .jd-tabs {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
-    padding: 4px; border-radius: 12px; background: rgba(255,255,255,0.05);
+    padding: 4px; border-radius: 12px; background: var(--glass, rgba(255,255,255,0.05));
+    border: 1px solid var(--line, transparent);
   }
   .jd-tab {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     padding: 6px 8px; border-radius: 9px; border: none; background: transparent;
-    color: rgba(255,255,255,0.68); font-size: 12px; font-weight: 700; cursor: pointer;
+    color: var(--muted, rgba(255,255,255,0.68)); font-size: 12px; font-weight: 700; cursor: pointer;
   }
-  .jd-tab.active { background: rgba(255,255,255,0.14); color: #fff; }
+  .jd-tab.active { background: var(--surface-hover, rgba(255,255,255,0.14)); color: var(--ink, #fff); }
   .jd-unread {
     min-width: 16px; height: 16px; padding: 0 5px; border-radius: 999px;
     background: #ef4444; color: #fff; font-size: 10px; font-weight: 800;
@@ -603,21 +605,21 @@
     padding-right: 2px;
   }
   .jd-chat-empty {
-    margin: auto; text-align: center; font-size: 12px; color: rgba(255,255,255,0.45); padding: 16px;
+    margin: auto; text-align: center; font-size: 12px; color: var(--muted, rgba(255,255,255,0.45)); padding: 16px;
   }
   .jd-msg {
-    padding: 7px 10px; border-radius: 11px; background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.07); display: flex; flex-direction: column; gap: 3px;
+    padding: 7px 10px; border-radius: 11px; background: var(--glass, rgba(255,255,255,0.06));
+    border: 1px solid var(--line, rgba(255,255,255,0.07)); display: flex; flex-direction: column; gap: 3px;
   }
   .jd-msg-head { display: flex; align-items: center; gap: 6px; font-size: 11px; }
-  .jd-msg-name { font-weight: 700; color: #fff; }
-  .jd-msg-time { margin-left: auto; color: rgba(255,255,255,0.4); font-size: 10px; }
-  .jd-msg-text { font-size: 12.5px; color: rgba(255,255,255,0.9); line-height: 1.38; word-break: break-word; }
+  .jd-msg-name { font-weight: 700; color: var(--ink, #fff); }
+  .jd-msg-time { margin-left: auto; color: var(--muted, rgba(255,255,255,0.4)); font-size: 10px; }
+  .jd-msg-text { font-size: 12.5px; color: var(--ink, rgba(255,255,255,0.9)); line-height: 1.38; word-break: break-word; }
   .jd-chat-in { display: flex; gap: 6px; }
   .jd-chat-in input {
     flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px;
-    border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.32);
-    color: #fff; font-size: 12.5px; outline: none;
+    border: 1px solid var(--line, rgba(255,255,255,0.14)); background: var(--surface, rgba(0,0,0,0.32));
+    color: var(--ink, #fff); font-size: 12.5px; outline: none;
   }
   .jd-send {
     width: 34px; height: 34px; border-radius: 10px; border: none;
@@ -662,12 +664,33 @@
   .jd-q-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
   .jd-q-row {
     display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 10px;
-    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06);
+    background: var(--glass, rgba(255,255,255,0.04)); border: 1px solid var(--line, rgba(255,255,255,0.06));
   }
   .jd-q-play {
-    flex: 1; min-width: 0; background: none; border: none; color: #fff; text-align: left;
+    flex: 1; min-width: 0; background: none; border: none; color: var(--ink, #fff); text-align: left;
     cursor: pointer; display: flex; flex-direction: column; gap: 1px; padding: 0;
   }
   .jd-q-title { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .jd-q-art { font-size: 10.5px; color: rgba(255,255,255,0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jd-q-art { font-size: 10.5px; color: var(--muted, rgba(255,255,255,0.6)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  :global(:root[data-air-theme="light"]) .jd-status,
+  :global(:root[data-air-theme="pearl"]) .jd-status { color: #15803d; }
+  :global(:root[data-air-theme="light"]) .jd-status.err,
+  :global(:root[data-air-theme="pearl"]) .jd-status.err { color: #dc2626; }
+  :global(:root[data-air-theme="light"]) .jd-switch,
+  :global(:root[data-air-theme="pearl"]) .jd-switch { background: rgba(0, 0, 0, 0.16); }
+  :global(:root[data-air-theme="light"]) .jd-tabs,
+  :global(:root[data-air-theme="pearl"]) .jd-tabs { background: rgba(0, 0, 0, 0.05); }
+  :global(:root[data-air-theme="light"]) .jd-tab.active,
+  :global(:root[data-air-theme="pearl"]) .jd-tab.active { background: #ffffff; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  :global(:root[data-air-theme="light"]) .jd-leave,
+  :global(:root[data-air-theme="pearl"]) .jd-leave { color: #dc2626; }
+  :global(:root[data-air-theme="light"]) .jd-kick,
+  :global(:root[data-air-theme="pearl"]) .jd-kick { color: #dc2626; }
+  :global(:root[data-air-theme="light"]) .jd-live-voice,
+  :global(:root[data-air-theme="pearl"]) .jd-live-voice { color: #15803d; }
+  :global(:root[data-air-theme="light"]) .jd-mic-btn,
+  :global(:root[data-air-theme="pearl"]) .jd-mic-btn { color: #6d28d9; }
+  :global(:root[data-air-theme="light"]) .jd-mic-btn.active,
+  :global(:root[data-air-theme="pearl"]) .jd-mic-btn.active { color: #dc2626; }
 </style>

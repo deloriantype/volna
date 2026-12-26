@@ -657,22 +657,23 @@
     height: 36px;
     border-radius: 11px;
     background: linear-gradient(135deg, rgba(var(--dw-a), 0.35), rgba(var(--dw-b), 0.35));
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.16));
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: #fff;
+    color: var(--ink, #fff);
   }
 
   .eq-title h3 {
     font-size: 16px;
     font-weight: 800;
     letter-spacing: -0.01em;
+    color: var(--ink, #fff);
   }
 
   .eq-title p {
     font-size: 11.5px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--muted, rgba(255, 255, 255, 0.55));
     margin-top: 2px;
   }
 
@@ -684,7 +685,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--muted, rgba(255, 255, 255, 0.5));
     margin-bottom: 8px;
   }
 
@@ -701,9 +702,9 @@
     gap: 6px;
     padding: 9px 10px;
     border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.05);
-    color: rgba(255, 255, 255, 0.76);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+    background: var(--glass, rgba(255, 255, 255, 0.05));
+    color: var(--ink, rgba(255, 255, 255, 0.76));
     font-size: 12px;
     font-weight: 600;
     font-family: inherit;
@@ -714,13 +715,13 @@
   .qual-pills button.active {
     background: rgba(var(--dw-b), 0.24);
     border-color: rgba(var(--dw-b), 0.55);
-    color: #fff;
+    color: var(--ink, #fff);
   }
 
   .fx-card,
   .eq-sec {
-    background: rgba(255, 255, 255, 0.035);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--glass, rgba(255, 255, 255, 0.035));
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
     border-radius: 16px;
     padding: 13px 15px;
     display: flex;
@@ -753,7 +754,7 @@
     align-items: center;
     gap: 9px;
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.8);
+    color: var(--ink, rgba(255, 255, 255, 0.8));
   }
 
   .fx-name {
@@ -787,9 +788,9 @@
     gap: 5px;
     padding: 5px 10px;
     border-radius: 9px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.05);
-    color: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+    background: var(--glass, rgba(255, 255, 255, 0.05));
+    color: var(--muted, rgba(255, 255, 255, 0.72));
     font-size: 11.5px;
     font-family: inherit;
     cursor: pointer;
@@ -798,9 +799,9 @@
   .toggle-pill {
     padding: 5px 14px;
     border-radius: 99px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+    background: var(--glass, rgba(255, 255, 255, 0.08));
+    color: var(--muted, rgba(255, 255, 255, 0.72));
     font-size: 12px;
     font-weight: 700;
     font-family: inherit;
@@ -822,9 +823,9 @@
   .preset-btn {
     padding: 5px 11px;
     border-radius: 99px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.04);
-    color: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+    background: var(--glass, rgba(255, 255, 255, 0.04));
+    color: var(--muted, rgba(255, 255, 255, 0.72));
     font-size: 11.5px;
     font-family: inherit;
     cursor: pointer;
@@ -833,14 +834,14 @@
   .preset-btn.active {
     background: rgba(var(--dw-a), 0.34);
     border-color: rgba(var(--dw-a), 0.75);
-    color: #fff;
+    color: var(--ink, #fff);
   }
 
   .curve-box {
     height: 76px;
     border-radius: 12px;
     background: rgba(0, 0, 0, 0.25);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    border: 1px solid var(--line, rgba(255, 255, 255, 0.07));
     overflow: hidden;
     transition: opacity 0.2s ease;
   }
@@ -875,7 +876,7 @@
   .band-db {
     font-size: 10.5px;
     font-weight: 700;
-    color: rgba(255, 255, 255, 0.78);
+    color: var(--ink, rgba(255, 255, 255, 0.78));
     font-variant-numeric: tabular-nums;
   }
 
@@ -893,7 +894,7 @@
     width: 6px;
     height: 104px;
     border-radius: 99px;
-    background: rgba(255, 255, 255, 0.09);
+    background: var(--line, rgba(255, 255, 255, 0.09));
     overflow: hidden;
     display: flex;
     align-items: flex-end;
@@ -922,7 +923,16 @@
   .band-hz {
     font-size: 10.5px;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--muted, rgba(255, 255, 255, 0.55));
+  }
+
+  :global(:root[data-air-theme="light"]) .curve-box,
+  :global(:root[data-air-theme="pearl"]) .curve-box {
+    background: rgba(15, 23, 42, 0.06);
+  }
+  :global(:root[data-air-theme="light"]) .band-track,
+  :global(:root[data-air-theme="pearl"]) .band-track {
+    background: rgba(0, 0, 0, 0.12);
   }
 
   .tc-modal {

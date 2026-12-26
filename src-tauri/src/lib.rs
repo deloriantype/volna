@@ -5246,7 +5246,7 @@ async fn open_yandex_auth(
         }
 
         return open_in_system_browser(
-            "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d",
+            "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d&force_confirm=yes",
         );
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -5261,7 +5261,7 @@ async fn open_yandex_auth(
         return Ok(());
     }
 
-    let auth_url: tauri::Url = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d"
+    let auth_url: tauri::Url = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d&force_confirm=yes"
         .parse()
         .map_err(|e| format!("{e}"))?;
 
@@ -5347,13 +5347,37 @@ async fn open_yandex_auth(
 }
 
 #[tauri::command]
-async fn logout_yandex(state: State<'_, AppState>) -> Result<(), String> {
-    {
+async fn logout_yandex(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let old_token = {
         let mut s = state.settings.lock().unwrap();
-        s.yandex_token.clear();
+        let tok = std::mem::take(&mut s.yandex_token);
         state.db.save_settings(&s).map_err(|e| e.to_string())?;
-    }
+        tok
+    };
     *state.uid.lock().unwrap() = None;
+
+    if !old_token.trim().is_empty() {
+        let ym_c = state.ym_client.clone();
+        let _ = ym_c
+            .post("https://oauth.yandex.ru/revoke_token")
+            .timeout(std::time::Duration::from_secs(5))
+            .form(&[
+                ("access_token", old_token.as_str()),
+                ("client_id", "23cabbbdc6cd418abb4b39c32c41195d"),
+                ("client_secret", "53bc75238f0c4d08a118e51fe9203300"),
+            ])
+            .send()
+            .await;
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if let Some(w) = app.get_webview_window("yandex-auth") {
+        let _ = w.clear_all_browsing_data();
+        let _ = w.destroy();
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = app;
+
     Ok(())
 }
 

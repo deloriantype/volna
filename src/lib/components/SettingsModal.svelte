@@ -761,7 +761,14 @@
                     @{player.account.login} {player.account.has_plus ? '• Яндекс Плюс' : ''}
                   </div>
                 </div>
-                <button class="sec-btn" style="margin-left:auto" onclick={() => player.logoutYandex()}>
+                <button
+                  class="sec-btn"
+                  style="margin-left:auto"
+                  onclick={async () => {
+                    await player.logoutYandex();
+                    if (draft) draft.yandex_token = '';
+                  }}
+                >
                   <LogOut size={14} /> Выйти
                 </button>
               </div>
@@ -832,7 +839,14 @@
                   <div class="ym-name">{player.scAccount.username}</div>
                   <div class="ym-sub">@{player.scAccount.permalink} • SoundCloud</div>
                 </div>
-                <button class="sec-btn" style="margin-left:auto" onclick={() => player.logoutSoundCloud()}>
+                <button
+                  class="sec-btn"
+                  style="margin-left:auto"
+                  onclick={async () => {
+                    await player.logoutSoundCloud();
+                    if (draft) draft.soundcloud_oauth_token = '';
+                  }}
+                >
                   <LogOut size={14} /> Выйти
                 </button>
               </div>
@@ -902,7 +916,21 @@
                   <div class="ym-name">{player.spAccount.display_name}</div>
                   <div class="ym-sub">Spotify {player.spAccount.product ? `• ${player.spAccount.product}` : ''}</div>
                 </div>
-                <button class="sec-btn" style="margin-left:auto" onclick={() => player.logoutSpotify()}>
+                <button
+                  class="sec-btn"
+                  style="margin-left:auto"
+                  onclick={async () => {
+                    await player.logoutSpotify();
+                    if (draft) {
+                      draft.spotify_access_token = '';
+                      draft.spotify_refresh_token = '';
+                      draft.spotify_sp_dc = '';
+                      draft.spotify_sp_key = '';
+                      draft.spotify_web_cookies = '';
+                      draft.spotify_token_expires_at = 0;
+                    }
+                  }}
+                >
                   <LogOut size={14} /> Выйти
                 </button>
               </div>
@@ -2519,5 +2547,72 @@
   .hk-del:hover {
     background: rgba(239, 68, 68, 0.32);
     color: #fff;
+  }
+
+  :global(:root[data-air-theme="light"]) .tabs button,
+  :global(:root[data-air-theme="pearl"]) .tabs button {
+    background: rgba(0, 0, 0, 0.05);
+    color: var(--muted, #69696f);
+  }
+  :global(:root[data-air-theme="light"]) .tabs button.active,
+  :global(:root[data-air-theme="pearl"]) .tabs button.active {
+    background: rgba(var(--dw-b), 0.16);
+    color: var(--ink, #131316);
+  }
+  :global(:root[data-air-theme="light"]) label:not(.set-row):not(.chk),
+  :global(:root[data-air-theme="pearl"]) label:not(.set-row):not(.chk) {
+    color: var(--ink, #131316);
+  }
+  :global(:root[data-air-theme="light"]) input:not([type='checkbox']):not([type='range']),
+  :global(:root[data-air-theme="light"]) .hk-val,
+  :global(:root[data-air-theme="pearl"]) input:not([type='checkbox']):not([type='range']),
+  :global(:root[data-air-theme="pearl"]) .hk-val {
+    background: #f3f4f6;
+    border-color: rgba(0, 0, 0, 0.14);
+    color: #131316;
+  }
+  :global(:root[data-air-theme="light"]) .sec-btn,
+  :global(:root[data-air-theme="light"]) .hk-btn,
+  :global(:root[data-air-theme="light"]) .hw-chip,
+  :global(:root[data-air-theme="pearl"]) .sec-btn,
+  :global(:root[data-air-theme="pearl"]) .hk-btn,
+  :global(:root[data-air-theme="pearl"]) .hw-chip {
+    background: rgba(0, 0, 0, 0.06);
+    border-color: rgba(0, 0, 0, 0.14);
+    color: #131316;
+  }
+  :global(:root[data-air-theme="light"]) .ym-auth-card,
+  :global(:root[data-air-theme="light"]) .mod-box,
+  :global(:root[data-air-theme="light"]) .hk-custom-row,
+  :global(:root[data-air-theme="pearl"]) .ym-auth-card,
+  :global(:root[data-air-theme="pearl"]) .mod-box,
+  :global(:root[data-air-theme="pearl"]) .hk-custom-row {
+    background: rgba(0, 0, 0, 0.035);
+    border-color: rgba(0, 0, 0, 0.1);
+  }
+  :global(:root[data-air-theme="light"]) .ym-name,
+  :global(:root[data-air-theme="light"]) .sc-proxy-title,
+  :global(:root[data-air-theme="light"]) .sc-proxy-title:hover span:first-child,
+  :global(:root[data-air-theme="light"]) .skin-card,
+  :global(:root[data-air-theme="light"]) .hw-lbl,
+  :global(:root[data-air-theme="pearl"]) .ym-name,
+  :global(:root[data-air-theme="pearl"]) .sc-proxy-title,
+  :global(:root[data-air-theme="pearl"]) .sc-proxy-title:hover span:first-child,
+  :global(:root[data-air-theme="pearl"]) .skin-card,
+  :global(:root[data-air-theme="pearl"]) .hw-lbl {
+    color: #131316;
+  }
+  :global(:root[data-air-theme="light"]) .hint,
+  :global(:root[data-air-theme="light"]) .ym-sub,
+  :global(:root[data-air-theme="light"]) .skin-card span,
+  :global(:root[data-air-theme="pearl"]) .hint,
+  :global(:root[data-air-theme="pearl"]) .ym-sub,
+  :global(:root[data-air-theme="pearl"]) .skin-card span {
+    color: #69696f;
+  }
+  :global(:root[data-air-theme="light"]) .skin-card,
+  :global(:root[data-air-theme="pearl"]) .skin-card {
+    background: rgba(0, 0, 0, 0.03);
+    border-color: rgba(0, 0, 0, 0.12);
   }
 </style>
