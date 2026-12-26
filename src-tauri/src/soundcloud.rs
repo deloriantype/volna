@@ -850,13 +850,13 @@ pub async fn fetch_track_audio_bytes_with_fallback(
     let raw_id = track_id.strip_prefix("sc:").unwrap_or(track_id);
 
     let mut active_cid = client_id.to_string();
-    let fetch_track = |c: &reqwest::Client, cid_val: &str| {
+    let fetch_track = |c: &reqwest::Client, cid_val: &str, tok_val: &str| {
         let mut r = c
             .get(format!("{SC_API_V2}/tracks/{raw_id}"))
             .timeout(std::time::Duration::from_secs(7))
             .query(&[("client_id", cid_val)]);
-        if !oauth_token.trim().is_empty() {
-            r = r.header("Authorization", format!("OAuth {oauth_token}"));
+        if !tok_val.trim().is_empty() {
+            r = r.header("Authorization", format!("OAuth {tok_val}"));
         }
         r
     };
@@ -865,20 +865,61 @@ pub async fn fetch_track_audio_bytes_with_fallback(
     let mut track_auth: Option<String> = None;
 
     let mut api_client = client;
-    let mut resp_opt = fetch_track(api_client, &active_cid).send().await.ok();
-    if resp_opt.is_none() {
+    let mut resp_opt = fetch_track(api_client, &active_cid, oauth_token).send().await.ok();
+    if !oauth_token.trim().is_empty()
+        && resp_opt
+            .as_ref()
+            .is_some_and(|r| r.status().as_u16() == 401 || r.status().as_u16() == 403)
+    {
+        if let Ok(r) = fetch_track(api_client, &active_cid, "").send().await {
+            resp_opt = Some(r);
+        }
+    }
+    if resp_opt.as_ref().is_none_or(|r| !r.status().is_success()) {
         if let Some(alt) = alt_client {
-            if let Ok(r) = fetch_track(alt, &active_cid).send().await {
-                api_client = alt;
-                resp_opt = Some(r);
+            if let Ok(r) = fetch_track(alt, &active_cid, oauth_token).send().await {
+                if r.status().is_success() {
+                    api_client = alt;
+                    resp_opt = Some(r);
+                } else if !oauth_token.trim().is_empty()
+                    && (r.status().as_u16() == 401 || r.status().as_u16() == 403)
+                {
+                    if let Ok(r2) = fetch_track(alt, &active_cid, "").send().await {
+                        api_client = alt;
+                        resp_opt = Some(r2);
+                    } else {
+                        api_client = alt;
+                        resp_opt = Some(r);
+                    }
+                } else if resp_opt.is_none() {
+                    api_client = alt;
+                    resp_opt = Some(r);
+                }
             }
         }
     }
-    if let Some(ref r) = resp_opt {
-        if r.status().as_u16() == 401 || r.status().as_u16() == 403 {
-            if let Ok(fresh_cid) = discover_client_id(api_client).await {
-                active_cid = fresh_cid;
-                resp_opt = fetch_track(api_client, &active_cid).send().await.ok();
+    if resp_opt
+        .as_ref()
+        .is_some_and(|r| r.status().as_u16() == 401 || r.status().as_u16() == 403)
+    {
+        let fresh = match discover_client_id(api_client).await {
+            Ok(c) if !c.is_empty() => Ok(c),
+            _ => match alt_client {
+                Some(alt) => discover_client_id(alt).await,
+                None => Err(anyhow!("no cid")),
+            },
+        };
+        if let Ok(fresh_cid) = fresh {
+            active_cid = fresh_cid;
+            let retry = fetch_track(api_client, &active_cid, oauth_token).send().await.ok();
+            if !oauth_token.trim().is_empty()
+                && retry
+                    .as_ref()
+                    .is_some_and(|r| r.status().as_u16() == 401 || r.status().as_u16() == 403)
+            {
+                resp_opt = fetch_track(api_client, &active_cid, "").send().await.ok().or(retry);
+            } else {
+                resp_opt = retry.or(resp_opt);
             }
         }
     }
@@ -912,13 +953,12 @@ pub async fn fetch_track_audio_bytes_with_fallback(
                             .and_then(|m| m.as_str())
                             .unwrap_or("");
                         let is_encrypted = u.contains("encrypted") || mime.contains("encrypted");
-                        if mime.contains("opus") {
-                            continue;
-                        }
                         let (prio, codec) = if is_encrypted && (mime.contains("mpeg") || mime.contains("mp3")) {
                             (8, "mp3")
                         } else if is_encrypted {
                             (9, "m4a")
+                        } else if mime.contains("opus") {
+                            (10, "ogg")
                         } else if proto == "progressive" && (mime.contains("mpeg") || mime.contains("mp3")) {
                             (0, "mp3")
                         } else if proto == "hls" && (mime.contains("mpeg") || mime.contains("mp3")) {
@@ -951,10 +991,6 @@ pub async fn fetch_track_audio_bytes_with_fallback(
         if let Some(fb) = fallback_transcoding_url {
             candidates.push((fb.to_string(), "mp3".to_string()));
         }
-    }
-
-    if candidates.is_empty() {
-        return Err(anyhow!("SoundCloud stream unavailable"));
     }
 
     let mut last_err = anyhow!("SoundCloud stream unavailable");
@@ -1032,6 +1068,49 @@ pub async fn fetch_track_audio_bytes_with_fallback(
                 last_err = anyhow!("Stream format '{codec}' unsupported by decoder, trying next");
             }
             Err(e) => last_err = e,
+        }
+    }
+
+    // EU VPS (Amsterdam) fallback for geo-blocked / ISP-blocked SoundCloud tracks
+    if let Ok(direct_c) = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+    {
+        if let Ok(resp) = direct_c
+            .get("https://eu.volnamusic.online/music/resolve")
+            .query(&[("id", format!("sc:{raw_id}"))])
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(val) = resp.json::<Value>().await {
+                    if let Some(u) = val.get("url").and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
+                        let resolved_bytes = if u.starts_with('/') {
+                            match direct_c.get(format!("https://eu.volnamusic.online{u}")).send().await {
+                                Ok(r) if r.status().is_success() => r.bytes().await.ok().map(|b| b.to_vec()),
+                                _ => None,
+                            }
+                        } else {
+                            match download_media_or_hls(client, u).await {
+                                Ok(b) => Some(b),
+                                Err(_) => match alt_client {
+                                    Some(alt) => match download_media_or_hls(alt, u).await {
+                                        Ok(b) => Some(b),
+                                        Err(_) => download_media_or_hls(&direct_c, u).await.ok(),
+                                    },
+                                    None => download_media_or_hls(&direct_c, u).await.ok(),
+                                },
+                            }
+                        };
+                        if let Some(bytes) = resolved_bytes {
+                            if crate::audio::probe_playable(&bytes, Some("mp3")) {
+                                return Ok((bytes, "mp3".to_string()));
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
