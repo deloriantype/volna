@@ -378,7 +378,7 @@ async fn get_wave_tracks(
     mix_youtube: Option<bool>,
     mix_vk: Option<bool>,
 ) -> Result<Vec<Track>, String> {
-    use std::collections::{HashSet, VecDeque};
+    use std::collections::{HashMap, HashSet, VecDeque};
 
     let mut settings = state.settings.lock().unwrap().clone();
     let should_mix_ym = mix_yandex.unwrap_or(settings.wave_mix_yandex);
@@ -390,6 +390,20 @@ async fn get_wave_tracks(
     if !should_mix_ym && !should_mix_sc && !should_mix_sp && !should_mix_yt && !should_mix_vk {
         return Err("Включите хотя бы один источник для волны".into());
     }
+
+    let has_ym_auth = !settings.yandex_token.trim().is_empty();
+    let has_sc_auth = !settings.soundcloud_oauth_token.trim().is_empty();
+    let has_sp_auth = spotify_user_auth_present(&settings);
+    let has_yt_auth = !settings.ytmusic_cookies.trim().is_empty()
+        || !settings.ytmusic_account.trim().is_empty()
+        || settings.ytmusic_standalone;
+    let has_vk_auth = !settings.vk_token.trim().is_empty();
+
+    let eff_mix_ym = should_mix_ym && has_ym_auth;
+    let eff_mix_sc = should_mix_sc && has_sc_auth;
+    let eff_mix_sp = should_mix_sp && has_sp_auth;
+    let eff_mix_yt = should_mix_yt && has_yt_auth;
+    let eff_mix_vk = should_mix_vk && has_vk_auth;
 
     fn shuffle_slice<T>(list: &mut [T], salt: u64) {
         if list.len() <= 1 {
@@ -462,7 +476,9 @@ async fn get_wave_tracks(
         Some("sad") => "sad indie acoustic",
         _ => "indie electronic alternative",
     };
-    push_query(&mut base_queries, mood_seed.to_string());
+    if base_queries.is_empty() {
+        push_query(&mut base_queries, mood_seed.to_string());
+    }
 
     shuffle_slice(&mut base_queries, 0xA1_0001);
     shuffle_slice(&mut base_sc_seeds, 0xA1_0002);
@@ -475,7 +491,7 @@ async fn get_wave_tracks(
 
     // 1. Яндекс Музыка (concurrent)
     let ym_fut = async {
-        if !should_mix_ym || settings.yandex_token.is_empty() {
+        if !eff_mix_ym || settings.yandex_token.is_empty() {
             return Vec::new();
         }
         let mut collected: Vec<Track> = Vec::new();
@@ -563,7 +579,7 @@ async fn get_wave_tracks(
     let sc_queries = base_queries.clone();
     let sc_fut = async {
         let mut pool: Vec<Track> = Vec::new();
-        if !should_mix_sc {
+        if !eff_mix_sc {
             return (pool, None::<String>, None::<u64>);
         }
         let mut cid = settings.soundcloud_client_id.clone();
@@ -647,10 +663,14 @@ async fn get_wave_tracks(
     };
 
     // 3. Spotify Discovery пул (concurrent)
+    static SP_WAVE_LIKED_CACHE: once_cell::sync::Lazy<
+        std::sync::Mutex<Option<(std::time::Instant, String, Vec<Track>)>>,
+    > = once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
     let sp_queries = base_queries.clone();
     let sp_fut = async {
         let mut pool: Vec<Track> = Vec::new();
-        if !should_mix_sp {
+        if !eff_mix_sp {
             return pool;
         }
         let sp_tok = ensure_spotify_token(&state, &sp_c).await;
@@ -659,7 +679,28 @@ async fn get_wave_tracks(
         let mut liked_backup: Vec<Track> = Vec::new();
 
         if !sp_tok.is_empty() {
-            if let Ok(mut liked) = spotify::get_liked_tracks(&sp_c, &sp_tok).await {
+            let cached_sp_liked = {
+                let g = SP_WAVE_LIKED_CACHE.lock().unwrap();
+                g.as_ref().and_then(|(ts, tok, list)| {
+                    if tok == &sp_tok && ts.elapsed() < std::time::Duration::from_secs(1800) {
+                        Some(list.clone())
+                    } else {
+                        None
+                    }
+                })
+            };
+            let liked_res = match cached_sp_liked {
+                Some(list) => Ok(list),
+                None => match spotify::get_liked_tracks(&sp_c, &sp_tok).await {
+                    Ok(list) => {
+                        *SP_WAVE_LIKED_CACHE.lock().unwrap() =
+                            Some((std::time::Instant::now(), sp_tok.clone(), list.clone()));
+                        Ok(list)
+                    }
+                    Err(e) => Err(e),
+                },
+            };
+            if let Ok(mut liked) = liked_res {
                 shuffle_slice(&mut liked, 0x59_1001);
                 liked_backup = liked.iter().filter(|t| t.available).take(20).cloned().collect();
                 for t in liked.into_iter().take(12) {
@@ -718,9 +759,9 @@ async fn get_wave_tracks(
         }
 
         if pool.len() < 6 && !liked_backup.is_empty() {
-            pool.extend(liked_backup);
+            pool.extend(liked_backup.iter().cloned());
         }
-        if pool.len() < 6 {
+        if pool.is_empty() && liked_backup.is_empty() {
             let disc_top = spotify::get_deezer_discovery(&sp_c, "top hits", 12)
                 .await
                 .unwrap_or_default();
@@ -739,7 +780,7 @@ async fn get_wave_tracks(
     let yt_mood_q = mood.as_deref().unwrap_or("hits").to_string();
     let yt_fut = async move {
         let mut pool: Vec<Track> = Vec::new();
-        if !should_mix_yt {
+        if !eff_mix_yt {
             return pool;
         }
         let mut qs = yt_queries;
@@ -761,7 +802,7 @@ async fn get_wave_tracks(
     let vk_cached = {
         let g = state.vk_liked_cache.lock().unwrap();
         g.as_ref().and_then(|(ts, tok, list)| {
-            if tok == &vk_tok && ts.elapsed() < std::time::Duration::from_secs(1800) {
+            if tok == &vk_tok && ts.elapsed() < std::time::Duration::from_secs(21600) {
                 Some(list.clone())
             } else {
                 None
@@ -771,7 +812,7 @@ async fn get_wave_tracks(
     let vk_fut = async move {
         let mut pool: Vec<Track> = Vec::new();
         let mut fresh_cache: Option<Vec<Track>> = None;
-        if !should_mix_vk || vk_tok.trim().is_empty() {
+        if !eff_mix_vk || vk_tok.trim().is_empty() {
             return (pool, fresh_cache);
         }
         if let Some(mut liked) = vk_cached {
@@ -844,7 +885,7 @@ async fn get_wave_tracks(
             if !seen_ids.insert(t.id.clone()) || !seen_norm.insert(k) {
                 continue;
             }
-            if !recent_wave_seen.contains(&t.id) {
+            if !recent_wave_seen.contains(&t.id) && !base_exclude_ids.contains(&t.id) {
                 fresh.push(t);
             } else {
                 fallback.push(t);
@@ -866,39 +907,104 @@ async fn get_wave_tracks(
     let yt_pool = dedup_pool(yt_raw, &mut seen_ids, &mut seen_norm);
     let vk_pool = dedup_pool(vk_raw, &mut seen_ids, &mut seen_norm);
 
-    // 5. Равное перемешивание (1:1:1 / 1:1 / 100%) строго из включённых источников
+    // 5. Равное перемешивание (1:1:1 / 1:1 / 100%) строго из авторизованных и включённых источников
     let mut queues: Vec<VecDeque<Track>> = Vec::new();
-    if should_mix_ym && !ym_pool.is_empty() {
+    if eff_mix_ym && !ym_pool.is_empty() {
         queues.push(VecDeque::from(ym_pool));
     }
-    if should_mix_sc && !sc_pool.is_empty() {
+    if eff_mix_sc && !sc_pool.is_empty() {
         queues.push(VecDeque::from(sc_pool));
     }
-    if should_mix_sp && !sp_pool.is_empty() {
+    if eff_mix_sp && !sp_pool.is_empty() {
         queues.push(VecDeque::from(sp_pool));
     }
-    if should_mix_yt && !yt_pool.is_empty() {
+    if eff_mix_yt && !yt_pool.is_empty() {
         queues.push(VecDeque::from(yt_pool));
     }
-    if should_mix_vk && !vk_pool.is_empty() {
+    if eff_mix_vk && !vk_pool.is_empty() {
         queues.push(VecDeque::from(vk_pool));
     }
 
+    let primary_artist_key = |t: &Track| -> String {
+        t.artists
+            .first()
+            .map(|a| a.name.trim().to_lowercase())
+            .unwrap_or_default()
+    };
+
     let mut mixed: Vec<Track> = Vec::with_capacity(12);
+    let mut overflow: Vec<Track> = Vec::new();
+    let mut artist_counts: HashMap<String, usize> = HashMap::new();
+    let mut last_artist = String::new();
+
     while mixed.len() < 12 && !queues.is_empty() {
         let mut next_queues = Vec::with_capacity(queues.len());
         for mut q in queues {
-            if let Some(t) = q.pop_front() {
-                mixed.push(t);
-                if mixed.len() >= 12 {
+            let mut picked_idx: Option<usize> = None;
+            for (idx, cand) in q.iter().enumerate() {
+                let ak = primary_artist_key(cand);
+                let cnt = if ak.is_empty() { 0 } else { *artist_counts.get(&ak).unwrap_or(&0) };
+                if cnt < 2 && (ak.is_empty() || ak != last_artist) {
+                    picked_idx = Some(idx);
                     break;
                 }
+            }
+            if picked_idx.is_none() {
+                for (idx, cand) in q.iter().enumerate() {
+                    let ak = primary_artist_key(cand);
+                    let cnt = if ak.is_empty() { 0 } else { *artist_counts.get(&ak).unwrap_or(&0) };
+                    if cnt < 2 {
+                        picked_idx = Some(idx);
+                        break;
+                    }
+                }
+            }
+
+            if let Some(idx) = picked_idx {
+                if let Some(t) = q.remove(idx) {
+                    let ak = primary_artist_key(&t);
+                    if !ak.is_empty() {
+                        *artist_counts.entry(ak.clone()).or_insert(0) += 1;
+                        last_artist = ak;
+                    }
+                    mixed.push(t);
+                    if mixed.len() >= 12 {
+                        break;
+                    }
+                }
+            } else {
+                overflow.extend(q.drain(..));
             }
             if !q.is_empty() {
                 next_queues.push(q);
             }
         }
         queues = next_queues;
+    }
+
+    if mixed.len() < 12 && !overflow.is_empty() {
+        let mut deferred = Vec::new();
+        for t in overflow {
+            if mixed.len() >= 12 {
+                break;
+            }
+            let ak = primary_artist_key(&t);
+            let cnt = if ak.is_empty() { 0 } else { *artist_counts.get(&ak).unwrap_or(&0) };
+            if cnt < 2 {
+                if !ak.is_empty() {
+                    *artist_counts.entry(ak).or_insert(0) += 1;
+                }
+                mixed.push(t);
+            } else {
+                deferred.push(t);
+            }
+        }
+        for t in deferred {
+            if mixed.len() >= 12 {
+                break;
+            }
+            mixed.push(t);
+        }
     }
 
     if mixed.is_empty() {
