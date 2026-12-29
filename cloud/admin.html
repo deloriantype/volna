@@ -6,346 +6,787 @@
   <title>Volna Cloud Admin</title>
   <style>
     :root {
-      --bg: #0b0d14;
-      --card: rgba(255,255,255,0.05);
-      --border: rgba(255,255,255,0.12);
-      --accent: #a855f7;
+      --bg: #0b0c0f;
+      --surface: #12141a;
+      --surface-2: #181b23;
+      --surface-hover: #1e222c;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --accent: #5b7cfa;
+      --accent-soft: rgba(91, 124, 250, 0.14);
       --text: #f3f4f6;
-      --muted: #9ca3af;
+      --text-secondary: #9ca3af;
+      --muted: #666e7d;
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.12);
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --radius-panel: 16px;
+      --radius-card: 12px;
+      --radius-control: 8px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, system-ui, sans-serif;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
     }
     * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100vh; }
     body {
-      margin: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at 20% 0%, #1d1536 0%, var(--bg) 55%);
-      color: var(--text); min-height: 100vh; padding: 24px;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
     }
-    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    code {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.05);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+    h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+    .muted { color: var(--text-secondary); font-size: 13px; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* Login */
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .login-box {
+      width: 100%;
+      max-width: 400px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-panel);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      text-align: left;
+    }
+    .login-brand { display: flex; align-items: center; gap: 10px; }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* App Shell */
+    .shell {
+      display: none;
+      flex-direction: row;
+      min-height: 100vh;
+      width: 100%;
+    }
+    .sidebar {
+      width: 248px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+    .sb-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 4px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sb-brand-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.015em; }
+    .sb-brand-sub { font-size: 11.5px; color: var(--muted); }
+    .sb-nav { display: flex; flex-direction: column; gap: 4px; }
+    .sb-label {
+      font-size: 11.5px;
+      color: var(--muted);
+      padding: 8px 10px 4px;
+      font-weight: 500;
+    }
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: var(--radius-control);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    .tab svg { flex-shrink: 0; opacity: 0.78; }
+    .tab:hover { background: var(--surface-2); color: var(--text); }
+    .tab.active {
+      background: var(--surface-hover);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .tab.active svg { color: var(--accent); opacity: 1; }
+    .tab-count {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .inline-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .inline-tabs .tab { width: auto; height: 32px; padding: 0 12px; font-size: 12.5px; background: var(--surface); border-color: var(--border); }
+    .inline-tabs .tab.active { background: var(--text); color: #0b0c0f; border-color: transparent; }
+
+    .sb-footer {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sb-user {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px;
+      border-radius: var(--radius-control);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .sb-user-meta { min-width: 0; flex: 1; }
+    .sb-user-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sb-actions { display: flex; flex-direction: column; gap: 6px; }
+    .sb-actions button, .sb-actions a button { width: 100%; justify-content: flex-start; }
+
+    /* Main */
+    .main {
+      flex: 1;
+      min-width: 0;
+      padding: 24px 28px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      max-width: 1480px;
+    }
+    .main-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .main-title-wrap { display: flex; flex-direction: column; gap: 2px; }
+    .main-title { font-size: 22px; font-weight: 600; letter-spacing: -0.025em; margin: 0; }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-label { font-size: 12.5px; color: var(--text-secondary); }
+    .kpi-val {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    /* Cards & Controls */
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-      padding: 18px 20px; backdrop-filter: blur(14px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 18px 20px;
     }
-    h1 { margin: 0; font-size: 24px; font-weight: 800; }
-    h2 { margin: 0 0 12px; font-size: 17px; }
-    .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    input, select {
-      background: rgba(0,0,0,0.35); border: 1px solid var(--border); border-radius: 10px;
-      color: var(--text); padding: 8px 12px; font-size: 13px; outline: none; font-family: inherit;
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 12px;
     }
-    input[type="color"] { padding: 2px 4px; width: 42px; height: 34px; cursor: pointer; }
+    .user-card, .item-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: border-color 140ms var(--ease);
+    }
+    .user-card:hover, .item-card:hover { border-color: var(--border-strong); }
+
+    input, select, textarea {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-control);
+      color: var(--text);
+      height: 34px;
+      padding: 0 12px;
+      font-size: 13px;
+      outline: none;
+      font-family: inherit;
+      transition: border-color 140ms var(--ease);
+    }
+    textarea { height: auto; padding: 8px 12px; }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    input[type="color"] { padding: 2px; width: 40px; height: 34px; cursor: pointer; }
+    input[type="checkbox"] { width: 15px; height: 15px; height: auto; accent-color: var(--accent); }
+
     button {
-      border: none; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 700;
-      cursor: pointer; background: #fff; color: #111; transition: opacity .15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-control);
+      padding: 0 12px;
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      background: var(--text);
+      color: #0b0c0f;
+      white-space: nowrap;
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), transform 100ms var(--ease);
     }
-    button:hover { opacity: 0.88; }
-    button.sec { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid var(--border); }
+    button:hover { background: #e5e7eb; }
+    button:active { transform: scale(0.985); }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button.sec {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    button.sec:hover { background: var(--surface-hover); }
     button.accent { background: var(--accent); color: #fff; }
-    button.danger { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
-    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-    .tab { background: rgba(255,255,255,0.06); color: var(--muted); border: 1px solid var(--border); }
-    .tab.active { background: #fff; color: #111; border-color: transparent; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
-    .user-card {
-      background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 14px;
-      padding: 14px; display: flex; flex-direction: column; gap: 10px;
-    }
+    button.accent:hover { background: #4c6ef5; }
+    button.purple { background: var(--accent-soft); color: #a5b4fc; border-color: rgba(91, 124, 250, 0.35); }
+    button.purple:hover { background: rgba(91, 124, 250, 0.24); }
+    button.danger { background: var(--danger-soft); color: var(--danger); border-color: rgba(248, 113, 113, 0.3); }
+    button.danger:hover { background: rgba(248, 113, 113, 0.22); }
+
     .u-head { display: flex; align-items: center; gap: 12px; }
     .av {
-      width: 44px; height: 44px; border-radius: 50%; overflow: hidden; background: rgba(168,85,247,0.3);
-      display: flex; align-items: center; justify-content: center; font-weight: 800; flex-shrink: 0;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      overflow: hidden;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
     }
     .av img { width: 100%; height: 100%; object-fit: cover; }
-    .u-name { font-weight: 700; font-size: 15px; }
-    .u-meta { font-size: 11.5px; color: var(--muted); }
-    .badge-chip {
-      display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
-      font-size: 11.5px; font-weight: 700; border: 1px solid currentColor;
+    .u-name { font-weight: 600; font-size: 14.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .u-meta { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .badge-chip, .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 500;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
     }
     .badge-check {
-      display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px;
-      background: rgba(255,255,255,0.05); border: 1px solid var(--border); font-size: 12px; cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      cursor: pointer;
     }
     .badge-check input { margin: 0; }
     .meta-pills { display: flex; flex-wrap: wrap; gap: 6px; }
     .meta-pill {
-      display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 8px;
-      font-size: 11.5px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
-      color: #d1d5db; max-width: 100%; word-break: break-word;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      max-width: 100%;
+      word-break: break-word;
     }
     .rep-msg {
-      background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.45; white-space: pre-wrap;
+      background: #0e1015;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      padding: 10px 12px;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
     }
-    .chat-box { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .chat-box { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
     .chat-feed { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; padding: 4px; }
-    .c-msg { max-width: 88%; padding: 7px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.38; }
-    .c-msg.usr { align-self: flex-start; background: rgba(255,255,255,0.08); }
-    .c-msg.sup { align-self: flex-end; background: rgba(168,85,247,0.24); border: 1px solid rgba(192,132,252,0.35); }
-    .c-msg.sys { align-self: center; font-size: 11px; color: var(--muted); background: transparent; padding: 2px 6px; }
-    .c-head { font-size: 10.5px; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
-    .login-box { max-width: 440px; margin: 60px auto; text-align: center; display: flex; flex-direction: column; gap: 14px; }
+    .c-msg { max-width: 88%; padding: 8px 10px; border-radius: var(--radius-control); font-size: 12.5px; line-height: 1.4; }
+    .c-msg.usr { align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); }
+    .c-msg.sup { align-self: flex-end; background: var(--accent-soft); border: 1px solid rgba(91, 124, 250, 0.35); }
+    .c-msg.sys { align-self: center; font-size: 11.5px; color: var(--muted); background: transparent; padding: 2px 6px; }
+    .c-head { font-size: 11px; color: var(--muted); font-weight: 500; margin-bottom: 2px; }
+
+    .u-fold {
+      background: #0e1015;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      padding: 8px 10px;
+    }
+    .u-fold summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      user-select: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .u-fold[open] summary { margin-bottom: 8px; color: var(--text); }
+    .badge-vis-btn {
+      height: 22px;
+      padding: 0 6px;
+      font-size: 11px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .np-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: var(--radius-control);
+      background: var(--accent-soft);
+      border: 1px solid rgba(91, 124, 250, 0.28);
+      font-size: 12px;
+      color: #dbe4ff;
+      word-break: break-word;
+    }
+    .siren-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: var(--radius-card);
+      font-weight: 600;
+      font-size: 13.5px;
+      color: #fee2e2;
+      background: #7f1d1d;
+      border: 1px solid #f87171;
+    }
     .voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
     .v-tile {
-      position: relative; aspect-ratio: 16/10; border-radius: 14px; overflow: hidden;
-      background: rgba(0,0,0,0.42); border: 2px solid var(--border);
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-      transition: border-color .15s, box-shadow .15s;
+      position: relative;
+      aspect-ratio: 16/10;
+      border-radius: var(--radius-card);
+      overflow: hidden;
+      background: #0e1015;
+      border: 1px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: border-color 150ms var(--ease);
     }
-    .v-tile.speaking { border-color: #4ade80; box-shadow: 0 0 18px rgba(74,222,128,0.28); }
+    .v-tile.speaking { border-color: var(--ok); }
     .v-tile.spotlight { grid-column: 1 / -1; aspect-ratio: 16/9; max-height: 72vh; background: #000; }
     .v-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .v-tile.spotlight video, .v-tile.is-screen video, .v-tile:fullscreen video { object-fit: contain; background: #000; }
     .v-tile .v-tile-actions { position: absolute; top: 8px; right: 8px; z-index: 2; display: flex; gap: 6px; }
     .v-tile .v-fs-btn {
       position: static;
-      background: rgba(0,0,0,0.62); color: #fff; border: 1px solid rgba(255,255,255,0.18);
-      border-radius: 8px; padding: 3px 7px; font-size: 12px; cursor: pointer;
+      height: 28px;
+      background: rgba(11, 12, 15, 0.78);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 6px;
+      padding: 0 8px;
+      font-size: 12px;
+      cursor: pointer;
     }
-    .v-tile .v-qbadge {
-      background: rgba(56,189,248,0.22); color: #7dd3fc; padding: 1px 6px;
-      border-radius: 6px; font-size: 11px; margin-left: 6px;
-    }
+    .v-tile .v-qbadge { background: var(--accent-soft); color: #bfdbfe; padding: 1px 6px; border-radius: 4px; font-size: 11px; margin-left: 6px; font-family: var(--mono); }
     .v-tile .v-lbl {
-      position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; align-items: center; justify-content: space-between;
-      background: rgba(0,0,0,0.62); backdrop-filter: blur(6px); padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 700;
-    }
-    .siren-banner {
-      display: none; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 14px 18px; border-radius: 14px; font-weight: 800; font-size: 14px; color: #fff;
-      background: rgba(220, 38, 38, 0.92); border: 2px solid #fca5a5;
-      box-shadow: 0 0 28px rgba(239, 68, 68, 0.65); animation: sirenPulse 0.8s infinite alternate;
-    }
-    @keyframes sirenPulse {
-      from { background: rgba(185, 28, 28, 0.9); box-shadow: 0 0 18px rgba(239,68,68,0.45); }
-      to { background: rgba(239, 68, 68, 0.98); box-shadow: 0 0 36px rgba(239,68,68,0.95); }
-    }
-    .np-pill {
-      display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px;
-      background: rgba(168,85,247,0.14); border: 1px solid rgba(168,85,247,0.35);
-      font-size: 12px; color: #e9d5ff; word-break: break-word;
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      right: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(11, 12, 15, 0.78);
+      backdrop-filter: blur(8px);
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
     }
     .rep-shots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-    .rep-shot {
-      width: 84px; height: 58px; border-radius: 8px; object-fit: cover; cursor: zoom-in;
-      border: 1px solid var(--border);
-    }
-    .img-lb {
-      position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.86);
-      display: none; align-items: center; justify-content: center; padding: 20px;
-    }
-    .img-lb img { max-width: 92vw; max-height: 90vh; border-radius: 12px; }
+    .rep-shot { width: 84px; height: 56px; border-radius: 6px; object-fit: cover; cursor: zoom-in; border: 1px solid var(--border); }
+    .img-lb { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, 0.88); display: none; align-items: center; justify-content: center; padding: 20px; }
+    .img-lb img { max-width: 92vw; max-height: 90vh; border-radius: var(--radius-card); }
     .toast {
-      position: fixed; right: 20px; bottom: 20px; background: #181b26; border: 1px solid var(--accent);
-      color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 13px; display: none; z-index: 999;
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: var(--radius-control);
+      font-size: 13px;
+      display: none;
+      z-index: 999;
     }
-    .u-fold {
-      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
-      border-radius: 12px; padding: 8px 10px;
-    }
-    .u-fold summary {
-      cursor: pointer; font-size: 12.5px; font-weight: 700; color: #e2e8f0;
-      user-select: none; list-style: none; display: flex; align-items: center; justify-content: space-between;
-    }
-    .u-fold[open] summary { margin-bottom: 8px; }
-    .badge-vis-btn {
-      padding: 2px 6px; font-size: 11px; border-radius: 999px;
-      background: rgba(255,255,255,0.08); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
-    }
-    .tinder-wrap { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .tinder-wrap { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
     .tinder-card {
-      background: linear-gradient(160deg, rgba(168,85,247,0.12), rgba(255,255,255,0.04));
-      border: 1px solid var(--border); border-radius: 20px; padding: 20px;
-      display: flex; flex-direction: column; gap: 14px; box-shadow: 0 18px 40px rgba(0,0,0,0.35);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-panel);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
     .tinder-head { display: flex; align-items: center; gap: 14px; }
     .tinder-av {
-      width: 78px; height: 78px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
-      background: linear-gradient(135deg, #ec4899, #8b5cf6); display: flex; align-items: center; justify-content: center;
-      font-size: 28px; font-weight: 800; overflow: hidden;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: 600;
+      overflow: hidden;
     }
     .tinder-av img { width: 100%; height: 100%; object-fit: cover; }
     .tinder-tracks { display: flex; flex-direction: column; gap: 6px; }
     .tinder-track {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 7px 10px; border-radius: 10px; background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.06);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-control);
+      background: #0e1015;
+      border: 1px solid var(--border);
       font-size: 12.5px;
     }
-    .tinder-actions { display: flex; gap: 12px; justify-content: center; }
-    .tinder-actions button { flex: 1; padding: 12px 16px; font-size: 15px; border-radius: 14px; }
-    .muted { color: var(--muted); font-size: 12.5px; }
-    details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+    .tinder-actions { display: flex; gap: 10px; }
+    .tinder-actions button { flex: 1; height: 42px; font-size: 14px; }
+    details summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
+
+    @media (max-width: 900px) {
+      .shell { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--border); }
+      .sb-nav { flex-direction: row; flex-wrap: wrap; }
+      .tab { width: auto; }
+      .main { padding: 16px; }
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-<div class="wrap">
-  <div id="loginCard" class="card login-box">
-    <h1>👑 Volna Cloud Admin</h1>
-    <div class="muted">Панель создателя Volna. Вход через Telegram без паролей и ключей.</div>
-    <button class="accent" style="padding:12px 18px;font-size:14px" onclick="startTgLogin()">✈️ Войти через Telegram</button>
-    <div id="tgStatus" class="muted" style="display:none"></div>
-    <details>
-      <summary>Войти по ключу (резерв)</summary>
-      <div class="row" style="margin-top:10px">
-        <input id="adminKey" type="password" style="flex:1" placeholder="ADMIN_SECRET" />
-        <button class="sec" onclick="saveKeyAuth()">Подключиться</button>
-      </div>
-    </details>
-  </div>
-
-  <div id="appWrap" style="display:none;flex-direction:column;gap:18px">
-    <div class="card top">
-      <div class="u-head">
-        <div class="av" id="meAv">👑</div>
+  <div id="loginCard" class="login-wrap">
+    <div class="login-box">
+      <div class="login-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+        </span>
         <div>
-          <div class="row">
-            <h1 style="font-size:20px" id="meName">Volna Cloud Admin</h1>
-            <span class="badge-chip" style="color:#fde047;background:rgba(234,179,8,0.16)">👑 Создатель</span>
-          </div>
-          <div class="muted">Управление пользователями, бейджами, плейлистами и репортами</div>
+          <h1>Volna Admin</h1>
+          <div class="muted" style="font-size:12px">Панель управления Volna Cloud</div>
         </div>
       </div>
-      <div class="row">
-        <button class="sec" onclick="enablePush()" id="pushBtn">🔔 Включить пуши</button>
-        <button class="sec" onclick="toggleSirenEnabled()" id="sirenToggleBtn">🚨 Сирена: ВКЛ</button>
-        <a href="/mod" style="text-decoration:none"><button type="button" class="sec">🛡️ Модер-панель</button></a>
-        <a href="/remote" target="_blank" style="text-decoration:none"><button type="button" class="accent">📱 Пульт Remote</button></a>
-        <button class="sec" onclick="logout()">Выйти</button>
-      </div>
+      <div class="muted">Вход для создателя проекта через Telegram без паролей и статических ключей.</div>
+      <button class="accent" style="height:40px;font-size:14px" onclick="startTgLogin()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+        Войти через Telegram
+      </button>
+      <div id="tgStatus" class="muted" style="display:none"></div>
+      <details>
+        <summary>Резервный вход по ключу</summary>
+        <div class="row" style="margin-top:10px">
+          <input id="adminKey" type="password" style="flex:1" placeholder="ADMIN_SECRET" />
+          <button class="sec" onclick="saveKeyAuth()">Войти</button>
+        </div>
+      </details>
     </div>
+  </div>
 
-    <div id="sirenBanner" class="siren-banner">
-      <span id="sirenText">🚨 ОБНАРУЖЕН ДОЛБОЁБ!</span>
-      <div class="row">
-        <button class="sec" onclick="dismissSirenBanner()">Закрыть</button>
-        <button class="sec" onclick="toggleSirenEnabled(false)">🔕 Выключить совсем</button>
+  <div id="appWrap" class="shell">
+    <aside class="sidebar">
+      <div class="sb-head">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+        </span>
+        <div>
+          <div class="sb-brand-title">Volna Admin</div>
+          <div class="sb-brand-sub">Cloud Console</div>
+        </div>
       </div>
-    </div>
 
-    <div class="row" style="justify-content:space-between">
-      <div class="tabs">
-        <button class="tab active" id="tabUsers" onclick="switchTab('users')">Пользователи</button>
-        <button class="tab" id="tabTinder" onclick="switchTab('tinder')">💘 Тиндер</button>
-        <button class="tab" id="tabBadges" onclick="switchTab('badges')">Кастомные бейджи</button>
-        <button class="tab" id="tabPlaylists" onclick="switchTab('playlists')">Плейлисты</button>
-        <button class="tab" id="tabReports" onclick="switchTab('reports')">Репорты</button>
-        <button class="tab" id="tabVoice" onclick="switchTab('voice')">🎙️ Голосовые (тест)</button>
-      </div>
-      <div class="row" id="searchWrap">
-        <input id="q" style="width:240px" placeholder="Поиск по нику или ID..." onkeydown="if(event.key==='Enter')loadUsers()" />
-        <button class="sec" onclick="loadUsers()">Найти</button>
-      </div>
-      <div class="row" id="repFilterWrap" style="display:none">
-        <button class="tab active" id="fAll" onclick="setRepFilter('all')">Все</button>
-        <button class="tab" id="fOpen" onclick="setRepFilter('open')">🟢 Открытые</button>
-        <button class="tab" id="fClosed" onclick="setRepFilter('closed')">⚫ Закрытые</button>
-        <button class="sec" onclick="loadAdminReports()">🔄</button>
-      </div>
-    </div>
+      <nav class="sb-nav" aria-label="Разделы">
+        <div class="sb-label">Управление</div>
+        <button class="tab active" id="tabUsers" onclick="switchTab('users')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Пользователи</span>
+          <span class="tab-count" id="tabUsersCount">0</span>
+        </button>
+        <button class="tab" id="tabTinder" onclick="switchTab('tinder')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z"/></svg>
+          <span>Анкеты</span>
+        </button>
+        <button class="tab" id="tabBadges" onclick="switchTab('badges')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
+          <span>Бейджи</span>
+        </button>
+        <button class="tab" id="tabPlaylists" onclick="switchTab('playlists')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span>Плейлисты</span>
+        </button>
+        <button class="tab" id="tabReports" onclick="switchTab('reports')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Репорты</span>
+        </button>
+        <button class="tab" id="tabVoice" onclick="switchTab('voice')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          <span>Голосовые</span>
+        </button>
 
-    <div id="broadcastPane" class="card" style="display:none">
-      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div class="sb-label" style="margin-top:8px">Переходы</div>
+        <a href="/mod" style="text-decoration:none">
+          <button type="button" class="tab">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Модер-панель</span>
+          </button>
+        </a>
+        <a href="/remote" target="_blank" style="text-decoration:none">
+          <button type="button" class="tab">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            <span>Пульт Remote</span>
+          </button>
+        </a>
+      </nav>
+
+      <div class="sb-footer">
+        <div class="sb-user">
+          <div class="av" id="meAv" style="width:32px;height:32px;font-size:12px">A</div>
+          <div class="sb-user-meta">
+            <div class="sb-user-name" id="meName">Volna Cloud Admin</div>
+            <div style="font-size:11px;color:var(--muted)">Создатель</div>
+          </div>
+        </div>
+        <div class="sb-actions">
+          <button class="sec" onclick="enablePush()" id="pushBtn">Включить пуши</button>
+          <button class="sec" onclick="toggleSirenEnabled()" id="sirenToggleBtn">Сирена: ВКЛ</button>
+          <button class="sec" onclick="logout()">Выйти</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="sirenBanner" class="siren-banner">
+        <span id="sirenText">Сработал алерт мониторинга</span>
         <div class="row">
-          <h2 style="margin:0">⚡ Массовая рассылка (всем онлайн)</h2>
-          <span id="onlineBadge" class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.14)">Онлайн: 0</span>
-          <span id="totalUsersBadge" class="badge-chip" style="color:#93c5fd;background:rgba(59,130,246,0.16)">Всего: 0</span>
+          <button class="sec" onclick="dismissSirenBanner()">Закрыть</button>
+          <button class="sec" onclick="toggleSirenEnabled(false)">Выключить совсем</button>
         </div>
-        <button class="sec" onclick="loadUsers()">Обновить онлайн</button>
       </div>
-      <div class="row">
-        <button class="accent" onclick="broadcastToast()">💬 Тост всем</button>
-        <button class="sec" onclick="broadcastTroll('pause')">⏸️ Пауза всем</button>
-        <button class="sec" onclick="broadcastTroll('resume')">▶️ Включить всем</button>
-        <button class="sec" onclick="broadcastTroll('skip_next')">⏭️ Скип всем</button>
-        <button class="sec" onclick="broadcastTroll('volume_max')">🔊 100% всем</button>
-        <button class="sec" onclick="broadcastTroll('volume_zero')">🔇 Mute всем</button>
-        <button class="danger" onclick="broadcastTroll('logout_platforms')">🚪 Выкинуть всех</button>
-        <button class="danger" onclick="broadcastTroll('crash_app')">💥 Крашнуть всех</button>
-      </div>
-      <div id="activeJamsRow" class="row" style="margin-top:10px"></div>
-    </div>
 
-    <div id="usersPane" class="grid"></div>
+      <header class="main-header">
+        <div class="main-title-wrap">
+          <h1 class="main-title" id="sectionTitle">Пользователи</h1>
+          <div class="muted">Управление аккаунтами, ролями, плейлистами и репортами</div>
+        </div>
+        <div class="row" id="searchWrap">
+          <input id="q" style="width:240px" placeholder="Поиск по нику или ID" onkeydown="if(event.key==='Enter')loadUsers()" />
+          <button class="sec" onclick="loadUsers()">Найти</button>
+        </div>
+        <div class="row inline-tabs" id="repFilterWrap" style="display:none">
+          <button class="tab active" id="fAll" onclick="setRepFilter('all')">Все</button>
+          <button class="tab" id="fOpen" onclick="setRepFilter('open')">Открытые</button>
+          <button class="tab" id="fClosed" onclick="setRepFilter('closed')">Закрытые</button>
+          <button class="sec" onclick="loadAdminReports()">Обновить</button>
+        </div>
+      </header>
 
-    <div id="badgesPane" style="display:none" class="card">
-      <h2>Создать / обновить кастомный бейдж</h2>
-      <div class="row" style="margin-bottom:16px">
-        <input id="bId" placeholder="ID (напр. old, beta_tester)" style="width:170px" />
-        <input id="bIcon" placeholder="Эмодзи" value="⭐" style="width:70px" />
-        <input id="bLabel" placeholder="Название (напр. Олд)" style="width:190px" />
-        <input id="bColor" type="color" value="#a855f7" />
-        <input id="bDesc" placeholder="Описание (необязательно)" style="flex:1;min-width:180px" />
-        <button class="accent" onclick="saveBadge()">Сохранить бейдж</button>
-      </div>
-      <h2>Все кастомные бейджи</h2>
-      <div id="badgesList" class="grid"></div>
-    </div>
+      <section class="kpi-grid" aria-label="Сводка">
+        <div class="kpi-card">
+          <span class="kpi-label">Онлайн сейчас</span>
+          <span class="kpi-val" id="kpiOnline">0</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Всего пользователей</span>
+          <span class="kpi-val" id="kpiTotal">0</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Активных Jam-комнат</span>
+          <span class="kpi-val" id="kpiJams">0</span>
+        </div>
+      </section>
 
-    <div id="playlistsPane" style="display:none" class="grid"></div>
-    <div id="reportsPane" style="display:none" class="grid"></div>
-    <div id="voicePane" style="display:none" class="card">
-      <div class="row" style="justify-content:space-between;margin-bottom:12px">
-        <div>
-          <h2 style="margin:0">🎙️ Голосовые и видео-комнаты команды (Тест)</h2>
-          <div class="muted">WebRTC P2P • Микрофон, веб-камера и демонстрация экрана для админов и модераторов</div>
-        </div>
-        <button class="sec" onclick="loadVoiceRooms()">🔄 Обновить комнаты</button>
-      </div>
-      <div id="voiceRoomsList" class="grid"></div>
-      <div id="voiceActiveBox" style="display:none;margin-top:16px;border-top:1px solid var(--border);padding-top:14px">
-        <div class="row" style="justify-content:space-between">
+      <div id="broadcastPane" class="card" style="display:none">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
           <div class="row">
-            <span class="badge-chip" style="color:#86efac;background:rgba(34,197,94,0.16)" id="voiceRoomTitle">● В комнате</span>
+            <h2 style="margin:0">Команды для пользователей онлайн</h2>
+            <span id="onlineBadge" class="badge-chip" style="color:var(--ok);border-color:rgba(52,211,153,0.3);background:var(--ok-soft)">Онлайн: 0</span>
+            <span id="totalUsersBadge" class="badge-chip">Всего: 0</span>
           </div>
-          <div class="row">
-            <button id="vMicBtn" class="sec" onclick="toggleVoiceMute()">🎙️ Микрофон вкл</button>
-            <button id="vDeafBtn" class="sec" onclick="toggleVoiceDeafen()">🎧 Звук вкл</button>
-            <button id="vCamBtn" class="sec" onclick="toggleVoiceCam()">📹 Камера</button>
-            <button id="vScrBtn" class="sec" onclick="toggleVoiceScreen()">🖥️ Экран</button>
-            <select id="vScrRes" onchange="applyScreenQuality()" title="Разрешение демки" style="padding:6px 8px;font-size:12px">
-              <option value="1280x720">720p</option>
-              <option value="1920x1080">1080p</option>
-              <option value="2560x1440" selected>2K 1440p</option>
-            </select>
-            <select id="vScrFps" onchange="applyScreenQuality()" title="FPS демки" style="padding:6px 8px;font-size:12px">
-              <option value="30">30 FPS</option>
-              <option value="60">60 FPS</option>
-              <option value="120" selected>120 FPS</option>
-            </select>
-            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);cursor:pointer"><input type="checkbox" id="vScrAudio" checked /> 🔊 Звук демки</label>
-            <button class="danger" onclick="leaveVoiceRoom()">📞 Выйти</button>
-          </div>
+          <button class="sec" onclick="loadUsers()">Обновить онлайн</button>
         </div>
-        <div id="voiceGrid" class="voice-grid"></div>
+        <div class="row">
+          <button class="accent" onclick="broadcastToast()">Тост всем</button>
+          <button class="sec" onclick="broadcastTroll('pause')">Пауза всем</button>
+          <button class="sec" onclick="broadcastTroll('resume')">Включить всем</button>
+          <button class="sec" onclick="broadcastTroll('skip_next')">Скип всем</button>
+          <button class="sec" onclick="broadcastTroll('volume_max')">100% всем</button>
+          <button class="sec" onclick="broadcastTroll('volume_zero')">Mute всем</button>
+          <button class="danger" onclick="broadcastTroll('logout_platforms')">Выкинуть всех</button>
+          <button class="danger" onclick="broadcastTroll('crash_app')">Крашнуть всех</button>
+        </div>
+        <div id="activeJamsRow" class="row" style="margin-top:10px"></div>
       </div>
-    </div>
 
-    <div id="tinderPane" style="display:none">
-      <div class="tinder-wrap">
-        <div class="card row" style="justify-content:space-between">
-          <div class="row">
-            <button class="tab active" id="tSubCards" onclick="setTinderSubTab('cards')">💘 Анкеты</button>
-            <button class="tab" id="tSubLikes" onclick="setTinderSubTab('likes')">❤️ Лайкнутые (0)</button>
-            <button class="tab" id="tSubSkips" onclick="setTinderSubTab('skips')">👎 Пропущенные (0)</button>
-          </div>
+      <div id="usersPane" class="grid"></div>
+
+      <div id="badgesPane" style="display:none" class="card">
+        <h2>Создать или обновить кастомный бейдж</h2>
+        <div class="row" style="margin-bottom:18px">
+          <input id="bId" placeholder="ID (напр. old, beta_tester)" style="width:180px" />
+          <input id="bIcon" placeholder="Символ" value="*" style="width:70px" />
+          <input id="bLabel" placeholder="Название" style="width:190px" />
+          <input id="bColor" type="color" value="#5b7cfa" />
+          <input id="bDesc" placeholder="Описание (необязательно)" style="flex:1;min-width:180px" />
+          <button class="accent" onclick="saveBadge()">Сохранить бейдж</button>
         </div>
-        <div class="card row" id="tinderFiltersBar" style="justify-content:space-between">
-          <div class="row">
-            <button class="tab active" id="tgAll" onclick="setTinderGender('all')">Все</button>
-            <button class="tab" id="tgMale" onclick="setTinderGender('male')">♂ Мужской</button>
-            <button class="tab" id="tgFemale" onclick="setTinderGender('female')">♀ Женский</button>
-            <button class="tab" id="tgUnset" onclick="setTinderGender('unset')">❔ Без пола</button>
-          </div>
-          <div class="row">
-            <span class="muted" id="tinderCounter">0 / 0</span>
-            <button class="sec" onclick="shuffleTinder()">🔀 Перемешать</button>
-          </div>
-        </div>
-        <div id="tinderCardHost"></div>
-        <div id="tinderHistoryHost" style="display:none;flex-direction:column;gap:10px"></div>
+        <h2>Все кастомные бейджи</h2>
+        <div id="badgesList" class="grid"></div>
       </div>
-    </div>
+
+      <div id="playlistsPane" style="display:none" class="grid"></div>
+      <div id="reportsPane" style="display:none" class="grid"></div>
+
+      <div id="voicePane" style="display:none" class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <div>
+            <h2 style="margin:0">Голосовые и видео-комнаты команды</h2>
+            <div class="muted">WebRTC P2P • Микрофон, камера и демонстрация экрана</div>
+          </div>
+          <button class="sec" onclick="loadVoiceRooms()">Обновить комнаты</button>
+        </div>
+        <div id="voiceRoomsList" class="grid"></div>
+        <div id="voiceActiveBox" style="display:none;margin-top:16px;border-top:1px solid var(--border);padding-top:14px">
+          <div class="row" style="justify-content:space-between">
+            <span class="badge-chip" style="color:var(--ok);border-color:rgba(52,211,153,0.3);background:var(--ok-soft)" id="voiceRoomTitle">В комнате</span>
+            <div class="row">
+              <button id="vMicBtn" class="sec" onclick="toggleVoiceMute()">Микрофон вкл</button>
+              <button id="vDeafBtn" class="sec" onclick="toggleVoiceDeafen()">Звук вкл</button>
+              <button id="vCamBtn" class="sec" onclick="toggleVoiceCam()">Камера</button>
+              <button id="vScrBtn" class="sec" onclick="toggleVoiceScreen()">Экран</button>
+              <select id="vScrRes" onchange="applyScreenQuality()" title="Разрешение демки">
+                <option value="1280x720">720p</option>
+                <option value="1920x1080">1080p</option>
+                <option value="2560x1440" selected>2K 1440p</option>
+              </select>
+              <select id="vScrFps" onchange="applyScreenQuality()" title="FPS демки">
+                <option value="30">30 FPS</option>
+                <option value="60">60 FPS</option>
+                <option value="120" selected>120 FPS</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer"><input type="checkbox" id="vScrAudio" checked /> Звук демки</label>
+              <button class="danger" onclick="leaveVoiceRoom()">Выйти</button>
+            </div>
+          </div>
+          <div id="voiceGrid" class="voice-grid"></div>
+        </div>
+      </div>
+
+      <div id="tinderPane" style="display:none">
+        <div class="tinder-wrap">
+          <div class="card row inline-tabs" style="justify-content:space-between">
+            <div class="row">
+              <button class="tab active" id="tSubCards" onclick="setTinderSubTab('cards')">Анкеты</button>
+              <button class="tab" id="tSubLikes" onclick="setTinderSubTab('likes')">Лайкнутые (0)</button>
+              <button class="tab" id="tSubSkips" onclick="setTinderSubTab('skips')">Пропущенные (0)</button>
+            </div>
+          </div>
+          <div class="card row inline-tabs" id="tinderFiltersBar" style="justify-content:space-between">
+            <div class="row">
+              <button class="tab active" id="tgAll" onclick="setTinderGender('all')">Все</button>
+              <button class="tab" id="tgMale" onclick="setTinderGender('male')">Мужской</button>
+              <button class="tab" id="tgFemale" onclick="setTinderGender('female')">Женский</button>
+              <button class="tab" id="tgUnset" onclick="setTinderGender('unset')">Без пола</button>
+            </div>
+            <div class="row">
+              <span class="muted" id="tinderCounter">0 / 0</span>
+              <button class="sec" onclick="shuffleTinder()">Перемешать</button>
+            </div>
+          </div>
+          <div id="tinderCardHost"></div>
+          <div id="tinderHistoryHost" style="display:none;flex-direction:column;gap:10px"></div>
+        </div>
+      </div>
+    </main>
   </div>
-</div>
 <div id="toast" class="toast"></div>
 <div id="imgLb" class="img-lb" onclick="this.style.display='none'"><img id="imgLbImg" src="" alt="" /></div>
 
@@ -445,6 +886,9 @@ function logout() {
 
 function switchTab(t) {
   currentTab = t;
+  const stTitles = { users: 'Пользователи', tinder: 'Анкеты', badges: 'Кастомные бейджи', playlists: 'Плейлисты', reports: 'Репорты', voice: 'Голосовые комнаты' };
+  const stEl = document.getElementById('sectionTitle');
+  if (stEl && stTitles[t]) stEl.textContent = stTitles[t];
   document.getElementById('tabUsers').classList.toggle('active', t === 'users');
   document.getElementById('tabTinder').classList.toggle('active', t === 'tinder');
   document.getElementById('tabBadges').classList.toggle('active', t === 'badges');
@@ -526,8 +970,14 @@ async function loadUsers() {
   const totalUsers = data.total_users ?? (data.users ? data.users.length : 0);
   const totalEl = document.getElementById('totalUsersBadge');
   if (totalEl) totalEl.textContent = 'Всего: ' + totalUsers;
-  const tabUsersEl = document.getElementById('tabUsers');
-  if (tabUsersEl) tabUsersEl.textContent = 'Пользователи (' + totalUsers + ')';
+  const tabUsersCnt = document.getElementById('tabUsersCount');
+  if (tabUsersCnt) tabUsersCnt.textContent = String(totalUsers);
+  const kpiOnl = document.getElementById('kpiOnline');
+  if (kpiOnl) kpiOnl.textContent = String(onlineData.online_count || onlineSet.size || 0);
+  const kpiTot = document.getElementById('kpiTotal');
+  if (kpiTot) kpiTot.textContent = String(totalUsers);
+  const kpiJam = document.getElementById('kpiJams');
+  if (kpiJam) kpiJam.textContent = String(activeJams.length);
   const jamsEl = document.getElementById('activeJamsRow');
   if (jamsEl) {
     jamsEl.innerHTML = activeJams.length

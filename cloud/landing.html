@@ -3,194 +3,1037 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>Volna — твоя музыка, Jam и Моя волна</title>
-  <meta name="description" content="Volna — единый музыкальный клиент для Windows, macOS и iPhone Web App: Яндекс Музыка, SoundCloud, Spotify, Моя волна, Jam, Stage-режим и встроенный обход DPI." />
-  <meta name="theme-color" content="#0b0c12" />
+  <title>Volna — один плеер для всей твоей музыки</title>
+  <meta name="description" content="Volna объединяет Яндекс Музыку, SoundCloud и Spotify в одном нативном клиенте на Rust. Моя волна, Stage Studio 2.0, чаты со стикерами, Jam и встроенный обход DPI." />
+  <meta name="theme-color" content="#060606" />
   <link rel="icon" type="image/png" href="/app-icon.png" />
   <link rel="apple-touch-icon" href="/app-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,100..151,400..800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0a0b10;
-      --surface: rgba(255, 255, 255, 0.045);
-      --border: rgba(255, 255, 255, 0.11);
-      --ink: #f8f9fc;
-      --muted: #9ca3af;
-      --accent: #708aff;
-      --accent2: #c084fc;
+      color-scheme: dark;
+      --paper: #060606;
+      --ink: #f5f5f5;
+      --secondary: #b3b3b3;
+      --muted: #737373;
+      --rule: rgba(245, 245, 245, 0.13);
+      --rule-soft: rgba(245, 245, 245, 0.08);
+      --stage-top: rgba(245, 245, 245, 0.085);
+      --stage-bot: rgba(245, 245, 245, 0.025);
+      --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 60%, rgba(255, 255, 255, 0.05));
+      --glass-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 1.5px 1.5px 2px -1px rgba(255, 255, 255, 0.28), 0 12px 32px -12px rgba(0, 0, 0, 0.65);
+      --font-sans: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, Inter, system-ui, "Segoe UI", sans-serif;
+      --font-display: "Roboto Flex", "SF Pro Display", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      --ok: #3ddc97;
     }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --paper: #f5f5f7;
+      --ink: #1d1d1f;
+      --secondary: #515154;
+      --muted: #86868b;
+      --rule: rgba(29, 29, 31, 0.12);
+      --rule-soft: rgba(29, 29, 31, 0.07);
+      --stage-top: rgba(255, 255, 255, 0.92);
+      --stage-bot: rgba(255, 255, 255, 0.68);
+      --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.56));
+      --glass-shadow: inset 0 0 0 1px rgba(29, 29, 31, 0.1), 0 12px 30px -16px rgba(0, 0, 0, 0.18);
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
-      background:
-        radial-gradient(ellipse 70% 50% at 20% 0%, rgba(112, 138, 255, 0.18), transparent 60%),
-        radial-gradient(ellipse 60% 45% at 85% 15%, rgba(192, 132, 252, 0.14), transparent 60%),
-        var(--bg);
+      font-family: var(--font-sans);
+      background: var(--paper);
       color: var(--ink);
-      min-height: 100vh;
       line-height: 1.5;
+      font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow-x: hidden;
+      transition: background-color 220ms ease, color 220ms ease;
     }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
-    header {
-      display: flex; align-items: center; justify-content: space-between; gap: 14px;
-      padding: 12px 18px; border-radius: 18px; background: var(--surface);
-      border: 1px solid var(--border); backdrop-filter: blur(18px);
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(14px) saturate(1.5);
+      -webkit-backdrop-filter: blur(14px) saturate(1.5);
+      box-shadow: var(--glass-shadow);
     }
-    .brand { display: flex; align-items: center; gap: 12px; font-weight: 900; font-size: 20px; letter-spacing: -.03em; }
-    .brand img { width: 38px; height: 38px; border-radius: 11px; }
-    .nav-links { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 10px 18px; border-radius: 999px; font-weight: 700; font-size: 14px;
-      text-decoration: none; color: var(--ink); border: 1px solid var(--border);
-      background: var(--surface); transition: transform .15s, background .15s, border-color .15s;
-      cursor: pointer;
+
+    .ft-stage {
+      background: linear-gradient(160deg, var(--stage-top), var(--stage-bot));
+      border: 1px solid var(--rule);
+      border-radius: 22px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 30px 90px -40px rgba(0, 0, 0, 0.6);
     }
-    .btn:hover { transform: translateY(-1px); border-color: rgba(255,255,255,.26); background: rgba(255,255,255,.09); }
-    .btn.primary {
-      background: linear-gradient(135deg, var(--accent), var(--accent2));
-      border-color: transparent; color: #fff;
-      box-shadow: 0 12px 30px rgba(112, 138, 255, 0.34);
+
+    /* Floating Pill Header */
+    .pill-nav {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      width: min(1040px, calc(100% - 28px));
+      height: 52px;
+      padding: 0 8px 0 18px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
     }
-    .btn.primary:hover { filter: brightness(1.07); }
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      min-width: 0;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+    .brand-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      background: rgba(245, 245, 245, 0.08);
+      border: 1px solid var(--rule);
+    }
+    .brand-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .nav-links a {
+      font-size: 13.5px;
+      color: var(--secondary);
+      white-space: nowrap;
+      transition: color 140ms ease;
+    }
+    .nav-links a:hover { color: var(--ink); }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 9999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--secondary);
+      display: grid;
+      place-items: center;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .icon-btn:hover { background: rgba(245, 245, 245, 0.08); color: var(--ink); }
+    .nav-web {
+      font-size: 13.5px;
+      color: var(--secondary);
+      padding: 0 10px;
+      white-space: nowrap;
+    }
+    .nav-web:hover { color: var(--ink); }
+    .btn-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border-radius: 9999px;
+      font-weight: 600;
+      border: none;
+      white-space: nowrap;
+      transition: transform 140ms ease, opacity 140ms ease, background-color 140ms ease;
+    }
+    .btn-pill:active { transform: scale(0.98); }
+    .btn-pill-sm {
+      height: 36px;
+      padding: 0 16px;
+      font-size: 13.5px;
+    }
+    .btn-pill-sm:not(.glass) {
+      background: var(--ink);
+      color: var(--paper);
+    }
+    .btn-pill-sm:hover { opacity: 0.9; }
+    .btn-pill-lg {
+      height: 52px;
+      padding: 0 26px;
+      font-size: 15px;
+    }
+    .btn-primary {
+      background: var(--ink);
+      color: var(--paper);
+    }
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-secondary {
+      color: var(--ink);
+    }
+    .btn-secondary:hover { opacity: 0.9; }
+
+    /* Hero */
     .hero {
-      text-align: center; padding: 68px 12px 48px;
-      display: flex; flex-direction: column; align-items: center; gap: 20px;
+      position: relative;
+      padding: clamp(118px, 16svh, 152px) 24px 48px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 22px;
+      overflow: hidden;
     }
-    .pill {
-      display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px;
-      border-radius: 999px; background: rgba(112, 138, 255, 0.14);
-      border: 1px solid rgba(112, 138, 255, 0.35); color: #c7d2fe;
-      font-size: 12.5px; font-weight: 700;
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: -120px 0 auto 0;
+      height: 640px;
+      background:
+        radial-gradient(ellipse 46% 42% at 50% 24%, rgba(91, 124, 250, 0.14), transparent 72%),
+        radial-gradient(ellipse 38% 36% at 30% 42%, rgba(255, 255, 255, 0.05), transparent 70%);
+      pointer-events: none;
+      z-index: -1;
+    }
+    :root[data-theme="light"] .hero::before {
+      background: radial-gradient(ellipse 52% 44% at 50% 20%, rgba(91, 124, 250, 0.12), transparent 70%);
+    }
+
+    .release-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 9999px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--secondary);
+    }
+    .live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+      flex-shrink: 0;
     }
     h1 {
-      font-size: clamp(36px, 6vw, 62px); font-weight: 900; letter-spacing: -.04em;
-      line-height: 1.06; max-width: 780px;
-      background: linear-gradient(180deg, #fff 35%, #a5b4fc 100%);
-      -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+      font-family: var(--font-display);
+      font-size: clamp(40px, 6.2vw, 88px);
+      font-weight: 700;
+      font-stretch: 125%;
+      line-height: 1.04;
+      letter-spacing: -0.025em;
+      max-width: 18ch;
+      text-wrap: balance;
     }
-    .sub { font-size: clamp(16px, 2.2vw, 19px); color: var(--muted); max-width: 620px; }
-    .cta-row { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
-    .cta-big { padding: 14px 26px; font-size: 15.5px; }
-    .grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 14px; margin-top: 24px;
+    .hero-sub {
+      font-size: clamp(16px, 1.55vw, 20px);
+      line-height: 1.55;
+      color: var(--secondary);
+      max-width: 52ch;
     }
-    .card {
-      padding: 20px; border-radius: 20px; background: var(--surface);
-      border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;
+    .cta-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 6px;
     }
-    .card-ico { font-size: 24px; }
-    .card h3 { font-size: 17px; font-weight: 800; letter-spacing: -.02em; }
-    .card p { font-size: 14px; color: var(--muted); }
-    .mirrors {
-      margin-top: 32px; padding: 18px 20px; border-radius: 18px;
-      background: var(--surface); border: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+
+    /* Hero Promo Video Showcase */
+    .showcase-wrap {
+      padding: 8px 24px clamp(56px, 8vw, 108px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
     }
-    footer {
-      margin-top: 40px; text-align: center; font-size: 13px; color: var(--muted);
-      display: flex; justify-content: center; gap: 18px; flex-wrap: wrap;
+    .video-frame {
+      position: relative;
+      width: min(1120px, 100%);
+      aspect-ratio: 16 / 9;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 1px solid var(--rule);
+      background: #060606;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 40px 100px -30px rgba(0, 0, 0, 0.78);
+      transform-origin: center top;
+      will-change: transform;
     }
-    footer a { color: var(--muted); text-decoration: none; }
-    footer a:hover { color: var(--ink); }
-    @media (max-width: 640px) {
-      header { padding: 10px 14px; }
-      .hero { padding: 44px 4px 32px; }
-      .cta-big { width: 100%; }
+    .video-frame video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .video-controls {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 9999px;
+      background: rgba(10, 10, 10, 0.62);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+    }
+    .vc-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 9999px;
+      border: none;
+      background: transparent;
+      color: #f5f5f5;
+      display: grid;
+      place-items: center;
+    }
+    .vc-btn:hover { background: rgba(255, 255, 255, 0.12); }
+
+    /* Container widths */
+    .container-wide { width: min(1120px, calc(100% - 48px)); margin: 0 auto; }
+    .container-narrow { width: min(1040px, calc(100% - 48px)); margin: 0 auto; }
+
+    /* Alternating Feature Sections */
+    .feature-row {
+      padding: clamp(56px, 8vw, 112px) 0;
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: clamp(28px, 5vw, 72px);
+      align-items: center;
+    }
+    .feature-row.rev {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+    .feature-row h2 {
+      font-size: clamp(32px, 4.4vw, 54px);
+      font-weight: 560;
+      line-height: 1.05;
+      letter-spacing: -0.04em;
+      margin-bottom: 16px;
+    }
+    .feature-row p {
+      font-size: 17px;
+      line-height: 1.58;
+      color: var(--secondary);
+      max-width: 44ch;
+    }
+    .stage-box {
+      min-height: 300px;
+      padding: 36px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 24px;
+    }
+
+    /* Minimal UI motifs inside .ft-stage */
+    .source-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .sbadge {
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 9999px;
+      border: 1px solid var(--rule);
+      background: rgba(245, 245, 245, 0.04);
+      font-size: 14.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    :root[data-theme="light"] .sbadge { background: rgba(255, 255, 255, 0.8); }
+    .sdot { width: 8px; height: 8px; border-radius: 50%; }
+    .sdot.ym { background: #ffdb4d; }
+    .sdot.sc { background: #ff7a33; }
+    .sdot.sp { background: #1ed760; }
+
+    .eq-visual {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+      height: 124px;
+      padding: 0 6px;
+    }
+    .eq-col {
+      flex: 1;
+      border-radius: 999px;
+      background: var(--ink);
+      opacity: 0.72;
+    }
+    .spec-caption {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* Centered Editorial Beat (Stage 2.0) */
+    .centered-beat {
+      padding: clamp(64px, 9vw, 128px) 0;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+    }
+    .centered-beat h2 {
+      font-size: clamp(36px, 5vw, 60px);
+      font-weight: 560;
+      letter-spacing: -0.045em;
+      line-height: 1.05;
+    }
+    .centered-beat p {
+      font-size: 18px;
+      color: var(--secondary);
+      max-width: 50ch;
+    }
+    .lyric-showcase {
+      width: min(760px, 100%);
+      padding: 40px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: left;
+    }
+    .ly-line {
+      font-size: clamp(22px, 3vw, 34px);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      color: var(--muted);
+      opacity: 0.52;
+    }
+    .ly-line.active {
+      color: var(--ink);
+      opacity: 1;
+    }
+    .ly-modes {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ly-pill {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      border: 1px solid var(--rule);
+      font-size: 12.5px;
+      color: var(--secondary);
+      display: inline-flex;
+      align-items: center;
+    }
+    .ly-pill.active {
+      background: var(--ink);
+      color: var(--paper);
+      border-color: transparent;
+      font-weight: 500;
+    }
+
+    /* Jam Stage Motif */
+    .jam-stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--rule-soft);
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .mono-chip {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 9999px;
+      border: 1px solid var(--rule);
+      color: var(--secondary);
+    }
+    .chat-chip {
+      padding: 12px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--rule);
+      background: rgba(245, 245, 245, 0.04);
+      font-size: 14.5px;
+      align-self: flex-start;
+    }
+    .chat-chip.me {
+      align-self: flex-end;
+      background: var(--ink);
+      color: var(--paper);
+      border-color: transparent;
+      font-weight: 500;
+    }
+
+    /* Comparison Table */
+    .section-block {
+      padding: clamp(56px, 8vw, 108px) 0;
+    }
+    .section-block h2 {
+      font-size: clamp(32px, 4.6vw, 56px);
+      font-weight: 560;
+      letter-spacing: -0.045em;
+      line-height: 1.05;
+      margin-bottom: 12px;
+    }
+    .section-sub {
+      font-size: 17px;
+      color: var(--secondary);
+      margin-bottom: 36px;
+    }
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .compare-table th,
+    .compare-table td {
+      padding: 18px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--rule);
+      font-size: 15px;
+    }
+    .compare-table th {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--secondary);
+    }
+    .compare-table td.yes { color: var(--ink); font-weight: 500; }
+    .compare-table td.no { color: var(--muted); }
+    .table-scroll { overflow-x: auto; }
+
+    /* Mirrors Bar */
+    .mirrors-bar {
+      padding: 28px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .mirrors-bar h3 { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 4px; }
+    .mirrors-bar p { font-size: 14.5px; color: var(--secondary); }
+    .mirror-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+    /* FAQ */
+    .faq-list { border-top: 1px solid var(--rule); }
+    .faq-item { border-bottom: 1px solid var(--rule); }
+    .faq-item summary {
+      list-style: none;
+      padding: 24px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      font-size: clamp(17px, 2vw, 21px);
+      font-weight: 540;
+      letter-spacing: -0.02em;
+      cursor: pointer;
+    }
+    .faq-item summary::-webkit-details-marker { display: none; }
+    .faq-plus {
+      font-size: 22px;
+      font-weight: 300;
+      color: var(--secondary);
+      transition: transform 180ms ease;
+    }
+    .faq-item[open] .faq-plus { transform: rotate(45deg); }
+    .faq-ans {
+      padding: 0 0 24px;
+      font-size: 15.5px;
+      line-height: 1.6;
+      color: var(--secondary);
+      max-width: 68ch;
+    }
+
+    /* Final CTA + Footer + Giant Watermark */
+    .final-cta {
+      padding: clamp(64px, 9vw, 120px) 24px 56px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    .final-cta h2 {
+      font-family: var(--font-display);
+      font-size: clamp(36px, 5.8vw, 76px);
+      font-weight: 700;
+      font-stretch: 120%;
+      line-height: 1.03;
+      letter-spacing: -0.035em;
+      max-width: 14ch;
+    }
+    .final-cta p { font-size: 17px; color: var(--secondary); max-width: 44ch; }
+
+    .footer-card {
+      padding: 36px;
+      border-radius: 28px;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1fr;
+      gap: 32px;
+    }
+    .footer-col h4 {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--secondary);
+      margin-bottom: 14px;
+    }
+    .footer-col a {
+      display: block;
+      font-size: 14px;
+      color: var(--ink);
+      opacity: 0.82;
+      margin-bottom: 10px;
+    }
+    .footer-col a:hover { opacity: 1; }
+    .footer-bottom {
+      grid-column: 1 / -1;
+      padding-top: 20px;
+      border-top: 1px solid var(--rule-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--muted);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .watermark-wrap {
+      overflow: hidden;
+      height: clamp(88px, 14vw, 196px);
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      margin-top: 24px;
+      user-select: none;
+      pointer-events: none;
+    }
+    .watermark {
+      font-family: var(--font-display);
+      font-size: clamp(120px, 23vw, 310px);
+      font-weight: 700;
+      font-stretch: 130%;
+      line-height: 0.86;
+      letter-spacing: -0.04em;
+      color: var(--ink);
+      opacity: 0.055;
+    }
+
+    @media (max-width: 860px) {
+      .nav-links { display: none; }
+      .feature-row, .feature-row.rev { grid-template-columns: 1fr; }
+      .footer-card { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .container-wide, .container-narrow { width: calc(100% - 32px); }
+      .nav-web { display: none; }
+      .cta-row .btn-pill { width: 100%; }
+      .stage-box { padding: 24px; min-height: 220px; }
     }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <div class="brand">
-        <img src="/app-icon.png" alt="Volna" />
+  <header class="pill-nav glass" role="banner">
+    <div class="nav-left">
+      <a class="brand" href="/">
+        <span class="brand-icon">
+          <img src="/app-icon.png" alt="Volna" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+          <svg style="display:none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+        </span>
         <span>Volna</span>
-      </div>
-      <div class="nav-links">
-        <a class="btn" href="/app">Web App (iPhone)</a>
-        <a class="btn primary" href="https://github.com/deloriantype/volna/releases/latest/download/Volna-Setup.exe">Скачать</a>
-      </div>
-    </header>
+      </a>
+      <nav class="nav-links" aria-label="Разделы">
+        <a href="#features">Фишки</a>
+        <a href="#compare">Сравнение</a>
+        <a href="#cloud">Облако</a>
+        <a href="#faq">Вопросы</a>
+        <a href="https://github.com/deloriantype/volna" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+    <div class="nav-right">
+      <button class="icon-btn" type="button" id="themeBtn" onclick="toggleTheme()" aria-label="Сменить тему">
+        <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+      </button>
+      <a class="nav-web" href="/app">Web App</a>
+      <a class="btn-pill btn-pill-sm" id="nav-dl" href="https://github.com/deloriantype/volna/releases/latest">Скачать</a>
+    </div>
+  </header>
 
+  <main>
     <section class="hero">
-      <div class="pill" id="verPill">✨ Актуальная версия: v0.3.5b • Windows & Web App</div>
-      <h1>Вся твоя музыка в одном окне — без границ</h1>
-      <p class="sub">
-        Яндекс Музыка, SoundCloud и Spotify в одном быстром клиенте. Бесконечная «Моя волна», совместный Jam с друзьями, Stage-режим с текстами и встроенный обход DPI.
+      <div class="release-pill glass">
+        <span class="live-dot"></span>
+        <span id="verPill">v0.4.9 · Windows, macOS & Web App</span>
+      </div>
+      <h1>Один плеер для всей твоей музыки</h1>
+      <p class="hero-sub">
+        Яндекс Музыка, SoundCloud и Spotify в одном быстром окне на Rust и Tauri. Единая «Моя волна», Stage Studio 2.0, чаты со стикерами, Jam и встроенный обход DPI.
       </p>
       <div class="cta-row">
-        <a class="btn primary cta-big" href="https://github.com/deloriantype/volna/releases/latest/download/Volna-Setup.exe">
-          ⬇ Скачать для Windows (.exe)
+        <a id="primary-dl" class="btn-pill btn-pill-lg btn-primary" href="https://github.com/deloriantype/volna/releases/latest">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Скачать Volna
         </a>
-        <a class="btn cta-big" href="/app">
-          📱 Открыть Web App (iOS / телефон)
-        </a>
-        <a class="btn cta-big" href="https://github.com/deloriantype/volna/releases/latest" target="_blank" rel="noopener">
-          Релизы GitHub
+        <a id="secondary-dl" class="btn-pill btn-pill-lg btn-secondary glass" href="/app">
+          Открыть Web App
         </a>
       </div>
     </section>
 
-    <section class="grid">
-      <div class="card">
-        <div class="card-ico">🌊</div>
-        <h3>Моя волна 3-в-1</h3>
-        <p>Объединяй потоки Яндекс Музыки, SoundCloud и Spotify, выбирай настроение и слушай без подписок и рекламы.</p>
-      </div>
-      <div class="card">
-        <div class="card-ico">🎧</div>
-        <h3>Volna Jam и ЛС</h3>
-        <p>Слушайте треки синхронно с друзьями, собирайте общую очередь и переписывайтесь прямо в приложении или с iPhone.</p>
-      </div>
-      <div class="card">
-        <div class="card-ico">🎤</div>
-        <h3>Stage-режим и LRCLIB</h3>
-        <p>Полноэкранная сцена на весь монитор со скрытием панели задач и точными синхронизированными текстами.</p>
-      </div>
-      <div class="card">
-        <div class="card-ico">📱</div>
-        <h3>Remote ПК и PWA</h3>
-        <p>Управляй плеером на компьютере прямо с телефона или продолжай слушать трек на iPhone с того же места.</p>
-      </div>
-      <div class="card">
-        <div class="card-ico">🛡️</div>
-        <h3>Обход DPI и DPAPI</h3>
-        <p>Встроенный обход блокировок для стабильной работы и шифрование всех токенов через Windows DPAPI.</p>
-      </div>
-      <div class="card">
-        <div class="card-ico">🎚️</div>
-        <h3>Эквалайзер и Discord RPC</h3>
-        <p>10-полосный эквалайзер, смена скорости и красивые карточки текущего трека или Jam-комнаты в Discord.</p>
+    <section class="showcase-wrap" aria-label="Промо-видео Volna">
+      <div class="video-frame" id="videoFrame">
+        <video id="promoVideo" autoplay muted loop playsinline preload="metadata" poster="/promo/brag.jpg">
+          <source src="/promo/brag.mp4" type="video/mp4" />
+          <source src="https://raw.githubusercontent.com/deloriantype/volna/master/docs/promo/brag.mp4" type="video/mp4" />
+        </video>
+        <div class="video-controls">
+          <button class="vc-btn" type="button" id="vPlayBtn" onclick="togglePromoPlay()" aria-label="Пауза или старт видео">
+            <svg id="vPlayIcon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+          </button>
+          <button class="vc-btn" type="button" id="vMuteBtn" onclick="togglePromoMute()" aria-label="Включить или выключить звук">
+            <svg id="vMuteIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+        </div>
       </div>
     </section>
 
-    <section class="mirrors">
-      <div>
-        <strong>Серверы Volna Cloud</strong>
-        <div style="font-size:13px;color:var(--muted)">Клиент автоматически выбирает самое быстрое зеркало.</div>
-      </div>
-      <div class="nav-links">
-        <a class="btn" href="https://eu.volnamusic.online/app">🇪🇺 EU Основной</a>
-        <a class="btn" href="https://ru.volnamusic.online/app">🇷🇺 RU Зеркало (без VPN)</a>
+    <div class="container-wide" id="features">
+      <section class="feature-row">
+        <div>
+          <h2>Моя волна 3-в-1</h2>
+          <p>Объединяй потоки Яндекс Музыки, SoundCloud и Spotify в одну бесконечную очередь. Переключай площадки и настроения без закрытия трека и потери контекста.</p>
+        </div>
+        <div class="ft-stage stage-box">
+          <div class="source-badges">
+            <span class="sbadge"><span class="sdot ym"></span>Яндекс Музыка</span>
+            <span class="sbadge"><span class="sdot sc"></span>SoundCloud</span>
+            <span class="sbadge"><span class="sdot sp"></span>Spotify</span>
+          </div>
+          <div class="eq-visual" aria-hidden="true">
+            <span class="eq-col" style="height:34%"></span>
+            <span class="eq-col" style="height:68%"></span>
+            <span class="eq-col" style="height:46%"></span>
+            <span class="eq-col" style="height:92%"></span>
+            <span class="eq-col" style="height:58%"></span>
+            <span class="eq-col" style="height:78%"></span>
+            <span class="eq-col" style="height:40%"></span>
+            <span class="eq-col" style="height:86%"></span>
+            <span class="eq-col" style="height:52%"></span>
+            <span class="eq-col" style="height:64%"></span>
+          </div>
+          <div class="spec-caption">
+            <span>EU Fallback</span>
+            <span>Умный анти-повтор</span>
+            <span>Единый поиск</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="centered-beat">
+        <h2>Stage Studio 2.0</h2>
+        <p>Полноэкранная сцена с синхронными текстами из LRCLIB и Genius. Режиссёр «Мега-Авто» сам чередует классические и студийные эффекты под ритм трека.</p>
+        <div class="ft-stage lyric-showcase">
+          <div class="ly-line">Окна в ночь меняют кадр</div>
+          <div class="ly-line active">Весь город гасит свет</div>
+          <div class="ly-line">и держит ритм на паузе</div>
+          <div class="ly-modes">
+            <span class="ly-pill active">Мега-Авто</span>
+            <span class="ly-pill">Кинетик</span>
+            <span class="ly-pill">Созвездие</span>
+            <span class="ly-pill">Мозаика</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="feature-row rev">
+        <div class="ft-stage stage-box">
+          <div class="spec-caption" style="color:var(--ink)">
+            <span>FLAC · 24-bit</span>
+            <span>Symphonia + CPAL</span>
+            <span>10-band EQ</span>
+          </div>
+          <div class="eq-visual" aria-hidden="true">
+            <span class="eq-col" style="height:54%"></span>
+            <span class="eq-col" style="height:72%"></span>
+            <span class="eq-col" style="height:64%"></span>
+            <span class="eq-col" style="height:44%"></span>
+            <span class="eq-col" style="height:36%"></span>
+            <span class="eq-col" style="height:48%"></span>
+            <span class="eq-col" style="height:60%"></span>
+            <span class="eq-col" style="height:76%"></span>
+            <span class="eq-col" style="height:82%"></span>
+            <span class="eq-col" style="height:58%"></span>
+          </div>
+          <div class="spec-caption">
+            <span>Локальный DPI-прокси</span>
+            <span>WinDivert</span>
+            <span>Slowed + Reverb</span>
+          </div>
+        </div>
+        <div>
+          <h2>Студийный звук и обход DPI</h2>
+          <p>Нативный аудиодвижок на Rust декодирует треки без Chromium в памяти, поддерживает эквалайзер и регулировку скорости. Встроенный DPI-прокси держит SoundCloud и обложки доступными без внешнего VPN.</p>
+        </div>
+      </section>
+
+      <section class="feature-row">
+        <div>
+          <h2>Чаты, стикеры и Jam</h2>
+          <p>Переписывайся с друзьями в компактной панели чатов, отправляй треки карточками и слушай музыку синхронно в общих комнатах.</p>
+        </div>
+        <div class="ft-stage stage-box" style="gap:16px">
+          <div class="jam-stage-head">
+            <span>Комната друзей</span>
+            <span class="mono-chip">JAM-482 · SYNC</span>
+          </div>
+          <div class="chat-chip">Включай в общей очереди</div>
+          <div class="chat-chip me">Играет синхронно у всех</div>
+        </div>
+      </section>
+    </div>
+
+    <section class="section-block container-narrow" id="compare">
+      <h2>Сравнение</h2>
+      <p class="section-sub">Что работает из коробки без плагинов и переключений между окнами.</p>
+      <div class="table-scroll">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Функция</th>
+              <th>Volna</th>
+              <th>Яндекс Музыка</th>
+              <th>Spotify</th>
+              <th>SoundCloud</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Три стриминга в одном окне</td>
+              <td class="yes">Да: ЯМ, SC, Spotify</td>
+              <td class="no">Нет</td>
+              <td class="no">Нет</td>
+              <td class="no">Нет</td>
+            </tr>
+            <tr>
+              <td>Встроенный обход DPI</td>
+              <td class="yes">Да: Proxy + WinDivert</td>
+              <td class="no">Нет</td>
+              <td class="no">Нет</td>
+              <td class="no">Нет</td>
+            </tr>
+            <tr>
+              <td>Stage Studio 2.0 с лирикой</td>
+              <td class="yes">Да: LRCLIB + Genius</td>
+              <td class="no">Базовая</td>
+              <td class="no">Базовая</td>
+              <td class="no">Нет</td>
+            </tr>
+            <tr>
+              <td>Jam и чаты со стикерами</td>
+              <td class="yes">Да: бесплатно</td>
+              <td class="no">Нет</td>
+              <td class="no">Только Jam</td>
+              <td class="no">Нет</td>
+            </tr>
+            <tr>
+              <td>10-полосный EQ и Slowed + Reverb</td>
+              <td class="yes">Да: нативно</td>
+              <td class="no">Нет</td>
+              <td class="no">Нет</td>
+              <td class="no">Нет</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
-    <footer>
-      <a href="https://github.com/deloriantype/volna" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://t.me/volna_connectbot" target="_blank" rel="noopener">Telegram-бот @volna_connectbot</a>
-      <a href="/app">Веб-плеер /app</a>
+    <section class="section-block container-narrow" id="cloud" style="padding-top:16px">
+      <div class="ft-stage mirrors-bar">
+        <div>
+          <h3>Зеркала Volna Cloud</h3>
+          <p>Клиент сам выбирает быстрый сервер. При желании открой веб-плеер вручную.</p>
+        </div>
+        <div class="mirror-actions">
+          <a class="btn-pill btn-pill-sm btn-primary" href="https://eu.volnamusic.online/app">EU Основной</a>
+          <a class="btn-pill btn-pill-sm glass" style="color:var(--ink)" href="https://ru.volnamusic.online/app">RU Зеркало</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-block container-narrow" id="faq">
+      <h2>Вопросы</h2>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary>Volna бесплатная?<span class="faq-plus">+</span></summary>
+          <div class="faq-ans">Да. Клиент открытый и бесплатный, исходный код опубликован на GitHub.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Нужен ли VPN для SoundCloud и текстов?<span class="faq-plus">+</span></summary>
+          <div class="faq-ans">Встроенный Volna Proxy и поддержка WinDivert на Windows помогают загружать SoundCloud, Genius и обложки напрямую.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Где хранятся токены аккаунтов?<span class="faq-plus">+</span></summary>
+          <div class="faq-ans">Токены шифруются системным хранилищем ОС: DPAPI на Windows и Keychain на macOS.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Есть ли версия для iPhone?<span class="faq-plus">+</span></summary>
+          <div class="faq-ans">Да, открой веб-плеер /app в Safari и добавь на экран «Домой». Через /remote можно управлять плеером на компьютере.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Как обновляется приложение?<span class="faq-plus">+</span></summary>
+          <div class="faq-ans">Обновления приходят из GitHub Releases и устанавливаются прямо из интерфейса.</div>
+        </details>
+      </div>
+    </section>
+
+    <section class="final-cta">
+      <h2>Начни слушать в Volna</h2>
+      <p>Скачай нативный клиент для Windows или macOS или открой веб-плеер на телефоне.</p>
+      <a id="bottom-dl" class="btn-pill btn-pill-lg btn-primary" href="https://github.com/deloriantype/volna/releases/latest">Скачать Volna</a>
+    </section>
+
+    <footer class="container-narrow">
+      <div class="ft-stage footer-card">
+        <div class="footer-col">
+          <div class="brand" style="margin-bottom:10px">
+            <span>Volna</span>
+          </div>
+          <p style="font-size:14px;color:var(--secondary);max-width:34ch">Лёгкий музыкальный клиент на Rust, Tauri v2 и Svelte 5.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Продукт</h4>
+          <a href="#features">Фишки</a>
+          <a href="#compare">Сравнение</a>
+          <a href="/app">Web App /app</a>
+          <a href="/remote">Remote /remote</a>
+        </div>
+        <div class="footer-col">
+          <h4>Ссылки</h4>
+          <a href="https://github.com/deloriantype/volna" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/deloriantype/volna/releases" target="_blank" rel="noopener">Релизы</a>
+          <a href="https://t.me/volna_connectbot" target="_blank" rel="noopener">Telegram @volna_connectbot</a>
+        </div>
+        <div class="footer-bottom">
+          <span>Volna · Rust + Tauri v2 + Svelte 5</span>
+          <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">Наверх</a>
+        </div>
+      </div>
     </footer>
-  </div>
+
+    <div class="watermark-wrap" aria-hidden="true">
+      <div class="watermark">Volna</div>
+    </div>
+  </main>
+
   <script>
-    fetch('https://api.github.com/repos/deloriantype/volna/releases/latest')
-      .then(r => r.ok ? r.json() : null)
-      .then(d => {
-        if (d && d.tag_name) {
-          document.getElementById('verPill').textContent = '✨ Актуальная версия: ' + d.tag_name + ' • Windows & Web App';
+    function toggleTheme() {
+      const root = document.documentElement;
+      const isLight = root.getAttribute('data-theme') === 'light';
+      if (isLight) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', 'light');
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', isLight ? '#060606' : '#f5f5f7');
+    }
+
+    function togglePromoPlay() {
+      const v = document.getElementById('promoVideo');
+      const icon = document.getElementById('vPlayIcon');
+      if (!v) return;
+      if (v.paused) {
+        v.play().catch(() => {});
+        icon.innerHTML = '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>';
+      } else {
+        v.pause();
+        icon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+      }
+    }
+
+    function togglePromoMute() {
+      const v = document.getElementById('promoVideo');
+      const icon = document.getElementById('vMuteIcon');
+      if (!v) return;
+      v.muted = !v.muted;
+      icon.innerHTML = v.muted
+        ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'
+        : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>';
+    }
+
+    // Subtle scroll-driven zoom polish on the promo video frame
+    const vf = document.getElementById('videoFrame');
+    window.addEventListener('scroll', () => {
+      if (!vf) return;
+      const p = Math.min(1, Math.max(0, window.scrollY / 420));
+      const scale = 0.965 + p * 0.035;
+      const rad = 24 - p * 4;
+      vf.style.transform = `scale(${scale.toFixed(4)})`;
+      vf.style.borderRadius = rad.toFixed(1) + 'px';
+    }, { passive: true });
+
+    (async function loadLatestRelease() {
+      const verPill = document.getElementById('verPill');
+      const primary = document.getElementById('primary-dl');
+      const secondary = document.getElementById('secondary-dl');
+      const navDl = document.getElementById('nav-dl');
+      const bottomDl = document.getElementById('bottom-dl');
+      const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+      try {
+        const res = await fetch('https://api.github.com/repos/deloriantype/volna/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const tag = data.tag_name || 'v0.4.9';
+        verPill.textContent = tag + ' · Windows, macOS & Web App';
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const winAsset = assets.find((a) => /volna-setup\.exe$|\.exe$/i.test(a.name));
+        const macAsset = assets.find((a) => /\.dmg$/i.test(a.name));
+        const winUrl = winAsset ? winAsset.browser_download_url : data.html_url;
+        const macUrl = macAsset ? macAsset.browser_download_url : data.html_url;
+        if (isMac) {
+          primary.href = macUrl;
+          primary.lastChild.textContent = ' Скачать для macOS (' + tag + ')';
+          if (navDl) navDl.href = macUrl;
+          if (bottomDl) { bottomDl.href = macUrl; bottomDl.textContent = 'Скачать для macOS (' + tag + ')'; }
+          secondary.href = winUrl;
+          secondary.textContent = 'Windows (.exe)';
+        } else {
+          primary.href = winUrl;
+          primary.lastChild.textContent = ' Скачать для Windows (' + tag + ')';
+          if (navDl) navDl.href = winUrl;
+          if (bottomDl) { bottomDl.href = winUrl; bottomDl.textContent = 'Скачать для Windows (' + tag + ')'; }
+          secondary.href = '/app';
+          secondary.textContent = 'Открыть Web App';
         }
-      }).catch(() => {});
+      } catch (_) {}
+    })();
   </script>
 </body>
 </html>

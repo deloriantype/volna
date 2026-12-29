@@ -1,0 +1,3 @@
+Volna v0.4.9 объединяет Яндекс Музыку, SoundCloud и Spotify в одном быстром окне на Rust и Tauri: единая «Моя волна», Stage Studio 2.0 с синхронными текстами, чаты со стикерами, Jam и встроенный обход DPI.
+
+Windows, macOS Universal и Web App: https://github.com/deloriantype/volna/releases/latest
