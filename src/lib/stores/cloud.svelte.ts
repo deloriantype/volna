@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { player, type CustomPlaylist, type Track, type ListeningStats } from './player.svelte';
+import { encodeStickerMessage, encodeTrackMessage, previewChatMessage } from './chatStickers';
 import { achievements } from './achievements.svelte';
 import { notifications } from './notifications.svelte';
 
@@ -225,9 +226,11 @@ class CloudStore {
   mobilePlayback = $state<{ track: Track; positionSec: number; isPlaying: boolean; updatedAt: number } | null>(null);
   private lastHttpPlaybackPushAt = 0;
   activeDmUser = $state<{ id: string; username: string; avatar_url?: string } | null>(null);
+  chatsOpen = $state<boolean>(false);
   dmMessages = $state<Array<{ id: string; from_id: string; from_name?: string; from_avatar?: string; to_id: string; text: string; created_at: number }>>([]);
   dmLoading = $state<boolean>(false);
   dmUnreadByUser = $state<Record<string, number>>({});
+  dmLastByUser = $state<Record<string, { text: string; created_at: number }>>({});
   tickets = $state<SupportTicket[]>([]);
   activeTicket = $state<SupportTicket | null>(null);
   activeTicketMessages = $state<TicketMessage[]>([]);
@@ -288,6 +291,8 @@ class CloudStore {
   private jamFailedKey = '';
   private jamFailedAt = 0;
   private jamLastCorrectiveSeekAt = 0;
+  private jamLastRemoteTargetSec = -1;
+  private jamLastRemoteAtMs = 0;
   private jamLastSeq = 0;
   private lastJamSentKey = '';
   private applyingRemote = false;
@@ -1465,6 +1470,10 @@ class CloudStore {
             created_at: number;
           };
           if (!m.from_id) return;
+          this.dmLastByUser = {
+            ...this.dmLastByUser,
+            [m.from_id]: { text: m.text, created_at: m.created_at },
+          };
           if (this.activeDmUser?.id === m.from_id) {
             if (!this.dmMessages.some((x) => x.id === m.id)) {
               this.dmMessages = [...this.dmMessages, { ...m, from_id: m.from_id }];
@@ -1475,11 +1484,12 @@ class CloudStore {
               [m.from_id]: (this.dmUnreadByUser[m.from_id] || 0) + 1,
             };
             const sender = m.from_name || 'Друг';
-            player.showToast(`💬 ${sender}: ${m.text.slice(0, 60)}`);
+            const preview = previewChatMessage(m.text).slice(0, 60);
+            player.showToast(`💬 ${sender}: ${preview}`);
             notifications.push({
               kind: 'dm',
               title: `ЛС от ${sender}`,
-              body: m.text,
+              body: preview,
               actionLabel: 'Ответить',
               actionData: {
                 dmUserId: m.from_id,
@@ -1757,7 +1767,11 @@ class CloudStore {
       this.jamReconnecting = false;
       this.jamBackoffMs = 1500;
       this.jamLastPongAt = Date.now();
+      this.jamLastSeq = 0;
+      this.jamLastRemoteTargetSec = -1;
+      this.jamLastRemoteAtMs = 0;
       this.jamError = '';
+      try { ws.send(JSON.stringify({ type: 'ping', t: performance.now() })); } catch {}
       this.jamPingTimer = setInterval(() => {
         if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
         if (Date.now() - this.jamLastPongAt > 35_000) {
@@ -1765,12 +1779,12 @@ class CloudStore {
           return;
         }
         try { ws.send(JSON.stringify({ type: 'ping', t: performance.now() })); } catch {}
-      }, 15_000);
+      }, 10_000);
       this.jamHeartbeatTimer = setInterval(() => {
         if (this.ws === ws && this.jamIsHost && player.currentTrack && player.isPlaying && !player.isLoadingTrack) {
           this.sendJamStateNow();
         }
-      }, 12_000);
+      }, 4_000);
       if (!isReconnect) {
         player.showToast(`Volna Jam подключён (${code})`);
       }
@@ -1822,7 +1836,8 @@ class CloudStore {
           if (typeof msg.t === 'number') {
             const rtt = Math.max(0, Math.min(3000, performance.now() - msg.t));
             this.jamRttMs = Math.round(rtt);
-            this.jamHalfRttSec = rtt / 2000;
+            const half = rtt / 2000;
+            this.jamHalfRttSec = this.jamHalfRttSec > 0 ? this.jamHalfRttSec * 0.65 + half * 0.35 : half;
           }
           return;
         }
@@ -2024,9 +2039,13 @@ class CloudStore {
           const localLoadSec = msg.isPlaying
             ? Math.max(0, (performance.now() - item.recvMonoMs) / 1000)
             : 0;
+          const durSec = msg.track.duration_ms > 0 ? msg.track.duration_ms / 1000 : Infinity;
           targetSec = Math.max(
             0,
-            msg.positionSec + serverElapsed + localLoadSec + (msg.isPlaying ? this.jamHalfRttSec : 0)
+            Math.min(
+              durSec,
+              msg.positionSec + serverElapsed + localLoadSec + (msg.isPlaying ? this.jamHalfRttSec : 0)
+            )
           );
         }
 
@@ -2035,15 +2054,27 @@ class CloudStore {
         if (endedLocally && targetSec <= 3) player.endedTrackKey = '';
 
         if (typeof msg.positionSec === 'number') {
-          const threshold = loadedNewTrack ? 0.8 : 2.2;
+          const nowMs = performance.now();
+          const expectedHostSec =
+            this.jamLastRemoteAtMs > 0 && this.jamLastRemoteTargetSec >= 0
+              ? this.jamLastRemoteTargetSec + (msg.isPlaying ? (nowMs - this.jamLastRemoteAtMs) / 1000 : 0)
+              : targetSec;
+          const isExplicitSeek =
+            !loadedNewTrack &&
+            this.jamLastRemoteAtMs > 0 &&
+            Math.abs(targetSec - expectedHostSec) > 1.5;
+          const threshold = loadedNewTrack || isExplicitSeek ? 0.35 : 0.65;
           const sinceSeek = Date.now() - this.jamLastCorrectiveSeekAt;
+          const localSec = this.getLocalPlaybackSec();
           if (
-            Math.abs(player.telemetry.position_sec - targetSec) > threshold &&
-            (loadedNewTrack || sinceSeek > 6000)
+            Math.abs(localSec - targetSec) > threshold &&
+            (loadedNewTrack || isExplicitSeek || sinceSeek > 3000)
           ) {
             this.jamLastCorrectiveSeekAt = Date.now();
             await player.seekRemote(targetSec);
           }
+          this.jamLastRemoteTargetSec = targetSec;
+          this.jamLastRemoteAtMs = nowMs;
         }
         if (typeof msg.isPlaying === 'boolean' && !player.isLoadingTrack) {
           await player.applyRemotePlayback(msg.isPlaying);
@@ -2055,7 +2086,17 @@ class CloudStore {
     }
   }
 
+  private getLocalPlaybackSec(): number {
+    let pos = player.telemetry.position_sec;
+    if (player.isPlaying && player.telemetryUpdatedAt > 0) {
+      const dt = Math.max(0, Math.min(0.5, (performance.now() - player.telemetryUpdatedAt) / 1000));
+      pos += dt;
+    }
+    return Math.max(0, pos);
+  }
+
   private sendJamStateNow() {
+    if (this.applyingRemote) return;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     if (!this.jamIsHost && !this.jamAllowGuestsControl) return;
     const t = player.currentTrack;
@@ -2082,7 +2123,7 @@ class CloudStore {
         type: 'sync_state',
         track: compactTrack,
         isPlaying: player.isPlaying,
-        positionSec: player.telemetry.position_sec,
+        positionSec: this.getLocalPlaybackSec(),
       })
     );
   }
@@ -2094,6 +2135,7 @@ class CloudStore {
   }
 
   pushJamState(immediate = false) {
+    if (this.applyingRemote) return;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     if (!this.jamIsHost && !this.jamAllowGuestsControl) return;
     const key = `${player.currentTrack?.source ?? ''}:${player.currentTrack?.id ?? ''}:${player.isPlaying}`;
@@ -2737,6 +2779,8 @@ class CloudStore {
     this.remoteApplyRunning = false;
     this.applyingRemote = false;
     this.jamLastSeq = 0;
+    this.jamLastRemoteTargetSec = -1;
+    this.jamLastRemoteAtMs = 0;
     if (this.ws) {
       try { this.ws.close(); } catch {}
       this.ws = null;
@@ -2763,8 +2807,17 @@ class CloudStore {
     if (!silent) player.showToast('Вы вышли из Volna Jam');
   }
 
+  toggleChats(force?: boolean) {
+    const next = force !== undefined ? force : !this.chatsOpen;
+    this.chatsOpen = next;
+    if (next && this.token) {
+      this.loadFriends();
+    }
+  }
+
   async openDm(u: { id: string; username: string; avatar_url?: string }) {
     if (!this.token || !u?.id) return;
+    this.chatsOpen = true;
     this.activeDmUser = { id: u.id, username: u.username, avatar_url: u.avatar_url || '' };
     if (this.dmUnreadByUser[u.id]) {
       const next = { ...this.dmUnreadByUser };
@@ -2777,6 +2830,13 @@ class CloudStore {
       const data = await this.req<{ messages?: Array<{ id: string; from_id: string; from_name?: string; from_avatar?: string; to_id: string; text: string; created_at: number }> }>(`/dm/${encodeURIComponent(u.id)}`);
       if (Array.isArray(data.messages) && this.activeDmUser?.id === u.id) {
         this.dmMessages = data.messages;
+        const last = data.messages[data.messages.length - 1];
+        if (last) {
+          this.dmLastByUser = {
+            ...this.dmLastByUser,
+            [u.id]: { text: last.text, created_at: last.created_at },
+          };
+        }
       }
     } catch {
       player.showToast('Не удалось загрузить сообщения');
@@ -2801,12 +2861,27 @@ class CloudStore {
       });
       if (data.message && !this.dmMessages.some((x) => x.id === data.message!.id)) {
         this.dmMessages = [...this.dmMessages, data.message];
+        this.dmLastByUser = {
+          ...this.dmLastByUser,
+          [target.id]: { text: data.message.text, created_at: data.message.created_at },
+        };
       }
       return true;
     } catch (e) {
       player.showToast(e instanceof Error ? e.message : 'Не удалось отправить сообщение');
       return false;
     }
+  }
+
+  async sendDmSticker(stickerId: string): Promise<boolean> {
+    const encoded = encodeStickerMessage(stickerId);
+    if (!encoded) return false;
+    return this.sendDm(encoded);
+  }
+
+  async sendDmTrack(track: Track): Promise<boolean> {
+    const encoded = encodeTrackMessage(track);
+    return this.sendDm(encoded);
   }
 
   async loadLeaderboard() {

@@ -467,6 +467,14 @@ impl AudioEngine {
         *self.seek_req_ms.lock().unwrap() = Some(ms);
     }
 
+    pub fn position_ms(&self) -> u64 {
+        self.position_ms.load(Ordering::Relaxed)
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.is_playing.load(Ordering::Relaxed)
+    }
+
     pub fn stop(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.stop_flag.store(true, Ordering::SeqCst);
@@ -834,12 +842,12 @@ fn run_playback_thread(
         // Sending 60Hz broadcast events while hidden/minimized piles up ExecuteScript jobs
         // inside WebView2 on Windows 10 and leaks gigabytes of RAM.
         let playing_now = is_playing.load(Ordering::Relaxed);
-        if playing_now && last_emit.elapsed() >= Duration::from_millis(66) {
+        if playing_now && last_emit.elapsed() >= Duration::from_millis(33) {
             last_emit = Instant::now();
             let raw_pos_sec = played_frames.load(Ordering::Relaxed) as f64 / out_sr as f64;
             let cb_frames = last_cb_frames.load(Ordering::Relaxed);
             let latency_sec = if cb_frames > 0 {
-                cb_frames as f64 / out_sr as f64 + 0.014
+                (cb_frames as f64 / out_sr as f64 + 0.014).min(0.06)
             } else {
                 0.0
             };

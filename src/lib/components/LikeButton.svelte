@@ -115,6 +115,7 @@
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(18, 18, 26, 0.58);
+    -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
     color: rgba(255, 255, 255, 0.92);
   }

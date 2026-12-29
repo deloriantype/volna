@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { player } from '../stores/player.svelte';
+  import { drawBlurredCover } from '../utils/canvasBlur';
 
   const dw = $derived(player.addons.drainwave);
   const isPersona = $derived(player.skin.startsWith('persona'));
@@ -31,21 +32,19 @@
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       if (cancelled) return;
-      const w = 480;
-      const h = 270;
+      const w = 320;
+      const h = 180;
       if (cv.width !== w || cv.height !== h) {
         cv.width = w;
         cv.height = h;
       }
-      const ctx = cv.getContext('2d', { alpha: false });
-      if (!ctx) return;
-      const sc = Math.max(w / img.width, h / img.height) * 1.12;
-      const dwImg = img.width * sc;
-      const dh = img.height * sc;
       const scaledBlur = Math.max(0, (blurVal / Math.max(1, window.innerWidth)) * w);
-      ctx.filter = `blur(${scaledBlur.toFixed(1)}px) saturate(${satVal.toFixed(2)}) brightness(${briVal.toFixed(2)})`;
-      ctx.drawImage(img, (w - dwImg) / 2, (h - dh) / 2, dwImg, dh);
-      ctx.filter = 'none';
+      drawBlurredCover(cv, img, {
+        blurPx: scaledBlur,
+        saturate: satVal,
+        brightness: briVal,
+        scale: 1.12,
+      });
     };
     img.src = url;
     return () => {

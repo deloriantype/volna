@@ -849,15 +849,33 @@
       radial-gradient(ellipse at 68% 82%, rgba(var(--dw-b), 0.42), transparent 56%),
       radial-gradient(ellipse at 20% 22%, rgba(var(--dw-a), 0.32), transparent 58%),
       rgba(10, 11, 18, 0.42);
+    -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
   }
 
+  :global(html[data-air-mode="light"]) .air-hero,
+  :global(html[data-air-theme="pearl"]) .air-hero,
   :global(html[data-air-theme="light"]) .air-hero {
     background:
-      linear-gradient(180deg, transparent 81%, rgba(135, 130, 145, 0.16) 83%, transparent),
-      linear-gradient(34deg, rgba(221, 217, 222, 0.4), transparent 28%, rgba(255, 255, 255, 0.6) 32%, transparent 38%, rgba(255, 255, 255, 0.5) 41%, transparent 50%),
-      radial-gradient(ellipse at 68% 96%, rgba(187, 193, 255, 0.55), transparent 52%),
-      #ebe8e7;
+      linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(244, 242, 246, 0.92) 78%, var(--bg) 100%),
+      radial-gradient(ellipse at 68% 86%, rgba(124, 136, 255, 0.24), transparent 56%),
+      #efedf1;
+  }
+  :global(html[data-air-mode="light"]) .air-src-pill,
+  :global(html[data-air-mode="light"]) .air-mood-pill {
+    background: rgba(19, 19, 22, 0.055);
+    border-color: rgba(19, 19, 22, 0.12);
+    color: rgba(19, 19, 22, 0.74);
+  }
+  :global(html[data-air-mode="light"]) .air-src-pill:hover,
+  :global(html[data-air-mode="light"]) .air-mood-pill:hover {
+    color: #131316;
+    border-color: rgba(19, 19, 22, 0.28);
+  }
+  :global(html[data-air-mode="light"]) .air-round-btn {
+    background: rgba(255, 255, 255, 0.78);
+    border-color: rgba(19, 19, 22, 0.14);
+    color: #131316;
   }
 
   .wave-canvas {
@@ -976,10 +994,12 @@
     font-weight: 700;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.25);
   }
+  :global(html[data-air-mode="light"]) .air-src-pill.chosen,
+  :global(html[data-air-mode="light"]) .air-mood-pill.chosen,
   :global([data-theme='light']) .air-src-pill.chosen,
   :global([data-theme='light']) .air-mood-pill.chosen {
-    background: #131316;
-    border-color: #131316;
+    background: #18181f;
+    border-color: #18181f;
     color: #ffffff;
     box-shadow: 0 4px 12px rgba(19, 19, 22, 0.18);
   }
@@ -1212,6 +1232,7 @@
     padding: 5px 9px;
     border-radius: 999px;
     background: rgba(10, 12, 20, 0.84);
+    -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, 0.22);
     color: #fff;

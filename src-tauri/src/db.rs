@@ -218,6 +218,15 @@ impl Database {
                 norm_sig TEXT NOT NULL,
                 created_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS vk_liked_cache (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                token_hash TEXT NOT NULL,
+                tracks_json TEXT NOT NULL,
+                total INTEGER NOT NULL DEFAULT 0,
+                next_offset INTEGER NOT NULL DEFAULT 0,
+                has_more INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL
+            );
             UPDATE local_liked_tracks SET source = 'vk' WHERE source = 'spotify' AND track_json LIKE '%\"source\":\"vk\"%';
             UPDATE local_liked_tracks SET source = 'youtube' WHERE source = 'spotify' AND track_json LIKE '%\"source\":\"youtube\"%';
             ",
@@ -746,6 +755,53 @@ impl Database {
             params![track_key],
         )?;
         Ok(())
+    }
+
+    pub fn load_vk_liked_cache(&self, token: &str) -> Option<(Vec<Track>, usize, usize, bool, i64)> {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(token.trim().as_bytes());
+        let token_hash = hex::encode(h.finalize());
+        let conn = self.conn.lock().unwrap();
+        let row: rusqlite::Result<(String, i64, i64, i64, i64)> = conn.query_row(
+            "SELECT tracks_json, total, next_offset, has_more, updated_at FROM vk_liked_cache WHERE id = 1 AND token_hash = ?1",
+            params![token_hash],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        );
+        let (json, total, next_offset, has_more, updated_at) = row.ok()?;
+        let tracks: Vec<Track> = serde_json::from_str(&json).ok()?;
+        Some((tracks, total.max(0) as usize, next_offset.max(0) as usize, has_more != 0, updated_at))
+    }
+
+    pub fn save_vk_liked_cache(
+        &self,
+        token: &str,
+        tracks: &[Track],
+        total: usize,
+        next_offset: usize,
+        has_more: bool,
+    ) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(token.trim().as_bytes());
+        let token_hash = hex::encode(h.finalize());
+        let json = serde_json::to_string(tracks)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO vk_liked_cache (id, token_hash, tracks_json, total, next_offset, has_more, updated_at)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
+            params![token_hash, json, total as i64, next_offset as i64, if has_more { 1 } else { 0 }, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_vk_liked_cache(&self) {
+        let conn = self.conn.lock().unwrap();
+        let _ = conn.execute("DELETE FROM vk_liked_cache", []);
     }
 
     pub fn get_local_liked_keys(&self) -> Vec<String> {

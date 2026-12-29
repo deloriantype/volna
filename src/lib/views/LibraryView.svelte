@@ -29,6 +29,37 @@
   let ytLoading = $state(false);
   let vkTracks = $state<Track[]>([]);
   let vkLoading = $state(false);
+  let vkLoadingMore = $state(false);
+  let vkTotal = $state(0);
+  let vkNextOffset = $state(0);
+  let vkHasMore = $state(false);
+
+  async function loadVkPage(offset: number | null, forceRefresh = false) {
+    if (offset !== null && offset > 0) {
+      if (vkLoadingMore) return;
+      vkLoadingMore = true;
+    } else {
+      vkLoading = true;
+    }
+    try {
+      const resp = await invoke<{
+        tracks: Track[];
+        total: number;
+        next_offset: number;
+        has_more: boolean;
+      }>('get_vk_liked_tracks_page', { offset, forceRefresh });
+      vkTracks = resp.tracks;
+      vkTotal = resp.total;
+      vkNextOffset = resp.next_offset;
+      vkHasMore = resp.has_more;
+    } catch (e) {
+      player.showToast(`VK Музыка: ${e}`);
+      if (offset === null && vkTracks.length === 0) vkTracks = [];
+    } finally {
+      vkLoading = false;
+      vkLoadingMore = false;
+    }
+  }
   let playlists = $state<Playlist[]>([]);
   let selectedCustomPl = $state<CustomPlaylist | null>(null);
   let newPlTitle = $state('');
@@ -121,14 +152,7 @@
         .finally(() => (ytLoading = false));
     } else if (_sub === 'liked_vk') {
       selectedCustomPl = null;
-      vkLoading = true;
-      invoke<Track[]>('get_vk_liked_tracks')
-        .then((list) => (vkTracks = list))
-        .catch((e) => {
-          player.showToast(`VK Музыка: ${e}`);
-          if (vkTracks.length === 0) vkTracks = [];
-        })
-        .finally(() => (vkLoading = false));
+      loadVkPage(null, false);
     } else {
       selectedCustomPl = null;
       player.loadCustomPlaylists();
@@ -648,7 +672,11 @@
         </div>
         <h1 class="detail-title">{detailTitle}</h1>
         <div class="detail-sub">
-          {filteredTracks.length} треков
+          {#if !selectedPlaylist && !selectedCustomPl && subTab === 'liked_vk' && vkTotal > 0}
+            {filteredTracks.length} / {vkTotal} треков
+          {:else}
+            {filteredTracks.length} треков
+          {/if}
           {#if bi.enabled && bi.totalDuration && totalSec > 0}
             • {formatDurationReadable(totalSec)}
           {/if}
@@ -661,6 +689,26 @@
           <button class="act-shuf" onclick={() => playList(true)} disabled={filteredTracks.length === 0}>
             <Shuffle size={15} /> Перемешать
           </button>
+          {#if !selectedPlaylist && !selectedCustomPl && subTab === 'liked_vk' && hasVk}
+            {#if vkHasMore}
+              <button
+                class="act-shuf"
+                disabled={vkLoadingMore || vkLoading}
+                onclick={() => loadVkPage(vkNextOffset, false)}
+                title="Безопасная подгрузка следующей страницы (200 треков) с защитой от заморозки VK"
+              >
+                {vkLoadingMore ? 'Загрузка...' : 'Загрузить ещё 200'}
+              </button>
+            {/if}
+            <button
+              class="act-shuf"
+              disabled={vkLoading || vkLoadingMore}
+              onclick={() => loadVkPage(0, true)}
+              title="Обновить список треков из VK (не чаще раза в сутки без необходимости)"
+            >
+              Обновить VK
+            </button>
+          {/if}
           {#if selectedCustomPl}
             <label class="act-shuf" style="cursor:pointer" title="Загрузить свою обложку для плейлиста">
               🖼️ Обложка

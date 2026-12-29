@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Search, Home, Library, Heart, Flame, Disc, Settings, User, ShieldCheck, Users, Radio, Bug } from 'lucide-svelte';
+  import { Search, Home, Library, Heart, Flame, Disc, Settings, User, ShieldCheck, Users, Radio, Bug, MessageCircle } from 'lucide-svelte';
   import { player } from '../stores/player.svelte';
   import { cloud } from '../stores/cloud.svelte';
   import { thumbCover } from '../utils/covers';
@@ -15,6 +15,9 @@
   );
   const hasSc = $derived(!!(player.scAccount || player.settings?.soundcloud_oauth_token?.trim()));
   const hasVk = $derived(!!player.settings?.vk_token?.trim());
+  const totalDmUnread = $derived(
+    Object.values(cloud.dmUnreadByUser ?? {}).reduce((sum, n) => sum + (Number(n) || 0), 0)
+  );
 
   let artistPlatFilter = $state<'all' | 'yandex' | 'spotify' | 'soundcloud'>('all');
   const ymPinnedArtists = $derived(
@@ -49,7 +52,7 @@
   });
 </script>
 
-<aside class="sidebar NavbarDesktop_root">
+<aside class="sidebar NavbarDesktop_root" class:collapsed={cloud.chatsOpen}>
   <div class="brand-wrap" data-tauri-drag-region role="presentation">
     {#if player.airTheme === 'classic'}
       <button
@@ -134,6 +137,19 @@
         >
           <Radio size={11} /> {cloud.jamCode}
         </span>
+      {/if}
+    </button>
+    <button
+      class="nav-item chats-nav-btn"
+      class:active={cloud.chatsOpen}
+      aria-pressed={cloud.chatsOpen}
+      title="Чаты"
+      onclick={() => cloud.toggleChats()}
+    >
+      <MessageCircle size={18} />
+      <span>Чаты</span>
+      {#if totalDmUnread > 0}
+        <span class="sb-unread">{totalDmUnread > 99 ? '99+' : totalDmUnread}</span>
       {/if}
     </button>
     <button
@@ -284,6 +300,7 @@
 <style>
   .sidebar {
     width: 236px;
+    min-width: 236px;
     flex-shrink: 0;
     border-radius: 0;
     border-right: 1px solid var(--line);
@@ -294,6 +311,11 @@
     gap: 10px;
     z-index: 10;
     min-height: 0;
+    overflow: hidden;
+    transition:
+      width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      padding 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .brand-wrap {
@@ -333,7 +355,11 @@
     display: block;
     filter: drop-shadow(0 6px 18px rgba(108, 134, 255, 0.42));
     animation: airLogoFloat 4.6s ease-in-out infinite;
-    transition: filter 0.3s ease;
+    transition:
+      width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.3s ease;
   }
 
   .brand-btn.playing .air-wordmark {
@@ -386,6 +412,11 @@
     font-weight: 900;
     letter-spacing: -0.03em;
     line-height: 1;
+    max-width: 120px;
+    overflow: hidden;
+    white-space: nowrap;
+    opacity: 1;
+    transition: opacity 0.2s ease, max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     background: linear-gradient(95deg, #fff 20%, rgb(var(--dw-b)) 70%, rgb(var(--dw-c)) 100%);
     -webkit-background-clip: text;
     background-clip: text;
@@ -419,7 +450,28 @@
     font-family: inherit;
     cursor: pointer;
     text-align: left;
-    transition: background-color 0.16s ease, color 0.16s ease;
+    transition:
+      background-color 0.18s ease,
+      color 0.18s ease,
+      width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      padding 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.16s ease,
+      box-shadow 0.2s ease;
+  }
+
+  .nav-item > span:not(.sb-unread) {
+    max-width: 150px;
+    overflow: hidden;
+    white-space: nowrap;
+    opacity: 1;
+    transform: translateX(0);
+    transition:
+      opacity 0.18s ease,
+      max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .nav-item :global(svg) {
+    flex-shrink: 0;
   }
 
   .nav-item:hover {
@@ -457,16 +509,20 @@
     background: var(--line);
     margin: 2px 6px;
     flex-shrink: 0;
+    opacity: 1;
+    transition: opacity 0.2s ease, margin 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sidebar-scroll {
-    flex: 1;
+    flex: 1 1 0%;
     min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 2px;
     padding-right: 2px;
+    opacity: 1;
+    transition: flex 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
   }
 
   .sec-label {
@@ -716,6 +772,7 @@
   }
 
   .sidebar-footer {
+    margin-top: auto;
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -838,9 +895,12 @@
 
   .dpi-pill-label {
     flex: 1;
+    max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    opacity: 1;
+    transition: opacity 0.18s ease, max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .dpi-switch {
@@ -850,7 +910,9 @@
     border-radius: 99px;
     background: rgba(255, 255, 255, 0.16);
     flex-shrink: 0;
-    transition: background-color 0.18s ease;
+    opacity: 1;
+    overflow: hidden;
+    transition: background-color 0.18s ease, opacity 0.18s ease, width 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .dpi-switch i {
@@ -861,7 +923,20 @@
     height: 12px;
     border-radius: 50%;
     background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
     transition: transform 0.18s ease;
+  }
+
+  :global(html[data-air-mode="light"]) .dpi-switch:not(.on) {
+    background: rgba(19, 19, 22, 0.24);
+  }
+  :global(html[data-air-mode="light"]) .pl-row {
+    color: rgba(19, 19, 22, 0.78);
+  }
+  :global(html[data-air-mode="light"]) .pl-row:hover,
+  :global(html[data-air-mode="light"]) .pl-row.active {
+    color: #131316;
+    background: rgba(19, 19, 22, 0.07);
   }
 
   .dpi-switch.on {
@@ -913,5 +988,118 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .chats-nav-btn.active {
+    background: linear-gradient(135deg, rgba(124, 108, 255, 0.92), rgba(108, 92, 231, 0.85)) !important;
+    color: #fff !important;
+    box-shadow: 0 8px 22px rgba(124, 108, 255, 0.36);
+  }
+
+  .sidebar.collapsed {
+    width: 68px;
+    min-width: 68px;
+    padding-left: 10px;
+    padding-right: 10px;
+    align-items: center;
+  }
+  .sidebar.collapsed .brand-wrap {
+    width: 100%;
+    justify-content: center;
+    padding: 0 0 6px;
+  }
+  .sidebar.collapsed .brand-btn {
+    padding: 4px 0;
+  }
+  .sidebar.collapsed .air-wordmark {
+    width: 52px;
+    height: auto;
+    max-width: 52px;
+    object-fit: contain;
+  }
+  .sidebar.collapsed .classic-brand {
+    padding: 4px 0;
+    gap: 0;
+  }
+  .sidebar.collapsed .classic-brand-name {
+    opacity: 0;
+    max-width: 0;
+    pointer-events: none;
+  }
+  .sidebar.collapsed .divider {
+    opacity: 0;
+    margin: 0;
+  }
+  .sidebar.collapsed .sidebar-scroll {
+    flex: 0 0 0px;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+    padding: 0;
+  }
+  .sidebar.collapsed .nav-item > span:not(.sb-unread) {
+    opacity: 0;
+    max-width: 0;
+    transform: translateX(-6px);
+    pointer-events: none;
+  }
+  .sidebar.collapsed .dpi-pill-label {
+    flex: 0 0 0px;
+    max-width: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sidebar.collapsed .dpi-switch {
+    width: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sidebar.collapsed .nav-list {
+    width: 100%;
+    align-items: center;
+  }
+  .sidebar.collapsed .nav-item {
+    width: 44px;
+    height: 44px;
+    gap: 0;
+    padding: 0;
+    justify-content: center;
+    border-radius: 14px;
+    position: relative;
+  }
+  .sidebar.collapsed .nav-item.active::before {
+    display: none;
+  }
+  .sidebar.collapsed .sidebar-footer {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .sidebar.collapsed .dpi-pill {
+    width: 44px;
+    height: 44px;
+    gap: 0;
+    padding: 0;
+    justify-content: center;
+    border-radius: 14px;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.2s ease, width 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sidebar.collapsed .dpi-pill.on {
+    color: #4ade80;
+    border-color: rgba(48, 209, 88, 0.36);
+    background: rgba(48, 209, 88, 0.14);
+    box-shadow: 0 0 14px rgba(48, 209, 88, 0.2);
+  }
+  .sidebar.collapsed .sb-unread {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    margin-left: 0;
+    min-width: 15px;
+    height: 15px;
+    font-size: 9px;
+    padding: 0 4px;
   }
 </style>

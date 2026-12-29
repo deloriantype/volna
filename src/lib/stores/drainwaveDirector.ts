@@ -19,6 +19,7 @@ export const ANIMS = [
 export const LYR_STYLES = ['grad', 'apple', 'neon', 'chrome', 'hl'] as const;
 export const OUTS = ['up', 'zoom', 'side', 'sink', 'zfront'] as const;
 export const MIX_COMPS = ['top', 'stack', 'punch', 'wall', 'kinetic', 'fly3d'] as const;
+export const CLASSIC_STAGE_IDS = new Set<string>(MIX_COMPS);
 
 export const P3D: [
   number, number, number,
@@ -56,27 +57,27 @@ export const INTROS = [
 ];
 
 export const KW_RULES: [string, RegExp][] = [
-  ['fire', /огонь|огн|горит|горим|плам|пожар|пыла|жж[её]т|пепел|fire|burn|flame|blaze|lit\b|hell/i],
-  ['ice', /л[её]д|лед|холод|мороз|снег|зима|вьюг|стуж|ice|cold|snow|frost|freez|chill/i],
-  ['bolt', /молн|гром|ток\b|искр|разряд|электр|взрыв|бум|удар|thunder|lightn|bolt|shock|boom|spark/i],
-  ['broken', /разбил|слом|боль|кровь|рана|шрам|предал|broken|pain|blood|scar|hurt|bleed/i],
-  ['heart', /сердц|любовь|любл|душа|пульс|поцелу|heart|love|soul|kiss/i],
-  ['shot', /выстрел|пул[яи]|пистол|ствол|стрел|патрон|бэнг|bang|shot|gun|bullet|trigger|kill/i],
-  ['crown', /корол|цар|босс|легенд|корон|трон|импер|king|queen|boss|crown|legend|god\b/i],
-  ['gold', /золот|деньг|кэш|бабл|рубл|доллар|богат|миллион|gold|cash|money|rich|diamond/i],
-  ['space', /космос|зв[её]зд|луна|небо|орбит|галакт|space|star|moon|sky|galaxy|orbit/i],
-  ['rain', /дожд|ливень|слёз|слез|плач|мокры|rain|tear|cry/i],
-  ['smoke', /туман|дым|облак|сигарет|пелен|дымк|smoke|fog|mist|cloud|haze/i],
-  ['skull', /смерт|м[её]ртв|череп|демон|дьявол|ад\b|мрак|dead|die|skull|demon|devil/i],
-  ['speed', /скорост|тачк|газ\b|лечу|дрифт|гонк|быстр|мчу|fast|speed|drift|car|fly|turbo/i],
-  ['time', /врем[яе]|час[ыо]|полноч|секунд|вечност|минут|time|clock|midnight|forever|hour/i],
-  ['glitch', /глитч|матриц|ошибк|систем|фейк|псих|сбой|glitch|error|fake|psycho|crazy|matrix/i],
-  ['eyes', /глаз|смотр|вижу|взгляд|очи|след[ия]|eyes|look|watch|see|gaze/i],
-  ['music', /бит\b|бас\b|музык|громче|трек\b|саб|ритм|bass|beat|music|loud|sound|drop/i],
+  ['fire', /(^|\s)(огонь|огн|горит|горим|плам|пожар|fire|burn|flame|lit\b)/i],
+  ['ice', /(^|\s)(л[её]д|холод|мороз|снег|зима|ice|cold|snow|frost)/i],
+  ['bolt', /(^|\s)(молн|гром|искр|взрыв|бум|удар|thunder|lightn|bolt|shock|boom)/i],
+  ['broken', /(^|\s)(разбил|слом|боль|кровь|рана|шрам|broken|pain|blood|scar|hurt)/i],
+  ['heart', /(^|\s)(сердц|любов|любл|душа|поцелу|heart|love|soul|kiss)/i],
+  ['shot', /(^|\s)(выстрел|пул[яи]|пистол|ствол|стрел|бэнг|bang|shot|gun|bullet|trigger)/i],
+  ['crown', /(^|\s)(корол|цар|босс|легенд|корон|чемпион|king|queen|boss|crown|legend)/i],
+  ['gold', /(^|\s)(золот|деньг|кэш|доллар|миллион|gold|cash|money|rich|diamond)/i],
+  ['space', /(^|\s)(космос|зв[её]зд|луна|небо|орбит|space|star|moon|sky|galaxy)/i],
+  ['rain', /(^|\s)(дожд|ливень|слёз|слез|плач|rain|tear|cry)/i],
+  ['smoke', /(^|\s)(туман|дым|облак|сигарет|smoke|fog|mist|cloud)/i],
+  ['skull', /(^|\s)(смерт|м[её]ртв|череп|демон|дьявол|dead|die|skull|demon|devil)/i],
+  ['speed', /(^|\s)(скорост|тачк|дрифт|гонк|быстр|fast|speed|drift|car|turbo)/i],
+  ['time', /(^|\s)(врем[яе]|полноч|секунд|вечност|time|clock|midnight|forever)/i],
+  ['glitch', /(^|\s)(глитч|матриц|ошибк|фейк|псих|сбой|glitch|error|fake|psycho)/i],
+  ['eyes', /(^|\s)(глаз|смотр|вижу|взгляд|eyes|look|watch|gaze)/i],
+  ['music', /(^|\s)(бит\b|бас\b|музык|трек\b|ритм|bass|beat|music|loud|drop)/i],
 ];
 
 export function detectTag(w: string): string {
-  const clean = String(w || '').replace(/[«»"'.,!?…:;()[\]]/g, '');
+  const clean = String(w || '').replace(/[«»"'.,!?…:;()[\]]/g, '').trim();
   if (clean.length < 3) return '';
   for (const [tag, re] of KW_RULES) {
     if (re.test(clean)) return tag;
@@ -123,8 +124,10 @@ export function parseRepeat(word: string): RepeatInfo | null {
   return null;
 }
 
+export type SectionKind = 'intro' | 'verse' | 'build' | 'drop' | 'chorus' | 'dialogue' | 'bridge' | 'outro';
+
 export interface DirectorLinePlan {
-  comp: 'top' | 'stack' | 'punch' | 'karaoke' | 'wall' | 'kinetic' | 'fly3d';
+  comp: string;
   style: (typeof LYR_STYLES)[number];
   anim: (typeof ANIMS)[number];
   mode: 'words' | 'line';
@@ -139,10 +142,16 @@ export interface DirectorLinePlan {
   isWhisper: boolean;
   isOutro: boolean;
   mood: string;
+  wordsPerSec: number;
+  hasQuoteOrDialog: boolean;
+  sectionId: number;
+  sectionKind: SectionKind;
+  shouldSwitchSection: boolean;
 }
 
 const COUNT_RE = /\b(раз|два|три|один|погнали|поехали|one|two|three|go|ready|set)\b/i;
 const WHISP_RE = /тихо|ш[её]пот|молч|сон\b|тишин|\.{3}|quiet|whisper|silence|dream|hush/i;
+const DIALOG_RE = /[«»""—]|^\s*[-–]|\?\s*$/;
 
 export function buildDirectorPlan(lines: LyricsLine[]): DirectorLinePlan[] {
   if (!lines.length) return [];
@@ -157,6 +166,11 @@ export function buildDirectorPlan(lines: LyricsLine[]): DirectorLinePlan[] {
   const plan: DirectorLinePlan[] = [];
   let prevComp = '';
   let prevChorus = false;
+  let prevShout = false;
+  let prevWps = 1.8;
+  let prevSectionKind: SectionKind = 'intro';
+  let sectionId = 0;
+  let linesInSection = 0;
   let fastRun = 0;
 
   const fastComps: DirectorLinePlan['comp'][] = ['punch', 'kinetic', 'fly3d', 'stack'];
@@ -170,22 +184,58 @@ export function buildDirectorPlan(lines: LyricsLine[]): DirectorLinePlan[] {
     const prv = raw[i - 1];
     const isChorus = cur.key.length >= 4 && (freq[cur.key] || 0) >= 2;
     const gapBefore = prv ? cur.t - prv.t : 2.5;
-    const dur = nxt ? Math.max(0.4, nxt.t - cur.t) : 2.8;
+    const dur = nxt ? Math.max(0.55, Math.min(9.0, nxt.t - cur.t)) : 2.8;
     const nxtGap = nxt ? nxt.t - cur.t : 2.5;
-    const isDrop = gapBefore >= 3.5 || (isChorus && !prevChorus);
-    const isPreDrop = !isDrop && nxtGap >= 3.5;
+    const isDrop = gapBefore >= 3.6 || (isChorus && !prevChorus);
+    const isPreDrop = !isDrop && nxtGap >= 3.6;
     prevChorus = isChorus;
+
     const wcnt = cur.txt.trim().split(/\s+/).filter(Boolean).length;
-    const isFast = dur < 1.35 || (wcnt <= 3 && /[!?A-ZА-ЯЁ]{2}/.test(cur.txt));
+    const wordsPerSec = wcnt / Math.max(0.55, dur);
+    const isFast = dur < 1.35 || wordsPerSec >= 2.85 || (wcnt <= 3 && /[!?A-ZА-ЯЁ]{2}/.test(cur.txt));
     fastRun = isFast ? fastRun + 1 : 0;
     const isBuildUp = fastRun >= 3;
     const isCount = wcnt <= 4 && COUNT_RE.test(cur.txt);
     const isQuestion = /\?\s*$/.test(cur.txt.trim());
     const isAnswer = !isQuestion && !!(prv && /\?\s*$/.test(prv.txt.trim()));
+    const hasQuoteOrDialog = DIALOG_RE.test(cur.txt) || isQuestion || isAnswer;
     const isShout = /!/.test(cur.txt) || /[A-ZА-ЯЁ]{4,}/.test(cur.txt);
     const isWhisper = WHISP_RE.test(cur.txt);
     const isOutro = i >= raw.length - 2 && raw.length >= 4;
-    const isSlow = (dur > 3.6 || isWhisper || isPreDrop) && !isDrop;
+    const isSlow = (dur > 3.5 || isWhisper || isPreDrop) && !isDrop;
+    const wpsJump = Math.abs(wordsPerSec - prevWps) >= 1.35;
+    const shoutEnter = isShout && !prevShout;
+    const pauseCut = gapBefore >= 2.2;
+
+    let sectionKind: SectionKind = 'verse';
+    if (i === 0 && raw.length >= 6) sectionKind = 'intro';
+    else if (isOutro) sectionKind = 'outro';
+    else if (isDrop || isCount) sectionKind = 'drop';
+    else if (isChorus) sectionKind = 'chorus';
+    else if (isBuildUp) sectionKind = 'build';
+    else if (hasQuoteOrDialog) sectionKind = 'dialogue';
+    else if (isWhisper || isPreDrop) sectionKind = 'bridge';
+
+    // Mega-smart variable phrasing (1 to 7 lines, never mechanical fixed counts)
+    const shouldSwitchSection =
+      i === 0 ||
+      isDrop ||
+      isCount ||
+      shoutEnter ||
+      pauseCut ||
+      (wpsJump && linesInSection >= 1) ||
+      (sectionKind !== prevSectionKind && linesInSection >= 2) ||
+      linesInSection >= (sectionKind === 'verse' ? 6 : 4);
+
+    if (shouldSwitchSection) {
+      if (i > 0) sectionId++;
+      linesInSection = 1;
+    } else {
+      linesInSection++;
+    }
+    prevSectionKind = sectionKind;
+    prevShout = isShout;
+    prevWps = wordsPerSec;
 
     let mood = '';
     for (const w of cur.txt.split(/\s+/)) {
@@ -245,7 +295,130 @@ export function buildDirectorPlan(lines: LyricsLine[]): DirectorLinePlan[] {
       isWhisper,
       isOutro,
       mood,
+      wordsPerSec,
+      hasQuoteOrDialog,
+      sectionId,
+      sectionKind,
+      shouldSwitchSection,
     });
   }
   return plan;
+}
+
+const CLASSIC_POOL = ['wall', 'fly3d', 'punch', 'kinetic', 'stack', 'top'] as const;
+
+export function pickSmartStudioTemplate(
+  plan: DirectorLinePlan | null,
+  lineText: string,
+  lineIdx: number,
+  pool: 'classic' | 'studio' | 'all',
+  lastId: string,
+  hasContextualIcon: boolean,
+  pinned: string[],
+  recentIds: string[] = []
+): string {
+  if (pool === 'classic') {
+    const avoid = new Set(recentIds.slice(-3));
+    if (lastId) avoid.add(lastId);
+    let cand: string[];
+    if (plan?.isDrop || plan?.isCount) cand = ['punch', 'fly3d', 'wall'];
+    else if (plan?.isBuildUp || (plan?.wordsPerSec ?? 0) >= 2.8) cand = ['kinetic', 'stack', 'punch'];
+    else if (plan?.isWhisper || plan?.isOutro) cand = ['top', 'wall'];
+    else cand = [...CLASSIC_POOL];
+    const avail = cand.filter((x) => !avoid.has(x));
+    const list = avail.length ? avail : cand.filter((x) => x !== lastId);
+    return (list.length ? list : [...CLASSIC_POOL])[Math.abs(lineIdx + lineText.length) % Math.max(1, list.length || CLASSIC_POOL.length)];
+  }
+
+  if (pinned.length > 0) {
+    const avoid = new Set(recentIds.slice(-Math.min(2, pinned.length - 1)));
+    if (lastId && pinned.length > 1) avoid.add(lastId);
+    const avail = pinned.filter((x) => !avoid.has(x));
+    const list = avail.length ? avail : pinned;
+    return list[Math.abs(lineIdx) % list.length];
+  }
+
+  const wordCount = lineText.trim().split(/\s+/).filter(Boolean).length;
+  const wps = plan?.wordsPerSec ?? 1.8;
+
+  // Cadence balancer: when pool === 'all', keep Classic styles appearing ~40% of the time in harmony with Studio styles
+  const classicSet = new Set<string>(CLASSIC_POOL);
+  const lastTwoWereStudio =
+    pool === 'all' &&
+    recentIds.length >= 2 &&
+    !classicSet.has(recentIds[recentIds.length - 1]) &&
+    !classicSet.has(recentIds[recentIds.length - 2]);
+
+  if (lastTwoWereStudio) {
+    let clsCand: string[];
+    if (plan?.isDrop || plan?.isCount) clsCand = ['punch', 'fly3d', 'wall'];
+    else if (wps >= 2.8 || plan?.isBuildUp) clsCand = ['kinetic', 'stack', 'punch'];
+    else if (plan?.isWhisper || plan?.isOutro) clsCand = ['top', 'wall'];
+    else clsCand = [...CLASSIC_POOL];
+    const availCls = clsCand.filter((x) => x !== lastId && !recentIds.slice(-3).includes(x));
+    const listCls = availCls.length ? availCls : clsCand.filter((x) => x !== lastId);
+    return (listCls.length ? listCls : [...CLASSIC_POOL])[Math.abs(lineIdx * 3 + lineText.length) % (listCls.length || CLASSIC_POOL.length)];
+  }
+
+  let candidates: string[];
+  if (plan?.isDrop || plan?.isCount || (plan?.isShout && wps > 2.2)) {
+    candidates =
+      pool === 'all'
+        ? ['punch', 'fly3d', 'wall', 'stomp', 'broadside', 'silverType', 'recoil', 'hinge']
+        : ['stomp', 'broadside', 'silverType', 'recoil', 'hinge', 'elastic'];
+  } else if (wps >= 3.0 || plan?.isBuildUp) {
+    candidates =
+      pool === 'all'
+        ? ['kinetic', 'stack', 'punch', 'typeset', 'portal', 'slant', 'torque', 'arcade']
+        : ['typeset', 'portal', 'slant', 'torque', 'arcade', 'flex'];
+  } else if (plan?.hasQuoteOrDialog || plan?.isQuestion || plan?.isAnswer) {
+    candidates =
+      pool === 'all'
+        ? ['wall', 'top', 'storyboard', 'cutscene', 'script', 'arcade', 'scatter']
+        : ['storyboard', 'cutscene', 'script', 'arcade', 'scatter'];
+  } else if (plan?.isChorus) {
+    candidates =
+      pool === 'all'
+        ? ['fly3d', 'wall', 'punch', 'portal', 'mosaic', 'fisheye', 'silverType', 'prism', 'warp']
+        : ['portal', 'mosaic', 'fisheye', 'silverType', 'prism', 'warp'];
+  } else if (hasContextualIcon && wordCount <= 8) {
+    candidates =
+      pool === 'all'
+        ? ['kinetic', 'arcade', 'fisheyeVisual', 'script', 'constellation', 'cutscene', 'mosaic']
+        : ['arcade', 'fisheyeVisual', 'script', 'constellation', 'cutscene', 'mosaic'];
+  } else if (wordCount >= 7) {
+    candidates =
+      pool === 'all'
+        ? ['wall', 'top', 'highlighter', 'clippings', 'followFocus', 'storyboard', 'torque']
+        : ['highlighter', 'clippings', 'followFocus', 'storyboard', 'cutscene', 'torque'];
+  } else if (plan?.isWhisper || plan?.isPreDrop || plan?.isOutro) {
+    candidates =
+      pool === 'all'
+        ? ['top', 'wall', 'constellation', 'followFocus', 'iris', 'highlighter', 'glide', 'echo']
+        : ['constellation', 'followFocus', 'iris', 'highlighter', 'glide', 'echo'];
+  } else {
+    candidates =
+      pool === 'all'
+        ? [
+            'wall', 'fly3d', 'kinetic', 'stack', 'punch', 'top',
+            'portal', 'broadside', 'cutscene', 'storyboard', 'script', 'arcade',
+            'constellation', 'highlighter', 'clippings', 'followFocus', 'torque',
+            'fisheye', 'silverType', 'ship', 'scatter', 'prism', 'echo', 'recoil',
+            'glide', 'typeset',
+          ]
+        : [
+            'portal', 'broadside', 'cutscene', 'storyboard', 'script', 'arcade',
+            'constellation', 'highlighter', 'clippings', 'followFocus', 'torque',
+            'fisheye', 'silverType', 'ship', 'scatter', 'prism', 'echo', 'recoil',
+            'glide', 'typeset',
+          ];
+  }
+
+  const avoid = new Set(recentIds.slice(-4));
+  if (lastId) avoid.add(lastId);
+  const fresh = candidates.filter((x) => !avoid.has(x));
+  const pickList = fresh.length ? fresh : candidates.filter((x) => x !== lastId);
+  const finalPool = pickList.length ? pickList : candidates;
+  const seed = Math.abs(lineIdx * 7 + (plan?.sectionId ?? 0) * 5 + lineText.length * 3);
+  return finalPool[seed % finalPool.length];
 }

@@ -25,6 +25,7 @@
   } from 'lucide-svelte';
   import { player, formatTime } from '../stores/player.svelte';
   import { startWindowDrag } from '../utils/windowDrag';
+  import { drawBlurredCover } from '../utils/canvasBlur';
   import LikeButton from './LikeButton.svelte';
 
   const dw = $derived(player.addons.drainwave);
@@ -221,15 +222,15 @@
       prevTs = ts;
       const tel = player.telemetry.position_sec * 1000;
       const speed = player.settings?.playback_speed ?? 1.0;
+      const ageMs = player.telemetryUpdatedAt > 0 ? Math.min(500, Math.max(0, ts - player.telemetryUpdatedAt)) : 0;
+      const targetPos = tel + ageMs * speed;
       curPos += dt * 1000 * speed;
-      if (Math.abs(tel - lastTel) > 1) {
-        if (Math.abs(tel - curPos) > 120) {
-          curPos = tel;
-        } else {
-          curPos += (tel - curPos) * 0.4;
-        }
-        lastTel = tel;
+      if (Math.abs(targetPos - curPos) > 120) {
+        curPos = targetPos;
+      } else {
+        curPos += (targetPos - curPos) * 0.25;
       }
+      if (Math.abs(tel - lastTel) > 1) lastTel = tel;
       computeAndSync(curPos + off);
     };
 
@@ -264,22 +265,18 @@
     img.onload = () => {
       if (cancelled) return;
       const isCoverMode = mode === 'cover';
-      const w = isCoverMode ? 512 : 384;
-      const h = isCoverMode ? 288 : 216;
+      const w = isCoverMode ? 320 : 256;
+      const h = isCoverMode ? 180 : 144;
       if (cv.width !== w || cv.height !== h) {
         cv.width = w;
         cv.height = h;
       }
-      const ctx = cv.getContext('2d', { alpha: false });
-      if (!ctx) return;
-      const sc = Math.max(w / img.width, h / img.height) * 1.1;
-      const dwImg = img.width * sc;
-      const dh = img.height * sc;
-      ctx.filter = isCoverMode
-        ? 'blur(22px) saturate(1.6) brightness(0.45)'
-        : 'blur(26px) saturate(1.9) brightness(0.55)';
-      ctx.drawImage(img, (w - dwImg) / 2, (h - dh) / 2, dwImg, dh);
-      ctx.filter = 'none';
+      drawBlurredCover(cv, img, {
+        blurPx: isCoverMode ? 12 : 16,
+        saturate: isCoverMode ? 1.6 : 1.9,
+        brightness: isCoverMode ? 0.45 : 0.55,
+        scale: 1.1,
+      });
     };
     img.src = url.replace('400x400', '1000x1000');
     return () => {
@@ -904,6 +901,7 @@
     padding: 8px 14px;
     border-radius: 999px;
     background: rgba(14, 16, 24, 0.86);
+    -webkit-backdrop-filter: blur(18px);
     backdrop-filter: blur(18px);
     border: 1px solid rgba(255, 255, 255, 0.16);
     color: #fff;
@@ -1062,6 +1060,7 @@
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.1);
+    -webkit-backdrop-filter: saturate(180%) blur(14px);
     backdrop-filter: saturate(180%) blur(14px);
     color: #fff;
     display: flex;
@@ -1084,6 +1083,7 @@
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
     color: rgba(255, 255, 255, 0.72);
     display: flex;
@@ -1233,6 +1233,7 @@
     border-radius: 50%;
     border: none;
     background: rgba(255, 255, 255, 0.14);
+    -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
     color: rgba(255, 255, 255, 0.92);
     display: inline-flex;
@@ -1457,6 +1458,7 @@
     border-radius: 50%;
     border: none;
     background: rgba(255, 255, 255, 0.18);
+    -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
     color: #fff;
     display: inline-flex;

@@ -110,6 +110,7 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.</pre>
     inset: 0;
     z-index: 9600;
     background: rgba(5, 7, 12, 0.78);
+    -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
     display: flex;
     align-items: center;

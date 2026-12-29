@@ -83,4 +83,5 @@ jobs:
           if [ -z "$TAG" ]; then
             TAG="${GITHUB_REF_NAME}"
           fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Volna $TAG" --notes "Volna $TAG для macOS (Universal)."
           gh release upload "$TAG" Volna-macOS-Universal.dmg --clobber

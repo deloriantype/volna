@@ -131,6 +131,7 @@
     inset: 0;
     border-radius: 14px;
     background: rgba(12, 12, 18, 0.92);
+    -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
     padding: clamp(10px, 3vh, 18px) clamp(12px, 3vw, 20px) clamp(12px, 3.5vh, 20px);
     display: flex;

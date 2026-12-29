@@ -353,6 +353,7 @@ class PlayerStore {
     duration_sec: 0,
     is_playing: false,
   });
+  telemetryUpdatedAt = 0;
 
   colors = $state<DominantColors>({
     a: [138, 99, 179],
@@ -498,6 +499,7 @@ class PlayerStore {
     } catch {}
     document.documentElement.dataset.airTheme = mapped;
     document.documentElement.dataset.airMode = mapped === 'pearl' ? 'light' : 'dark';
+    document.documentElement.dataset.mode = mapped === 'pearl' ? 'light' : 'dark';
   }
 
   toggleAirTheme() {
@@ -605,6 +607,7 @@ class PlayerStore {
 
     await listen<AudioTelemetry>('audio-telemetry', (ev) => {
       this.telemetry = ev.payload;
+      this.telemetryUpdatedAt = performance.now();
       this.isPlaying = ev.payload.is_playing;
     });
 
@@ -811,6 +814,10 @@ class PlayerStore {
         this.toggleMiniMode();
       }
     });
+
+    await listen<string>('media-control', (ev) => {
+      this.dispatchHotkeyAction(ev.payload);
+    });
   }
 
   private dispatchHotkeyAction(payload: string) {
@@ -831,6 +838,11 @@ class PlayerStore {
           break;
         case 'prev_track':
           this.prev();
+          break;
+        case 'seek':
+          if (numVal !== undefined && Number.isFinite(numVal)) {
+            this.seek(Math.max(0, numVal));
+          }
           break;
         case 'repeat_toggle':
           this.repeat = this.repeat === 'none' ? 'all' : this.repeat === 'all' ? 'one' : 'none';
@@ -1444,9 +1456,13 @@ class PlayerStore {
   }
 
   async updateAddon(id: AddonId, patch: Record<string, any>) {
+    const resolvedPatch =
+      id === 'drainwave' && 'lyricsLayout' in patch && !('stageAutoMode' in patch)
+        ? { ...patch, stageAutoMode: patch.lyricsLayout === 'mix' ? 'smart' : 'off' }
+        : patch;
     const nextAddons: AddonsConfig = {
       ...this.addons,
-      [id]: { ...this.addons[id], ...patch },
+      [id]: { ...this.addons[id], ...resolvedPatch },
     };
     this.addons = nextAddons;
     if (!this.settings) return;
@@ -1762,6 +1778,7 @@ class PlayerStore {
       position_sec: 0,
       duration_sec: track.duration_ms / 1000,
     };
+    this.telemetryUpdatedAt = performance.now();
 
     try {
       const updated = await invoke<Track>('play_track', { track });
@@ -1878,14 +1895,17 @@ class PlayerStore {
 
   async seek(sec: number) {
     this.telemetry = { ...this.telemetry, position_sec: sec };
-    this.notifyJamSync(true);
+    this.telemetryUpdatedAt = performance.now();
     try {
       await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
     } catch {}
+    this.telemetryUpdatedAt = performance.now();
+    this.notifyJamSync(true);
   }
 
   async seekRemote(sec: number) {
     this.telemetry = { ...this.telemetry, position_sec: sec };
+    this.telemetryUpdatedAt = performance.now();
     try {
       await invoke('audio_seek', { positionMs: Math.round(sec * 1000) });
     } catch {}

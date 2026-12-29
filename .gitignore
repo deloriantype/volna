@@ -18,3 +18,7 @@ Volna-Alternative*.exe
 .DS_Store
 Thumbs.db
 FL-Studio-Wrapped-2026.html
+volna-gpui/
+volna-native/
+src-tauri/gen/android/
+лого/

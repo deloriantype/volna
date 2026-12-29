@@ -1455,7 +1455,7 @@
   .u-av.clickable:hover { transform: scale(1.05); }
   .av-lb-bg {
     position: fixed; inset: 0; z-index: 9700;
-    background: rgba(5, 7, 12, 0.84); backdrop-filter: blur(12px);
+    background: rgba(5, 7, 12, 0.84); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     display: flex; align-items: center; justify-content: center; padding: 24px;
   }
   .av-lb-card {
@@ -1638,7 +1638,7 @@
 
   .modal-bg {
     position: fixed; inset: 0; z-index: 9000; background: rgba(6,8,14,0.75);
-    backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center;
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center;
   }
   .modal {
     width: 400px; max-width: 92vw; max-height: 90vh; overflow-y: auto; padding: 22px; border-radius: 20px;

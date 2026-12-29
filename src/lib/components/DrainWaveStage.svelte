@@ -1,7 +1,39 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { X, Maximize2, Minimize2, Play, Pause, SkipBack, SkipForward, Heart, Shuffle, Repeat, Volume1, Volume2, VolumeX } from 'lucide-svelte';
+  import {
+    X,
+    Maximize2,
+    Minimize2,
+    Play,
+    Pause,
+    SkipBack,
+    SkipForward,
+    Heart,
+    Shuffle,
+    Repeat,
+    Volume1,
+    Volume2,
+    VolumeX,
+    Pin,
+    SlidersHorizontal,
+    Sparkles,
+  } from 'lucide-svelte';
   import { player, formatTime, type Track } from '../stores/player.svelte';
+  import '../../styles/stageTemplates.css';
+  import {
+    LEGACY_STAGE_MODES,
+    STAGE_CATEGORY_LABELS,
+    STAGE_FONTS,
+    STAGE_PALETTES,
+    STAGE_PALETTE_MAP,
+    STAGE_TEMPLATES,
+    STAGE_TEMPLATE_IDS,
+    STAGE_TEMPLATE_MAP,
+    isStageTemplateId,
+    normalizeStageTemplate,
+    resolveStageFontStack,
+    type StageTemplateCategory,
+  } from '../stores/stageTemplates';
   import {
     ANIMS,
     INTROS,
@@ -13,10 +45,14 @@
     buildDirectorPlan,
     detectTag,
     parseRepeat,
+    pickSmartStudioTemplate,
     type DirectorLinePlan,
     type RepeatInfo,
   } from '../stores/drainwaveDirector';
+  import { detectLineIcons, detectWordIcon } from '../stores/lyricSemantics';
+  import VoxelStageRenderer, { type StageLiveFrame } from './VoxelStageRenderer.svelte';
   import { startWindowDrag } from '../utils/windowDrag';
+  import { drawBlurredCover } from '../utils/canvasBlur';
 
   const dw = $derived(player.addons.drainwave);
   const track = $derived(player.currentTrack);
@@ -41,11 +77,207 @@
   }
   const layout = $derived<'crt' | 'minimal'>('crt');
   const stageBgSource = $derived(dw.stageBgSource ?? 'video');
+  const stageStylePool = $derived((dw.stageStylePool ?? 'all') as 'classic' | 'studio' | 'all');
+  const stageAutoMode = $derived((dw.stageAutoMode ?? 'smart') as 'off' | 'smart' | 'pinned');
+  const stageTheme = $derived(dw.stageTheme ?? 'adaptive');
+  const stageFont = $derived(dw.stageFont ?? 'auto');
+  const stageMotionBlur = $derived(dw.stageMotionBlur ?? true);
+  const stageStickers = $derived(dw.stageStickers ?? true);
+  const stageGrain = $derived(dw.stageGrain ?? true);
+  const stageRotateEvery = $derived((dw.stageRotateEvery ?? 'smart') as 'smart' | '4lines' | '8lines' | 'track');
+  const stagePinnedTemplates = $derived(
+    Array.isArray(dw.stagePinnedTemplates) ? (dw.stagePinnedTemplates as string[]) : []
+  );
   const sceneBlur = $derived(dw.sceneBlur ?? 4);
   const bgIntensity = $derived((dw.bgIntensity ?? 85) / 100);
   const showControls = $derived(dw.controls ?? true);
   const showProgress = $derived(dw.stageProgress ?? true);
   const liveCamera = $derived(dw.liveCamera ?? true);
+
+  let studioOpen = $state(false);
+  let studioTab = $state<'templates' | 'look'>('templates');
+  let studioCat = $state<'all' | StageTemplateCategory | 'classic'>('all');
+  let studioQuery = $state('');
+  let rotatedTemplateId = $state<string>('');
+  let recentRotatedIds: string[] = [];
+  let activeLineIdx = $state(-1);
+  const voxelLiveFrame: StageLiveFrame = { pos: 0, bass: 0, kick: 0, vocal: 0, playing: false };
+  let uiAwake = $state(true);
+  let hudHovered = $state(false);
+  let uiIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  let currentLineTextForIcons = $state('');
+
+  function wakeUi() {
+    uiAwake = true;
+    if (uiIdleTimer) clearTimeout(uiIdleTimer);
+    uiIdleTimer = setTimeout(() => {
+      uiAwake = false;
+      uiIdleTimer = null;
+    }, 3000);
+  }
+
+  $effect(() => {
+    if (player.stageOpen) wakeUi();
+    return () => {
+      if (uiIdleTimer) {
+        clearTimeout(uiIdleTimer);
+        uiIdleTimer = null;
+      }
+    };
+  });
+
+  const uiVisible = $derived(uiAwake || studioOpen || hudHovered);
+
+  const effectiveStageMode = $derived.by(() => {
+    if (stageAutoMode !== 'off' && rotatedTemplateId) {
+      return rotatedTemplateId;
+    }
+    return normalizeStageTemplate(dw.lyricsLayout ?? 'mix');
+  });
+
+  const activeTemplateMeta = $derived(STAGE_TEMPLATE_MAP[effectiveStageMode] ?? null);
+  const activeTemplateLabel = $derived(
+    activeTemplateMeta
+      ? `${activeTemplateMeta.ruName}`
+      : LEGACY_STAGE_MODES.find((m) => m.value === effectiveStageMode)?.label ?? effectiveStageMode
+  );
+
+  const filteredStudioTemplates = $derived.by(() => {
+    const q = studioQuery.trim().toLowerCase();
+    const base =
+      studioCat === 'all'
+        ? STAGE_TEMPLATES
+        : studioCat === 'classic'
+          ? []
+          : STAGE_TEMPLATES.filter((t) => t.category === studioCat);
+    if (!q) return base;
+    return base.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        t.ruName.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q)
+    );
+  });
+
+  const resolvedStageFont = $derived(resolveStageFontStack(stageFont, effectiveStageMode));
+
+  const ALL_STEP_STYLES = [
+    ...STAGE_TEMPLATES.map((t) => t.id),
+    ...LEGACY_STAGE_MODES.map((m) => m.value),
+  ];
+
+  function stepStageStyle(dir: 1 | -1, e?: Event) {
+    e?.stopPropagation();
+    const cur = effectiveStageMode;
+    const idx = ALL_STEP_STYLES.indexOf(cur as any);
+    const nextIdx = idx < 0 ? 0 : (idx + dir + ALL_STEP_STYLES.length) % ALL_STEP_STYLES.length;
+    setStageOpt('lyricsLayout', ALL_STEP_STYLES[nextIdx]);
+    wakeUi();
+  }
+
+  function rgbToPastel(arr: number[], targetL: number, minS: number, maxS: number): string {
+    const r = (arr[0] ?? 190) / 255;
+    const g = (arr[1] ?? 140) / 255;
+    const b = (arr[2] ?? 148) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    const ps = Math.round(Math.max(minS, Math.min(maxS, s * 0.85)) * 100);
+    const pl = Math.round(targetL * 100);
+    return `hsl(${Math.round(h * 360)}, ${ps}%, ${pl}%)`;
+  }
+
+  const activePalette = $derived(stageTheme !== 'adaptive' ? STAGE_PALETTE_MAP[stageTheme] ?? null : null);
+  const paletteVarsStyle = $derived.by(() => {
+    if (activePalette) {
+      return (
+        `--vv-text: ${activePalette.text}; ` +
+        `--vv-hi: ${activePalette.hi}; ` +
+        `--vv-sec: ${activePalette.sec}; ` +
+        `--vv-ink: ${activePalette.ink}; ` +
+        `--vv-bg: ${activePalette.bg};`
+      );
+    }
+    const c = player.colors;
+    return (
+      `--vv-text: ${rgbToPastel(c.b, 0.90, 0.24, 0.48)}; ` +
+      `--vv-hi: ${rgbToPastel(c.a, 0.72, 0.32, 0.58)}; ` +
+      `--vv-sec: ${rgbToPastel(c.c, 0.78, 0.28, 0.56)}; ` +
+      `--vv-ink: #161014; ` +
+      `--vv-bg: transparent;`
+    );
+  });
+
+  function setStageOpt(
+    key:
+      | 'lyricsLayout'
+      | 'stageStylePool'
+      | 'stageAutoMode'
+      | 'stageTheme'
+      | 'stageFont'
+      | 'stageBgSource'
+      | 'stageRotateEvery'
+      | 'stageMotionBlur'
+      | 'stageStickers'
+      | 'stageGrain'
+      | 'liveCamera'
+      | 'lyricsSize'
+      | 'lyricsOffset',
+    value: any
+  ) {
+    if (key === 'lyricsLayout') {
+      rotatedTemplateId = '';
+      player.updateAddon('drainwave', {
+        lyricsLayout: value,
+        stageAutoMode: value === 'mix' ? 'smart' : 'off',
+      });
+      return;
+    }
+    if (key === 'stageStylePool' && value === 'classic' && isStageTemplateId(effectiveStageMode)) {
+      rotatedTemplateId = 'wall';
+    }
+    player.updateAddon('drainwave', { [key]: value });
+  }
+
+  function togglePinTemplate(id: string, e: Event) {
+    e.stopPropagation();
+    const cur = new Set(stagePinnedTemplates);
+    if (cur.has(id)) cur.delete(id);
+    else cur.add(id);
+    player.updateAddon('drainwave', { stagePinnedTemplates: Array.from(cur) });
+  }
+
+  function advanceSmartRotation(plan: DirectorLinePlan | null, lineText: string, lineIdx: number) {
+    if (stageAutoMode === 'off') return;
+    const pinnedValid =
+      stageAutoMode === 'pinned'
+        ? stagePinnedTemplates.filter((id) => isStageTemplateId(id))
+        : [];
+    const hasIcon = !!detectWordIcon(lineText);
+    const prevId = rotatedTemplateId || effectiveStageMode;
+    const picked = pickSmartStudioTemplate(
+      plan,
+      lineText,
+      lineIdx,
+      stageStylePool,
+      prevId,
+      hasIcon,
+      pinnedValid,
+      recentRotatedIds
+    );
+    rotatedTemplateId = picked;
+    recentRotatedIds.push(picked);
+    if (recentRotatedIds.length > 5) recentRotatedIds.shift();
+  }
 
   let vidOk = $state(false);
   let seekDragging = $state(false);
@@ -151,6 +383,18 @@
   });
 
   // #6 Pure visualizer mode automatically activates when a track has no lyrics
+  const allLyricsPlainText = $derived(effectiveLines.map((l) => l.text).join(' '));
+  const contextualOrbitIcons = $derived(
+    detectLineIcons(currentLineTextForIcons, track?.title ?? '', allLyricsPlainText, 10)
+  );
+  const contextualMedallions = $derived(
+    detectLineIcons(currentLineTextForIcons, track?.title ?? '', allLyricsPlainText, 3)
+  );
+  const highlighterBgText = $derived.by(() => {
+    const base = allLyricsPlainText.trim() || 'Music flows through the quiet night under city lights and stars';
+    return `${base} `.repeat(18);
+  });
+
   const effectiveLayout = $derived<'cinematic' | 'rings' | 'crt' | 'minimal' | 'vinyl' | 'visualizer'>(
     effectiveLines.length === 0 ? 'minimal' : layout
   );
@@ -194,23 +438,19 @@
         circleImg = ccv;
       }
       if (cv) {
-        const w = blurVal < 12 ? 720 : 512;
+        const w = blurVal < 12 ? 384 : 288;
         const h = Math.max(64, Math.round((w * (window.innerHeight || 9)) / (window.innerWidth || 16)));
         if (cv.width !== w || cv.height !== h) {
           cv.width = w;
           cv.height = h;
         }
-        const g = cv.getContext('2d', { alpha: false });
-        if (g) {
-          const scale = ((window.innerWidth || 1600) * 1.2) / w;
-          const sc = Math.max(w / img.width, h / img.height) * 1.08;
-          const dwImg = img.width * sc;
-          const dh = img.height * sc;
-          g.filter = `blur(${(blurVal / scale).toFixed(2)}px) saturate(1.4) brightness(0.55)`;
-          g.clearRect(0, 0, w, h);
-          g.drawImage(img, (w - dwImg) / 2, (h - dh) / 2, dwImg, dh);
-          g.filter = 'none';
-        }
+        const scale = ((window.innerWidth || 1600) * 1.2) / w;
+        drawBlurredCover(cv, img, {
+          blurPx: Math.max(0, blurVal / scale),
+          saturate: 1.4,
+          brightness: 0.55,
+          scale: 1.08,
+        });
       }
     };
     img.src = url.replace('400x400', '1000x1000');
@@ -274,8 +514,10 @@
     let curLine: ActiveLine | null = null;
     let curTrackId = '';
     let curLyricsRef: typeof player.lyrics = null;
+    let lastLayoutRaw = '';
     let dirPlan: DirectorLinePlan[] = [];
     let lastIdx = -2;
+    let lastRotatedIdx = -1;
     let lastMixComp = '';
     let last3dIdx = -1;
     let slot = 0;
@@ -286,6 +528,7 @@
     let introKey = '';
     let cdNum = 0;
     let cdEl: HTMLDivElement | null = null;
+    let hasStartedTrackLyrics = false;
 
     let lastDirFx = 0;
     const lastTagFx: Record<string, number> = Object.create(null);
@@ -323,9 +566,11 @@
       }
       curLine = null;
       lastIdx = -2;
+      lastRotatedIdx = -1;
       introKey = '';
       introState = null;
       cdNum = 0;
+      hasStartedTrackLyrics = false;
       lastLineChange = 0;
       durs.length = 0;
     };
@@ -361,11 +606,20 @@
       const c = curLine;
       if (!c) return;
       curLine = null;
+      // Immediately purge any previous exiting line so 3 lines never pile up
+      if (lyrEl) {
+        lyrEl.querySelectorAll('.dws-line.out').forEach((n) => n.remove());
+      }
+      if (c.el.classList.contains('vv-tpl')) {
+        c.el.classList.add('out');
+        later(() => c.el.remove(), 180);
+        return;
+      }
       const outCls = c.el.dataset.out3d
         ? `out-${c.el.dataset.out3d}`
         : `out-${OUTS[(Math.random() * OUTS.length) | 0]}`;
       c.el.classList.add('out', outCls);
-      later(() => c.el.remove(), 1100);
+      later(() => c.el.remove(), 260);
     };
 
     const endIntro = () => {
@@ -406,11 +660,31 @@
       if (!n || !fxEl) return;
       const el = document.createElement('div');
       el.className = 'dws-cd';
-      el.innerHTML =
-        `<svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="arc" cx="50" cy="50" r="44"/></svg><b>${n}</b><i><s></s><s></s><s></s></i>`;
-      el.querySelectorAll('i s').forEach((d, k) => {
-        if (k < n) d.classList.add('on');
-      });
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      const trk = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      trk.setAttribute('class', 'trk');
+      trk.setAttribute('cx', '50');
+      trk.setAttribute('cy', '50');
+      trk.setAttribute('r', '44');
+      const arc = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      arc.setAttribute('class', 'arc');
+      arc.setAttribute('cx', '50');
+      arc.setAttribute('cy', '50');
+      arc.setAttribute('r', '44');
+      svg.appendChild(trk);
+      svg.appendChild(arc);
+      const bEl = document.createElement('b');
+      bEl.textContent = String(n);
+      const dots = document.createElement('i');
+      for (let k = 0; k < 3; k++) {
+        const sDot = document.createElement('s');
+        if (k < n) sDot.classList.add('on');
+        dots.appendChild(sDot);
+      }
+      el.appendChild(svg);
+      el.appendChild(bEl);
+      el.appendChild(dots);
       fxEl.appendChild(el);
       cdEl = el;
     };
@@ -476,7 +750,9 @@
       el.className = 'dws-tape';
       el.style.setProperty('--tr', `${((Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 8)).toFixed(1)}deg`);
       el.style.setProperty('--ty', `${((Math.random() - 0.5) * 30).toFixed(1)}vh`);
-      el.innerHTML = `<span>${'█ ЗАСЕКРЕЧЕНО █ ДАННЫЕ УДАЛЕНЫ '.repeat(6)}</span>`;
+      const tapeSpan = document.createElement('span');
+      tapeSpan.textContent = '█ ЗАСЕКРЕЧЕНО █ ДАННЫЕ УДАЛЕНЫ '.repeat(6);
+      el.appendChild(tapeSpan);
       fxEl.appendChild(el);
       later(() => el.remove(), 1300);
     };
@@ -576,25 +852,46 @@
           : ANIMS[(Math.random() * ANIMS.length) | 0];
       const lst = plan ? plan.style : (dw.lyricsStyle ?? 'apple');
 
-      const layoutRaw = dw.lyricsLayout ?? 'mix';
+      const effModeRaw =
+        stageAutoMode !== 'off' && rotatedTemplateId
+          ? rotatedTemplateId
+          : normalizeStageTemplate(dw.lyricsLayout ?? 'mix');
+      const isVvTpl = isStageTemplateId(effModeRaw);
       let mc = '';
-      if (plan) {
+      if (isVvTpl) {
+        mc = effModeRaw;
+      } else if (stageAutoMode !== 'off' && rotatedTemplateId && MIX_COMPS.includes(rotatedTemplateId as any)) {
+        mc = rotatedTemplateId;
+      } else if (plan) {
         mc = plan.comp;
-      } else if (layoutRaw === 'mix') {
+      } else if (effModeRaw === 'mix') {
         const pool = MIX_COMPS.filter((x) => x !== lastMixComp);
         mc = pool[(Math.random() * pool.length) | 0] || 'top';
         lastMixComp = mc;
       }
-      const effComp = plan ? plan.comp : layoutRaw === 'mix' ? mc : layoutRaw;
+      const effComp = isVvTpl
+        ? effModeRaw
+        : stageAutoMode !== 'off' && rotatedTemplateId && MIX_COMPS.includes(rotatedTemplateId as any)
+          ? rotatedTemplateId
+          : plan
+            ? plan.comp
+            : effModeRaw === 'mix'
+              ? mc
+              : effModeRaw;
 
       const el = document.createElement('div');
-      el.className =
-        `dws-line a-${anim} s-${lst}` +
-        (mc ? ` c-${mc}` : '') +
-        (plan?.isChorus ? ' dws-chorus' : '') +
-        (plan?.isDrop ? ' dws-drop' : '') +
-        (plan?.isShout ? ' dws-shout' : '') +
-        (plan?.isWhisper ? ' dws-whisper' : '');
+      if (isVvTpl) {
+        // Zero legacy a-*/s-* collisions on the 32 Studio templates!
+        el.className = `dws-line vv-tpl t-${effComp}` + (plan?.isDrop ? ' dws-drop' : '');
+      } else {
+        el.className =
+          `dws-line a-${anim} s-${lst}` +
+          (mc ? ` c-${mc}` : '') +
+          (plan?.isChorus ? ' dws-chorus' : '') +
+          (plan?.isDrop ? ' dws-drop' : '') +
+          (plan?.isShout ? ' dws-shout' : '') +
+          (plan?.isWhisper ? ' dws-whisper' : '');
+      }
 
       const align = text.length > 34 ? 1 : [0, 1, 2, 1][slot++ % 4];
       el.dataset.pos = `t${align}`;
@@ -745,6 +1042,23 @@
         }
       }
 
+      currentLineTextForIcons = text;
+
+      // 100% word-by-word reveal for ALL 32 templates!
+      const isArch = isVvTpl && (effComp === 'constellation' || effComp === 'mosaic');
+      const archContainer = isArch ? document.createElement('div') : null;
+      if (archContainer) {
+        archContainer.className = 'vv-arch-row';
+        el.appendChild(archContainer);
+      }
+      const typesetBox = isVvTpl && effComp === 'typeset' && words.length > 1 ? document.createElement('div') : null;
+      if (typesetBox) typesetBox.className = 'vv-typeset-box';
+      const bubbleStream = isVvTpl && effComp === 'storyboard' ? document.createElement('div') : null;
+      if (bubbleStream) {
+        bubbleStream.className = 'vv-bubble-stream';
+        el.appendChild(bubbleStream);
+      }
+
       const list: WordEntry[] = words.map((w, i) => {
         const s = document.createElement('span');
         const cens = useCensor && /\*{2,}/.test(w);
@@ -764,7 +1078,9 @@
               const r = document.createElement('span');
               r.className = 'dws-redact';
               r.style.setProperty('--n', String(seg.length));
-              r.innerHTML = `<em>${seg.length >= 3 ? 'ЦЕНЗУРА' : '18+'}</em>`;
+              const em = document.createElement('em');
+              em.textContent = seg.length >= 3 ? 'ЦЕНЗУРА' : '18+';
+              r.appendChild(em);
               s.appendChild(r);
             } else {
               s.appendChild(document.createTextNode(seg));
@@ -776,7 +1092,66 @@
           s.appendChild(st);
         } else {
           const rp = rps[i];
-          s.textContent = rp && rp.kind === 'word' && !rp.run ? w.split('-').join(' ') : w;
+          const wordText = rp && rp.kind === 'word' && !rp.run ? w.split('-').join(' ') : w;
+          if (effComp === 'fisheye') {
+            [...wordText].forEach((ch, ci) => {
+              const mid = (wordText.length - 1) / 2;
+              const dist = Math.abs(ci - mid) / Math.max(1, mid);
+              const fy = 1.28 - dist * 0.44;
+              const ft = dist * 8;
+              const cs = document.createElement('span');
+              cs.className = 'vv-fish-ch';
+              cs.style.setProperty('--fy', fy.toFixed(2));
+              cs.style.setProperty('--ft', `${ft.toFixed(1)}px`);
+              cs.textContent = ch;
+              s.appendChild(cs);
+            });
+          } else {
+            s.textContent = wordText;
+          }
+        }
+
+        if (effComp === 'echo' || effComp === 'silverType' || effComp === 'prism') {
+          s.dataset.echo = w;
+        }
+        if (isVvTpl) {
+          const isLast = i === words.length - 1;
+          const isFirst = i === 0;
+          if (words.length > 1) {
+            if (isLast) s.classList.add('vv-tail');
+            else if (isFirst || i < Math.floor(words.length / 2)) s.classList.add('vv-lead');
+            else s.classList.add('vv-mid');
+          } else {
+            s.classList.add('vv-tail');
+          }
+          if (effComp === 'broadside') {
+            const ang = i % 2 === 0 ? -4.5 : 4.5;
+            s.style.setProperty('--vv-rot', `${ang}deg`);
+            s.style.setProperty('--vv-indent', `${i % 2 === 0 ? -4 : 4}vw`);
+          } else if (effComp === 'stomp') {
+            s.style.setProperty('--vv-rot', `${i % 2 === 0 ? -6 : 4}deg`);
+          } else if (effComp === 'slant') {
+            s.style.setProperty('--vv-rot', `${i % 2 === 0 ? -10 : 9}deg`);
+          } else if (effComp === 'scatter') {
+            const sx = [20, 68, 34, 58, 46, 74][i % 6];
+            const sy = [24, 28, 56, 70, 44, 58][i % 6];
+            s.style.setProperty('--sx', `${sx}%`);
+            s.style.setProperty('--sy', `${sy}%`);
+          } else if (isArch) {
+            const mid = (words.length - 1) / 2;
+            const normIdx = words.length > 1 ? (i - mid) / Math.max(1, mid) : 0;
+            s.style.setProperty('--arc-deg', `${(normIdx * 12).toFixed(1)}deg`);
+            s.style.setProperty('--arc-y', `${(normIdx * normIdx * 32).toFixed(1)}px`);
+          }
+        }
+        if (stageStickers && !cens) {
+          const stk = detectWordIcon(w);
+          if (stk) {
+            const stEl = document.createElement('span');
+            stEl.className = 'vox-sticker';
+            stEl.textContent = stk;
+            s.appendChild(stEl);
+          }
         }
 
         if (effComp === 'stack' || (effComp === 'kinetic' && el.dataset.kin === '3')) {
@@ -784,7 +1159,16 @@
           s.style.setProperty('--sr', `${((i % 2 === 0 ? -1 : 1) * (1.5 + Math.random() * 2)).toFixed(1)}deg`);
         }
 
-        el.appendChild(s);
+        if (archContainer) {
+          archContainer.appendChild(s);
+        } else if (bubbleStream) {
+          bubbleStream.appendChild(s);
+        } else if (typesetBox && i === words.length - 1) {
+          typesetBox.appendChild(s);
+          el.appendChild(typesetBox);
+        } else {
+          el.appendChild(s);
+        }
         const exactT = matchedExactTimes[i];
         const fallbackT = effMode === 'line' ? i * 0.045 : (acc / totalWeight) * activeSpan;
         const t = exactT !== null ? exactT : fallbackT;
@@ -831,7 +1215,16 @@
 
       const W = window.innerWidth;
       const H = window.innerHeight;
-      if (effComp !== 'punch' && W > 0 && H > 0) {
+      const skipAutoFit =
+        effComp === 'punch' ||
+        effComp === 'scatter' ||
+        effComp === 'storyboard' ||
+        effComp === 'clippings' ||
+        effComp === 'constellation' ||
+        effComp === 'mosaic' ||
+        effComp === 'broadside' ||
+        effComp === 'cutscene';
+      if (!skipAutoFit && W > 0 && H > 0) {
         const ow = el.offsetWidth;
         const oh = el.offsetHeight;
         const maxW = W * (use3d ? 0.72 : 0.82);
@@ -855,6 +1248,20 @@
         }
       }
 
+      if (isVvTpl && effComp === 'constellation') {
+        const ec = document.createElement('div');
+        ec.className = 'vv-eclipse';
+        el.appendChild(ec);
+      }
+      if (bubbleStream) {
+        const bar = document.createElement('div');
+        bar.className = 'vv-chat-bar';
+        const send = document.createElement('div');
+        send.className = 'vv-chat-send';
+        send.textContent = '↑';
+        bar.appendChild(send);
+        el.appendChild(bar);
+      }
       curLine = { el, words: list, start: startAt, nowIdx: -1 };
     };
 
@@ -1088,18 +1495,25 @@
       prevTs = ts;
       const nowSec = ts / 1000;
 
-      // Interpolate audio position & smooth bass/kick for 120fps+ fluidity
+      // Interpolate audio position & extrapolate from telemetryUpdatedAt (fixes macOS lag)
       const telPos = player.telemetry.position_sec;
       const playSpeed = player.settings?.playback_speed ?? 1.0;
       if (player.isPlaying) {
         smoothPos += dt * playSpeed;
+        const ageSec =
+          player.telemetryUpdatedAt > 0
+            ? Math.min(0.5, Math.max(0, (ts - player.telemetryUpdatedAt) / 1000))
+            : 0;
+        const targetPos = telPos + ageSec * playSpeed;
+        if (Math.abs(targetPos - smoothPos) > 0.14) {
+          smoothPos = targetPos;
+        } else {
+          smoothPos += (targetPos - smoothPos) * 0.25;
+        }
+      } else {
+        smoothPos = telPos;
       }
       if (Math.abs(telPos - lastTelPos) > 0.001) {
-        if (Math.abs(telPos - smoothPos) > 0.14 || !player.isPlaying) {
-          smoothPos = telPos;
-        } else {
-          smoothPos += (telPos - smoothPos) * 0.35;
-        }
         lastTelPos = telPos;
       }
 
@@ -1164,6 +1578,9 @@
       // Track & lyrics change hard reset (prevents stale lines from previous tracks)
       const tk = track?.id ?? '';
       if (tk !== curTrackId) {
+        if (stageAutoMode !== 'off' && stageRotateEvery === 'track' && curTrackId && tk) {
+          advanceSmartRotation(null, track?.title ?? '', 0);
+        }
         curTrackId = tk;
         hardResetLyrics();
         for (const k in lastTagFx) delete lastTagFx[k];
@@ -1175,10 +1592,18 @@
         dirPlan = effectiveLines.length ? buildDirectorPlan(effectiveLines) : [];
       }
 
+      const curLayoutRaw = effectiveStageMode;
+      if (curLayoutRaw !== lastLayoutRaw) {
+        lastLayoutRaw = curLayoutRaw;
+        lastIdx = -2;
+      }
+
       // Camera reactive tilt + #5 Smart Typography drop energy
       if (lyrEl) {
         const curLay = effectiveLayout;
-        lyrEl.classList.toggle('is-drop', player.isPlaying && (pulse > 0.55 || kick > 0.38));
+        const isDropNow = player.isPlaying && (pulse > 0.55 || kick > 0.38);
+        lyrEl.classList.toggle('is-drop', isDropNow);
+        if (stageRootEl) stageRootEl.classList.remove('dws-ed-invert');
         if (kick > 0.36 && curLay === 'crt') {
           lyrEl.style.setProperty('--cam-r', `${((Math.random() < 0.5 ? -1 : 1) * (0.8 + kick * 1.4)).toFixed(2)}deg`);
         }
@@ -1216,12 +1641,22 @@
       const lines = effectiveLines.length > 0 ? effectiveLines : null;
       const offsetSec = (dw.lyricsOffset ?? 0) / 1000;
       const tPos = smoothPos + offsetSec;
+      voxelLiveFrame.pos = tPos;
+      voxelLiveFrame.bass = pulse;
+      voxelLiveFrame.kick = kick;
+      voxelLiveFrame.vocal = vocalEnergy;
+      voxelLiveFrame.playing = player.isPlaying;
 
       if ((dw.lyrics ?? true) && lines && lines.length > 0) {
         let idx = -1;
         for (let i = 0; i < lines.length; i++) {
           if (lines[i].time_ms / 1000 <= tPos + 0.015) idx = i;
           else break;
+        }
+        if (idx < 0 && tPos < 0.6) {
+          hasStartedTrackLyrics = false;
+        } else if (idx >= 0) {
+          hasStartedTrackLyrics = true;
         }
 
         // Karaoke context
@@ -1246,7 +1681,32 @@
             }
           }
           lastIdx = idx;
+          activeLineIdx = idx;
           lastLineChange = tPos;
+          if (stageAutoMode !== 'off' && idx >= 0 && idx !== lastRotatedIdx) {
+            const p = dirPlan[idx] ?? null;
+            const lnTxt = (lines[idx]?.text ?? '').trim();
+            let rotated = false;
+            if (!rotatedTemplateId) {
+              advanceSmartRotation(p, lnTxt, idx);
+              rotated = true;
+            } else if (stageRotateEvery === 'smart') {
+              if (p?.shouldSwitchSection || p?.isDrop || (kick > 0.52 && idx - lastRotatedIdx >= 2)) {
+                advanceSmartRotation(p, lnTxt, idx);
+                rotated = true;
+              }
+            } else if (stageRotateEvery === '4lines' && idx > 0 && idx % 4 === 0) {
+              advanceSmartRotation(p, lnTxt, idx);
+              rotated = true;
+            } else if (stageRotateEvery === '8lines' && idx > 0 && idx % 8 === 0) {
+              advanceSmartRotation(p, lnTxt, idx);
+              rotated = true;
+            }
+            if (rotated) {
+              lastRotatedIdx = idx;
+              lastLayoutRaw = rotatedTemplateId || effectiveStageMode;
+            }
+          }
           const text = idx >= 0 ? (lines[idx].text || '').replace(/\s+/g, ' ').trim() : '';
           if (idx >= 0) {
             endIntro();
@@ -1254,6 +1714,9 @@
           }
           if (!text || /^[\s♪•.…-]*$/.test(text)) {
             dropLine();
+          } else if (isStageTemplateId(effectiveStageMode)) {
+            dropLine();
+            clearGhost();
           } else {
             const curStartSec = lines[idx].time_ms / 1000;
             const nxStartSec = idx + 1 < lines.length ? lines[idx + 1].time_ms / 1000 : NaN;
@@ -1264,8 +1727,8 @@
           }
         }
 
-        // Waiting / countdown when no active line
-        if (!curLine) {
+        // Waiting / countdown ONLY before the very first vocal line of the track
+        if (!curLine && idx < 0 && !hasStartedTrackLyrics) {
           let nextLineT = NaN;
           for (const ln of lines) {
             const lt = ln.time_ms / 1000;
@@ -1276,7 +1739,7 @@
           }
           if (Number.isFinite(nextLineT)) {
             const gap = nextLineT - tPos;
-            if ((dw.introPhrase ?? true) && idx < 0 && introKey !== tk && gap >= 5 && tPos > 0.4) {
+            if ((dw.introPhrase ?? true) && !isStageTemplateId(effectiveStageMode) && introKey !== tk && gap >= 5 && tPos > 0.4) {
               introKey = tk;
               startIntro(gap - 3.4);
             }
@@ -1362,7 +1825,7 @@
           }
           if (lastShown >= 0) {
             curLine.words[lastShown].el.classList.add('now');
-            if ((dw.ghostWord ?? true) && ghostEl && (dw.lyricsMode ?? 'words') === 'words') {
+            if ((dw.ghostWord ?? true) && ghostEl && !isStageTemplateId(effectiveStageMode) && (dw.lyricsMode ?? 'words') === 'words') {
               const gw = curLine.words[lastShown];
               ghostEl.textContent = gw.cens
                 ? '█████'
@@ -1475,17 +1938,42 @@
 {#if player.stageOpen && track}
   <div
     bind:this={stageRootEl}
-    class="dws-root dws-lay-{effectiveLayout} dws-comp-{dw.lyricsLayout ?? 'mix'}"
+    class="dws-root dws-lay-{effectiveLayout} dws-comp-{effectiveStageMode}"
+    class:dws-studio-active={isStageTemplateId(effectiveStageMode)}
     class:dws-vid-ok={vidOk}
     class:dws-fs={stageFullscreen}
+    class:dws-no-mblur={!stageMotionBlur}
+    data-theme={stageTheme}
+    style="--dws-font: {resolvedStageFont}; {paletteVarsStyle}"
     role="dialog"
     tabindex="-1"
     onwheel={onStageWheel}
-    onkeydown={(e) => { if (e.key === 'F11') { e.preventDefault(); toggleStageFullscreen(); } }}
+    onpointermove={wakeUi}
+    onkeydown={(e) => { wakeUi(); if (e.key === 'F11') { e.preventDefault(); toggleStageFullscreen(); } else if (e.key === 'Escape' && studioOpen) { studioOpen = false; } }}
     ondblclick={() => (player.stageOpen = false)}
   >
     <div class="dws-top-drag" data-tauri-drag-region role="presentation"></div>
     <div bind:this={dropLightEl} class="dws-drop-lights"></div>
+    {#if activePalette || stageBgSource === 'palette'}
+      <div class="vv-palette-bg" aria-hidden="true"></div>
+    {/if}
+    {#if stageGrain && isStageTemplateId(effectiveStageMode)}
+      <div class="vv-grain" aria-hidden="true"></div>
+    {/if}
+    {#if isStageTemplateId(effectiveStageMode)}
+      <VoxelStageRenderer
+        templateId={effectiveStageMode}
+        lines={effectiveLines}
+        durationSec={dur}
+        liveFrame={voxelLiveFrame}
+        coverUrl={track.cover_url ? track.cover_url.replace('400x400', '600x600') : ''}
+        trackTitle={track.title}
+        trackArtist={track.artists.map((a) => a.name).join(', ')}
+        fontScale={(dw.lyricsSize ?? 100) / 100}
+        stickersEnabled={stageStickers}
+        motionBlur={stageMotionBlur}
+      />
+    {/if}
 
     <!-- Фон: видео трека или предзапечённая размытая обложка -->
     {#if stageBgSource === 'video' && track.background_video_url}
@@ -1512,28 +2000,30 @@
 
     <div class="dws-lay-overlay"></div>
 
-    {#if effectiveLayout === 'cinematic'}
-      <div class="dws-cinematic-stage">
-        <div class="dws-cin-cover" style="transform: scale({1 + (player.isPlaying ? player.telemetry.bass * 0.06 : 0)})">
-          {#if track.cover_url}
-            <img src={track.cover_url.replace('400x400', '1000x1000')} alt={track.title} />
-          {/if}
+    {#if !isStageTemplateId(effectiveStageMode)}
+      {#if effectiveLayout === 'cinematic'}
+        <div class="dws-cinematic-stage">
+          <div class="dws-cin-cover" style="transform: scale({1 + (player.isPlaying ? player.telemetry.bass * 0.06 : 0)})">
+            {#if track.cover_url}
+              <img src={track.cover_url.replace('400x400', '1000x1000')} alt={track.title} />
+            {/if}
+          </div>
         </div>
-      </div>
-    {:else if effectiveLayout === 'rings'}
-      <div class="dws-rings-stage" style="--b: {player.isPlaying ? player.telemetry.bass : 0.1}">
-        <span class="dws-ring r1"></span>
-        <span class="dws-ring r2"></span>
-        <span class="dws-ring r3"></span>
-        <div class="dws-rings-art" class:spinning={player.isPlaying}>
-          {#if track.cover_url}
-            <img src={track.cover_url.replace('400x400', '1000x1000')} alt={track.title} />
-          {/if}
+      {:else if effectiveLayout === 'rings'}
+        <div class="dws-rings-stage" style="--b: {player.isPlaying ? player.telemetry.bass : 0.1}">
+          <span class="dws-ring r1"></span>
+          <span class="dws-ring r2"></span>
+          <span class="dws-ring r3"></span>
+          <div class="dws-rings-art" class:spinning={player.isPlaying}>
+            {#if track.cover_url}
+              <img src={track.cover_url.replace('400x400', '1000x1000')} alt={track.title} />
+            {/if}
+          </div>
         </div>
-      </div>
+      {/if}
     {/if}
 
-    {#if effectiveLayout === 'vinyl' || effectiveLayout === 'visualizer'}
+    {#if !isStageTemplateId(effectiveStageMode) && (effectiveLayout === 'vinyl' || effectiveLayout === 'visualizer')}
       <canvas bind:this={speakerCanvas} class="dws-canvas"></canvas>
       {#if showControls}
         <div class="dws-ctl" onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()} role="presentation">
@@ -1707,8 +2197,262 @@
       <div class="dws-vol-hud">Громкость: {stageVolPct}%</div>
     {/if}
 
+    <!-- Мини-кнопка студии + быстрый переключатель стилей: исчезают через 3 сек бездействия курсора -->
+    <div
+      class="dws-studio-hud"
+      class:visible={uiVisible}
+      onpointerenter={() => { hudHovered = true; wakeUi(); }}
+      onpointerleave={() => (hudHovered = false)}
+      onclick={(e) => e.stopPropagation()}
+      ondblclick={(e) => e.stopPropagation()}
+      role="presentation"
+    >
+      <button
+        class="dws-studio-fab"
+        class:active={studioOpen}
+        onclick={(e) => { e.stopPropagation(); studioOpen = !studioOpen; wakeUi(); }}
+        title="Студия сцены ({activeTemplateLabel})"
+      >
+        <SlidersHorizontal size={15} />
+      </button>
+      <div class="dws-style-stepper">
+        <button type="button" onclick={(e) => stepStageStyle(-1, e)} title="Предыдущий стиль">‹</button>
+        <button
+          type="button"
+          class="dws-step-label"
+          onclick={(e) => { e.stopPropagation(); studioOpen = !studioOpen; studioTab = 'templates'; wakeUi(); }}
+          title="Открыть список всех стилей"
+        >
+          {activeTemplateLabel}
+        </button>
+        <button type="button" onclick={(e) => stepStageStyle(1, e)} title="Следующий стиль">›</button>
+      </div>
+    </div>
+
+    {#if studioOpen}
+      <aside
+        class="dws-studio-drawer"
+        aria-label="Студия Volna Stage"
+        onpointerenter={() => (hudHovered = true)}
+        onpointerleave={() => (hudHovered = false)}
+        onclick={(e) => e.stopPropagation()}
+        ondblclick={(e) => e.stopPropagation()}
+        onwheel={(e) => e.stopPropagation()}
+      >
+        <div class="dws-sd-head">
+          <div>
+            <b>Студия сцены</b>
+            <span>{activeTemplateLabel} · {stageAutoMode === 'off' ? 'Фиксированный' : stageAutoMode === 'smart' ? 'Умная автосмена' : `Пины (${stagePinnedTemplates.length})`}</span>
+          </div>
+          <button class="dws-sd-close" onclick={() => (studioOpen = false)} title="Закрыть">
+            <X size={15} />
+          </button>
+        </div>
+
+        <div class="dws-sd-pills">
+          <button class:active={studioTab === 'templates'} onclick={() => (studioTab = 'templates')}>Стили (37)</button>
+          <button class:active={studioTab === 'look'} onclick={() => (studioTab = 'look')}>Тема и эффекты</button>
+        </div>
+
+        {#if studioTab === 'templates'}
+          <div class="dws-sd-row">
+            <div class="dws-sd-pills" style="flex:1">
+              <button class:active={stageAutoMode === 'off'} onclick={() => setStageOpt('stageAutoMode', 'off')}>1 стиль</button>
+              <button class:active={stageAutoMode === 'smart'} onclick={() => setStageOpt('stageAutoMode', 'smart')}>Авто</button>
+              <button class:active={stageAutoMode === 'pinned'} onclick={() => setStageOpt('stageAutoMode', 'pinned')}>Пины ({stagePinnedTemplates.length})</button>
+            </div>
+          </div>
+          {#if stageAutoMode !== 'off'}
+            <div class="dws-sd-row">
+              <div class="dws-sd-pills" style="flex:1">
+                <button class:active={stageRotateEvery === 'smart'} onclick={() => setStageOpt('stageRotateEvery', 'smart')}>Мега-Авто</button>
+                <button class:active={stageRotateEvery === '4lines'} onclick={() => setStageOpt('stageRotateEvery', '4lines')}>4 стр.</button>
+                <button class:active={stageRotateEvery === '8lines'} onclick={() => setStageOpt('stageRotateEvery', '8lines')}>8 стр.</button>
+                <button class:active={stageRotateEvery === 'track'} onclick={() => setStageOpt('stageRotateEvery', 'track')}>Трек</button>
+              </div>
+            </div>
+          {/if}
+
+          <input
+            class="dws-sd-search"
+            type="text"
+            placeholder="Поиск стиля (portal, clippings, fisheye...)"
+            bind:value={studioQuery}
+          />
+
+          <div class="dws-sd-cats">
+            {#each STAGE_CATEGORY_LABELS as cat}
+              <button
+                class:active={studioCat === cat.id}
+                onclick={() => (studioCat = cat.id)}
+              >
+                {cat.label}
+              </button>
+            {/each}
+          </div>
+
+          <div class="dws-sd-grid">
+            {#if studioCat === 'classic'}
+              {#each LEGACY_STAGE_MODES as m}
+                <button
+                  class="dws-sd-card"
+                  class:active={stageAutoMode === 'off' && effectiveStageMode === m.value}
+                  onclick={() => setStageOpt('lyricsLayout', m.value)}
+                >
+                  <span class="dws-sd-dot" style="background: rgb(var(--dw-b));"></span>
+                  <span class="dws-sd-name">{m.label}</span>
+                </button>
+              {/each}
+            {:else}
+              {#each filteredStudioTemplates as tpl (tpl.id)}
+                {@const pinned = stagePinnedTemplates.includes(tpl.id)}
+                <div
+                  class="dws-sd-card"
+                  class:active={effectiveStageMode === tpl.id}
+                  role="button"
+                  tabindex="0"
+                  onclick={() => setStageOpt('lyricsLayout', tpl.id)}
+                  onkeydown={(e) => e.key === 'Enter' && setStageOpt('lyricsLayout', tpl.id)}
+                >
+                  <span class="dws-sd-dot" style="background: {tpl.accentHint};"></span>
+                  <div class="dws-sd-meta">
+                    <b>{tpl.ruName}</b>
+                    <small>{tpl.name}</small>
+                  </div>
+                  <button
+                    class="dws-sd-pin"
+                    class:pinned
+                    title={pinned ? 'Убрать из автосмены' : 'Закрепить в автосмене'}
+                    onclick={(e) => togglePinTemplate(tpl.id, e)}
+                  >
+                    <Pin size={12} />
+                  </button>
+                </div>
+              {/each}
+            {/if}
+          </div>
+        {:else}
+          <div class="dws-sd-scroll">
+            <div class="dws-sd-section">
+              <div class="dws-sd-label">Набор стилей и частота</div>
+              <div class="dws-sd-row">
+                <div class="dws-sd-pills" style="flex:1">
+                  <button class:active={stageStylePool === 'classic'} onclick={() => setStageOpt('stageStylePool', 'classic')}>Классика</button>
+                  <button class:active={stageStylePool === 'studio'} onclick={() => setStageOpt('stageStylePool', 'studio')}>Новые 29</button>
+                  <button class:active={stageStylePool === 'all'} onclick={() => setStageOpt('stageStylePool', 'all')}>Все</button>
+                </div>
+                <select
+                  class="dws-sd-select"
+                  value={stageRotateEvery}
+                  onchange={(e) => setStageOpt('stageRotateEvery', (e.currentTarget as HTMLSelectElement).value)}
+                  title="Частота автосмены"
+                >
+                  <option value="smart">Авто (Режиссёр)</option>
+                  <option value="4lines">4 стр.</option>
+                  <option value="8lines">8 стр.</option>
+                  <option value="track">Трек</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="dws-sd-section">
+              <div class="dws-sd-label">Фон</div>
+              <div class="dws-sd-pills">
+                <button class:active={stageBgSource === 'video'} onclick={() => setStageOpt('stageBgSource', 'video')}>Видео</button>
+                <button class:active={stageBgSource === 'cover'} onclick={() => setStageOpt('stageBgSource', 'cover')}>Обложка</button>
+                <button class:active={stageBgSource === 'palette'} onclick={() => setStageOpt('stageBgSource', 'palette')}>Палитра</button>
+              </div>
+            </div>
+
+            <div class="dws-sd-section">
+              <div class="dws-sd-label">Палитра (21)</div>
+              <div class="dws-sd-swatches">
+                <button
+                  class="dws-sd-swatch"
+                  class:active={stageTheme === 'adaptive'}
+                  title="Адаптивная (пастель под обложку)"
+                  onclick={() => setStageOpt('stageTheme', 'adaptive')}
+                  style="background: conic-gradient(rgb(var(--dw-a)), rgb(var(--dw-b)), rgb(var(--dw-c)), rgb(var(--dw-a)));"
+                ></button>
+                {#each STAGE_PALETTES as pal (pal.id)}
+                  <button
+                    class="dws-sd-swatch"
+                    class:active={stageTheme === pal.id}
+                    title={pal.name}
+                    onclick={() => setStageOpt('stageTheme', pal.id)}
+                    style="background: linear-gradient(135deg, {pal.text} 0%, {pal.hi} 52%, {pal.sec} 100%);"
+                  ></button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="dws-sd-section">
+              <div class="dws-sd-label">Шрифт</div>
+              <div class="dws-sd-pills">
+                {#each STAGE_FONTS as f (f.id)}
+                  <button
+                    class:active={stageFont === f.id}
+                    onclick={() => setStageOpt('stageFont', f.id)}
+                  >
+                    {f.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            <div class="dws-sd-section dws-sd-sliders">
+              <label class="dws-sd-slider">
+                <span>Размер: {dw.lyricsSize ?? 100}%</span>
+                <input
+                  type="range"
+                  min="60"
+                  max="160"
+                  step="5"
+                  value={dw.lyricsSize ?? 100}
+                  oninput={(e) => setStageOpt('lyricsSize', Number((e.currentTarget as HTMLInputElement).value))}
+                />
+              </label>
+              <label class="dws-sd-slider">
+                <span>Смещение: {dw.lyricsOffset ?? 0} мс</span>
+                <input
+                  type="range"
+                  min="-500"
+                  max="500"
+                  step="10"
+                  value={dw.lyricsOffset ?? 0}
+                  oninput={(e) => setStageOpt('lyricsOffset', Number((e.currentTarget as HTMLInputElement).value))}
+                />
+              </label>
+            </div>
+
+            <div class="dws-sd-section dws-sd-toggles">
+              <label class="dws-sd-check">
+                <input type="checkbox" checked={stageMotionBlur} onchange={(e) => setStageOpt('stageMotionBlur', (e.currentTarget as HTMLInputElement).checked)} />
+                Motion Blur
+              </label>
+              <label class="dws-sd-check">
+                <input type="checkbox" checked={stageStickers} onchange={(e) => setStageOpt('stageStickers', (e.currentTarget as HTMLInputElement).checked)} />
+                Стикеры
+              </label>
+              <label class="dws-sd-check">
+                <input type="checkbox" checked={stageGrain} onchange={(e) => setStageOpt('stageGrain', (e.currentTarget as HTMLInputElement).checked)} />
+                Зерно
+              </label>
+              <label class="dws-sd-check">
+                <input type="checkbox" checked={liveCamera} onchange={(e) => setStageOpt('liveCamera', (e.currentTarget as HTMLInputElement).checked)} />
+                Камера
+              </label>
+            </div>
+          </div>
+        {/if}
+      </aside>
+    {/if}
+
     <button
       class="dws-fs-btn"
+      class:ui-hide={!uiVisible}
+      onpointerenter={() => { hudHovered = true; wakeUi(); }}
+      onpointerleave={() => (hudHovered = false)}
       onclick={toggleStageFullscreen}
       title={stageFullscreen ? 'Оконный режим (F11)' : 'Полный экран (F11)'}
     >
@@ -1718,7 +2462,14 @@
         <Maximize2 size={16} />
       {/if}
     </button>
-    <button class="dws-close" onclick={() => (player.stageOpen = false)} title="Закрыть сцену (Esc / Ctrl+Shift+B)">
+    <button
+      class="dws-close"
+      class:ui-hide={!uiVisible}
+      onpointerenter={() => { hudHovered = true; wakeUi(); }}
+      onpointerleave={() => (hudHovered = false)}
+      onclick={() => (player.stageOpen = false)}
+      title="Закрыть сцену (Esc / Ctrl+Shift+B)"
+    >
       <X size={18} />
     </button>
   </div>
@@ -1734,6 +2485,7 @@
     padding: 7px 14px;
     border-radius: 999px;
     background: rgba(14, 16, 24, 0.86);
+    -webkit-backdrop-filter: blur(18px);
     backdrop-filter: blur(18px);
     border: 1px solid rgba(255, 255, 255, 0.16);
     color: #fff;
@@ -1777,6 +2529,7 @@
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(12, 12, 18, 0.55);
+    -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
     color: #fff;
     display: flex;
@@ -1813,6 +2566,7 @@
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(12, 12, 18, 0.55);
+    -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
     color: #fff;
     display: flex;
@@ -1876,7 +2630,7 @@
     z-index: 2;
   }
 
-  .dws-lay-crt .dws-lay-overlay {
+  .dws-lay-crt:not(.dws-studio-active) .dws-lay-overlay {
     background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 4px);
     box-shadow: inset 0 0 140px rgba(0, 0, 0, 0.78);
   }
@@ -1906,6 +2660,7 @@
     padding: 4px;
     border-radius: 999px;
     background: rgba(10, 12, 20, 0.62);
+    -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
     border: 1px solid rgba(255, 255, 255, 0.14);
   }
@@ -2171,6 +2926,7 @@
     border-radius: 999px;
     background: rgba(14, 14, 22, 0.62);
     border: 1px solid rgba(255, 255, 255, 0.14);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
     backdrop-filter: blur(16px) saturate(160%);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
     opacity: 0;
@@ -2349,7 +3105,7 @@
     max-height: 24vh;
     perspective: 800px;
     will-change: transform, opacity;
-    font: 800 calc(var(--dws-sz, 1) * var(--len, 1) * clamp(26px, 4.2vw, 70px)) / 1.14 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', Inter, system-ui, sans-serif;
+    font: 800 calc(var(--dws-sz, 1) * var(--len, 1) * clamp(26px, 4.2vw, 70px)) / 1.14 var(--dws-font, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', Inter, system-ui, sans-serif);
     letter-spacing: -0.012em;
     text-wrap: balance;
     color: #fff;
@@ -2393,7 +3149,7 @@
   }
   .dws-lay-wall3d :global(.dws-line .dws-w) { white-space: normal; }
 
-  .dws-lay-crt :global(.dws-line) {
+  .dws-lay-crt:not(.dws-studio-active) :global(.dws-line) {
     text-transform: uppercase;
     letter-spacing: 0.01em;
     text-shadow: -0.025em 0 rgba(var(--dw-a), 0.7), 0.025em 0 rgba(var(--dw-b), 0.7), 0 0 26px rgba(var(--dw-a), 0.85);
@@ -2564,34 +3320,54 @@
   .dws-root :global(.dws-line.c-fly3d .dws-w) { white-space: normal; }
 
   @keyframes dws3dDrift {
-    0% { opacity: 0; filter: blur(8px); transform: translate(-50%, -50%) perspective(1050px) translate3d(0, 0, var(--tz0, -260px)) rotateY(var(--ry0, 32deg)) rotateX(var(--rx0, 10deg)) rotateZ(var(--rz0, 0deg)); }
-    20% { opacity: 1; filter: blur(0); transform: translate(-50%, -50%) perspective(1050px) translate3d(0, 0, var(--tzm, -15px)) rotateY(var(--rym, 18deg)) rotateX(var(--rxm, 5deg)) rotateZ(var(--rzm, 0deg)); }
-    100% { opacity: 1; filter: blur(0); transform: translate(-50%, -50%) perspective(1050px) translate3d(0, 0, var(--tz1, 42px)) rotateY(var(--ry1, -12deg)) rotateX(var(--rx1, -4deg)) rotateZ(var(--rz1, 0deg)); }
+    0% { opacity: 0; transform: translate(-50%, -50%) perspective(1050px) translate3d(0, 0, var(--tz0, -260px)) rotateY(var(--ry0, 32deg)) rotateX(var(--rx0, 10deg)) rotateZ(var(--rz0, 0deg)); }
+    20% { opacity: 1; transform: translate(-50%, -50%) perspective(1050px) translate3d(0, 0, var(--tzm, -15px)) rotateY(var(--rym, 18deg)) rotateX(var(--rxm, 5deg)) rotateZ(var(--rzm, 0deg)); }
+    100% { opacity: 1; transform: translate(-50%, -50%) perspective(1050px) translate3d(0, 0, var(--tz1, 42px)) rotateY(var(--ry1, -12deg)) rotateX(var(--rx1, -4deg)) rotateZ(var(--rz1, 0deg)); }
   }
 
-  /* Слова и стили */
+  /* Слова и стили (гармонизированы с палитрой и шрифтом Studio) */
   .dws-root :global(.dws-w) {
+    position: relative;
     display: inline-block;
     opacity: 0;
     margin: 0 0.14em;
     white-space: pre;
-    background: linear-gradient(100deg, #fff 0%, #fff 35%, rgb(var(--dw-b, 80, 160, 255)) 75%, rgb(var(--dw-a, 138, 99, 179)) 100%);
+    background: linear-gradient(100deg, var(--vv-text, #fff) 0%, var(--vv-text, #fff) 35%, var(--vv-hi, rgb(var(--dw-b, 80, 160, 255))) 75%, var(--vv-sec, rgb(var(--dw-a, 138, 99, 179))) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    transition: opacity 0.35s ease, scale 0.1s ease, filter 0.3s ease;
+    transition: opacity 0.22s ease, scale 0.1s ease, filter 0.18s ease;
+  }
+  .dws-root :global(.dws-w .vox-sticker) {
+    position: absolute;
+    top: -0.62em;
+    right: -0.26em;
+    font-size: 0.44em;
+    opacity: 0;
+    transform: scale(0.4) rotate(-14deg);
+    transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.2, 1.5, 0.35, 1);
+    pointer-events: none;
+    -webkit-text-fill-color: initial;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+  }
+  .dws-root :global(.dws-w.now .vox-sticker) {
+    opacity: 1;
+    transform: scale(1) rotate(8deg);
   }
   .dws-root :global(.dws-w.big) { font-size: 1.18em; }
-  .dws-root :global(.dws-w.in) { opacity: 0.95; }
-  .dws-root :global(.dws-w.past) { opacity: 0.5; }
+  .dws-root :global(.dws-w.in) { opacity: 0.96; }
+  .dws-root:not(.dws-studio-active) :global(.dws-w.past) {
+    opacity: 0.72;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  }
   .dws-root :global(.dws-w.now) {
     opacity: 1;
-    scale: calc(1 + var(--p, 0) * 0.14);
-    filter: drop-shadow(0 0 calc(8px + var(--p, 0) * 26px) rgba(var(--dw-a, 138, 99, 179), 0.95));
+    scale: calc(1 + var(--p, 0) * 0.12);
+    filter: drop-shadow(0 0 calc(8px + var(--p, 0) * 22px) var(--vv-hi, rgba(var(--dw-a, 138, 99, 179), 0.95)));
   }
 
-  .dws-root :global(.s-apple .dws-w:not(.bk):not(.cens)) { background: none; -webkit-text-fill-color: rgba(255, 255, 255, 0.88); color: rgba(255, 255, 255, 0.88); }
-  .dws-root :global(.s-apple .dws-w:not(.bk):not(.cens).past) { opacity: 0.42; }
+  .dws-root :global(.s-apple .dws-w:not(.bk):not(.cens)) { background: none; -webkit-text-fill-color: var(--vv-text, rgba(255, 255, 255, 0.92)); color: var(--vv-text, rgba(255, 255, 255, 0.92)); }
+  .dws-root :global(.s-apple .dws-w:not(.bk):not(.cens).past) { opacity: 0.68; }
   .dws-root :global(.s-apple .dws-w:not(.bk):not(.cens).now) { -webkit-text-fill-color: #fff; color: #fff; filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.55)); }
 
   .dws-root :global(.s-neon .dws-w:not(.bk):not(.cens)) { background: none; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1.8px rgba(var(--dw-b), 0.85); }
@@ -2629,23 +3405,23 @@
     filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.65)) drop-shadow(0 0 28px rgba(var(--dw-a), 0.5));
   }
 
-  /* 13 анимаций появления слов */
-  .dws-root :global(.a-rise .dws-w.in) { animation: dwsRise 0.6s cubic-bezier(0.2, 0.9, 0.2, 1) both; }
-  .dws-root :global(.a-pop .dws-w.in) { animation: dwsPop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
-  .dws-root :global(.a-glitch .dws-w.in) { animation: dwsGlitch 0.45s steps(1, end) both; }
-  .dws-root :global(.a-stretch .dws-w.in) { animation: dwsStretch 0.6s cubic-bezier(0.2, 0.9, 0.2, 1) both; }
-  .dws-root :global(.a-drop .dws-w.in) { animation: dwsDrop 0.65s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
-  .dws-root :global(.a-flare .dws-w.in) { animation: dwsFlare 0.7s ease-out both; }
-  .dws-root :global(.a-wave .dws-w.in) { animation: dwsWave 0.65s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
-  .dws-root :global(.a-flip .dws-w.in) { animation: dwsFlip 0.6s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
-  .dws-root :global(.a-cinema .dws-w.in) { animation: dwsCinema 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-  .dws-root :global(.a-slam .dws-w.in) { animation: dwsSlam 0.42s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
-  .dws-root :global(.a-wallfly .dws-w.in) { animation: dwsWallFly 0.55s cubic-bezier(0.16, 1, 0.3, 1) both; }
-  .dws-root :global(.a-whip .dws-w.in) { animation: dwsWhip 0.42s cubic-bezier(0.15, 1, 0.3, 1) both; }
-  .dws-root :global(.a-zrush .dws-w.in) { animation: dwsZRush 0.48s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  /* 13 анимаций появления слов (быстрые, без мыльного блюра) */
+  .dws-root :global(.a-rise .dws-w.in) { animation: dwsRise 0.36s cubic-bezier(0.2, 0.9, 0.2, 1) both; }
+  .dws-root :global(.a-pop .dws-w.in) { animation: dwsPop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+  .dws-root :global(.a-glitch .dws-w.in) { animation: dwsGlitch 0.32s steps(1, end) both; }
+  .dws-root :global(.a-stretch .dws-w.in) { animation: dwsStretch 0.36s cubic-bezier(0.2, 0.9, 0.2, 1) both; }
+  .dws-root :global(.a-drop .dws-w.in) { animation: dwsDrop 0.4s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+  .dws-root :global(.a-flare .dws-w.in) { animation: dwsFlare 0.38s ease-out both; }
+  .dws-root :global(.a-wave .dws-w.in) { animation: dwsWave 0.4s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  .dws-root :global(.a-flip .dws-w.in) { animation: dwsFlip 0.38s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  .dws-root :global(.a-cinema .dws-w.in) { animation: dwsCinema 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .dws-root :global(.a-slam .dws-w.in) { animation: dwsSlam 0.32s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+  .dws-root :global(.a-wallfly .dws-w.in) { animation: dwsWallFly 0.38s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .dws-root :global(.a-whip .dws-w.in) { animation: dwsWhip 0.32s cubic-bezier(0.15, 1, 0.3, 1) both; }
+  .dws-root :global(.a-zrush .dws-w.in) { animation: dwsZRush 0.36s cubic-bezier(0.16, 1, 0.3, 1) both; }
 
-  @keyframes dwsRise { from { opacity: 0; transform: translateY(0.7em) scale(0.94); filter: blur(12px); } }
-  @keyframes dwsPop { from { opacity: 0; transform: scale(0.15); } 60% { opacity: 1; transform: scale(1.18); } }
+  @keyframes dwsRise { from { opacity: 0; transform: translateY(0.55em) scale(0.94); filter: blur(2.5px); } }
+  @keyframes dwsPop { from { opacity: 0; transform: scale(0.22); } 60% { opacity: 1; transform: scale(1.14); } }
   @keyframes dwsGlitch {
     0% { opacity: 1; clip-path: inset(0 100% 0 0); transform: translateX(-0.25em) skewX(-20deg); }
     25% { clip-path: inset(0 35% 0 0); transform: translateX(0.18em) skewX(14deg); }
@@ -2653,36 +3429,36 @@
     75% { clip-path: inset(0 0 55% 0); transform: translateX(0.06em) skewX(-6deg); }
     100% { opacity: 1; clip-path: inset(0); transform: none; }
   }
-  @keyframes dwsStretch { from { opacity: 0; transform: scaleX(2.4) scaleY(0.35); filter: blur(8px); } }
-  @keyframes dwsDrop { from { opacity: 0; transform: translateY(-1.3em) rotate(-14deg); } 70% { opacity: 1; transform: translateY(0.08em) rotate(2deg); } }
-  @keyframes dwsFlare { from { opacity: 0; transform: scale(1.5); filter: brightness(4) blur(16px); } }
-  @keyframes dwsWave { 0% { opacity: 0; transform: translateY(0.55em) rotate(6deg) scale(0.9); } 55% { opacity: 1; transform: translateY(-0.14em) rotate(-2deg) scale(1.04); } 100% { transform: none; } }
-  @keyframes dwsFlip { from { opacity: 0; transform: rotateX(85deg) translateY(0.4em) scale(0.85); filter: blur(6px); } to { transform: none; } }
-  @keyframes dwsCinema { from { opacity: 0; letter-spacing: 0.28em; filter: blur(14px); transform: scale(1.12); } }
-  @keyframes dwsSlam { 0% { opacity: 0; transform: scale(2.1); filter: blur(10px); } 65% { opacity: 1; transform: scale(0.93); } 100% { transform: scale(1); } }
-  @keyframes dwsWallFly { from { opacity: 0; transform: translate3d(-1.2em, 0.2em, -240px) rotateY(48deg) scale(0.75); } to { opacity: 1; transform: none; } }
-  @keyframes dwsWhip { 0% { opacity: 0; transform: translateX(-35%) skewX(-22deg) scale(1.9); } 65% { opacity: 1; transform: translateX(3%) skewX(4deg) scale(0.96); } 100% { transform: none; } }
-  @keyframes dwsZRush { from { opacity: 0; transform: translate3d(0, 0, -420px) rotateX(22deg) scale(0.35); } to { opacity: 1; transform: none; } }
+  @keyframes dwsStretch { from { opacity: 0; transform: scaleX(2.0) scaleY(0.45); filter: blur(2px); } }
+  @keyframes dwsDrop { from { opacity: 0; transform: translateY(-1.1em) rotate(-10deg); } 70% { opacity: 1; transform: translateY(0.06em) rotate(2deg); } }
+  @keyframes dwsFlare { from { opacity: 0; transform: scale(1.32); filter: brightness(2.4) blur(3px); } }
+  @keyframes dwsWave { 0% { opacity: 0; transform: translateY(0.48em) rotate(5deg) scale(0.92); } 55% { opacity: 1; transform: translateY(-0.12em) rotate(-2deg) scale(1.03); } 100% { transform: none; } }
+  @keyframes dwsFlip { from { opacity: 0; transform: rotateX(75deg) translateY(0.32em) scale(0.88); filter: blur(2px); } to { transform: none; } }
+  @keyframes dwsCinema { from { opacity: 0; letter-spacing: 0.18em; filter: blur(3px); transform: scale(1.08); } }
+  @keyframes dwsSlam { 0% { opacity: 0; transform: scale(1.75); filter: blur(2.5px); } 65% { opacity: 1; transform: scale(0.94); } 100% { transform: scale(1); } }
+  @keyframes dwsWallFly { from { opacity: 0; transform: translate3d(-1.0em, 0.18em, -200px) rotateY(42deg) scale(0.78); } to { opacity: 1; transform: none; } }
+  @keyframes dwsWhip { 0% { opacity: 0; transform: translateX(-28%) skewX(-18deg) scale(1.6); } 65% { opacity: 1; transform: translateX(3%) skewX(4deg) scale(0.97); } 100% { transform: none; } }
+  @keyframes dwsZRush { from { opacity: 0; transform: translate3d(0, 0, -340px) rotateX(18deg) scale(0.42); } to { opacity: 1; transform: none; } }
 
-  /* Уход строки */
+  /* Уход строки (короткий чистый переход без долгого размытого пятна) */
   .dws-root :global(.dws-line.out) { pointer-events: none; }
-  .dws-root :global(.dws-line.out-up) { animation: dwsOutUp 0.8s ease-in forwards; }
-  .dws-root :global(.dws-line.out-zoom) { animation: dwsOutZoom 0.7s ease-in forwards; }
-  .dws-root :global(.dws-line.out-side) { animation: dwsOutSide 0.7s ease-in forwards; }
-  .dws-root :global(.dws-line.out-sink) { animation: dwsOutSink 0.8s ease-in forwards; }
-  .dws-root :global(.dws-line.out-zfront) { animation: dwsOutZFront 0.48s cubic-bezier(0.4, 0, 1, 1) forwards; }
-  .dws-root :global(.dws-line.out-wall-l) { animation: dwsOutWallL 0.48s cubic-bezier(0.4, 0, 1, 1) forwards; }
-  .dws-root :global(.dws-line.out-wall-r) { animation: dwsOutWallR 0.48s cubic-bezier(0.4, 0, 1, 1) forwards; }
-  .dws-root :global(.dws-line.out-wall-u) { animation: dwsOutWallU 0.48s cubic-bezier(0.4, 0, 1, 1) forwards; }
+  .dws-root :global(.dws-line.out-up) { animation: dwsOutUp 0.22s cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+  .dws-root :global(.dws-line.out-zoom) { animation: dwsOutZoom 0.22s cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+  .dws-root :global(.dws-line.out-side) { animation: dwsOutSide 0.22s cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+  .dws-root :global(.dws-line.out-sink) { animation: dwsOutSink 0.22s cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+  .dws-root :global(.dws-line.out-zfront) { animation: dwsOutZFront 0.22s cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+  .dws-root :global(.dws-line.out-wall-l) { animation: dwsOutWallL 0.22s cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+  .dws-root :global(.dws-line.out-wall-r) { animation: dwsOutWallR 0.22s cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+  .dws-root :global(.dws-line.out-wall-u) { animation: dwsOutWallU 0.22s cubic-bezier(0.32, 0, 0.67, 0) forwards; }
 
-  @keyframes dwsOutUp { to { opacity: 0; translate: 0 -0.9em; filter: blur(16px); } }
-  @keyframes dwsOutZoom { to { opacity: 0; scale: 1.6; filter: blur(20px); } }
-  @keyframes dwsOutSide { to { opacity: 0; translate: -1.5em 0; filter: blur(10px); letter-spacing: 0.3em; } }
-  @keyframes dwsOutSink { to { opacity: 0; translate: 0 0.8em; scale: 0.85; filter: blur(12px); } }
-  @keyframes dwsOutWallL { to { opacity: 0; filter: blur(10px); transform: translate(-50%, -50%) perspective(1050px) translate3d(-12vw, 0, 180px) rotateY(34deg) scale(1.15); } }
-  @keyframes dwsOutWallR { to { opacity: 0; filter: blur(10px); transform: translate(-50%, -50%) perspective(1050px) translate3d(12vw, 0, 180px) rotateY(-34deg) scale(1.15); } }
-  @keyframes dwsOutWallU { to { opacity: 0; filter: blur(10px); transform: translate(-50%, -50%) perspective(1050px) translate3d(0, -14vh, 170px) rotateX(28deg) scale(1.15); } }
-  @keyframes dwsOutZFront { to { opacity: 0; filter: blur(12px); transform: translate(-50%, -50%) perspective(1050px) translate3d(0, 0, 220px) scale(1.28); } }
+  @keyframes dwsOutUp { to { opacity: 0; translate: 0 -0.55em; filter: blur(3px); } }
+  @keyframes dwsOutZoom { to { opacity: 0; scale: 1.24; filter: blur(3px); } }
+  @keyframes dwsOutSide { to { opacity: 0; translate: -1.1em 0; filter: blur(2.5px); letter-spacing: 0.14em; } }
+  @keyframes dwsOutSink { to { opacity: 0; translate: 0 0.55em; scale: 0.9; filter: blur(2.5px); } }
+  @keyframes dwsOutWallL { to { opacity: 0; filter: blur(2.5px); transform: translate(-50%, -50%) perspective(1050px) translate3d(-10vw, 0, 140px) rotateY(28deg) scale(1.1); } }
+  @keyframes dwsOutWallR { to { opacity: 0; filter: blur(2.5px); transform: translate(-50%, -50%) perspective(1050px) translate3d(10vw, 0, 140px) rotateY(-28deg) scale(1.1); } }
+  @keyframes dwsOutWallU { to { opacity: 0; filter: blur(2.5px); transform: translate(-50%, -50%) perspective(1050px) translate3d(0, -10vh, 130px) rotateX(22deg) scale(1.1); } }
+  @keyframes dwsOutZFront { to { opacity: 0; filter: blur(3px); transform: translate(-50%, -50%) perspective(1050px) translate3d(0, 0, 160px) scale(1.16); } }
 
   /* Напевы, глитч-повторы, вылеты */
   .dws-root :global(.dws-chant) {
@@ -2909,4 +3685,347 @@
   .dws-root :global(.dws-fx-flash) { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: dwsFxFlash 0.16s ease-out forwards; }
   .dws-root :global(.dws-fx-flash.red) { background: radial-gradient(circle, rgba(255, 30, 65, 0.55), rgba(140, 0, 25, 0.75)); }
   @keyframes dwsFxFlash { from { opacity: 0.42; } to { opacity: 0; } }
+
+  /* ── Stage Studio circular FAB (auto-hides after 3s idle) & drawer ── */
+  .dws-fs-btn.ui-hide,
+  .dws-close.ui-hide {
+    opacity: 0 !important;
+    pointer-events: none;
+  }
+  .dws-studio-hud {
+    position: fixed;
+    top: 40px;
+    left: 24px;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s ease;
+  }
+  .dws-studio-hud.visible {
+    opacity: 0.92;
+    pointer-events: auto;
+  }
+  .dws-studio-fab {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(12, 14, 22, 0.58);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    color: rgba(255, 255, 255, 0.9);
+    cursor: pointer;
+    transition: transform 0.2s ease, background-color 0.2s ease;
+  }
+  .dws-studio-fab:hover,
+  .dws-studio-fab.active {
+    transform: scale(1.06);
+    background: rgba(var(--dw-a, 128, 96, 255), 0.45);
+  }
+  .dws-style-stepper {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 4px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(12, 14, 22, 0.58);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    color: #fff;
+  }
+  .dws-style-stepper button {
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.86);
+    cursor: pointer;
+    height: 26px;
+    min-width: 24px;
+    border-radius: 999px;
+    font: 700 13px/1 'SF Pro Display', system-ui, sans-serif;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.14s ease;
+  }
+  .dws-style-stepper button:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+  .dws-style-stepper .dws-step-label {
+    padding: 0 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    max-width: 165px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dws-sd-search {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font: 500 12px/1.2 'SF Pro Display', system-ui, sans-serif;
+    outline: none;
+  }
+  .dws-sd-search::placeholder {
+    color: rgba(255, 255, 255, 0.44);
+  }
+  .dws-sd-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 4px;
+  }
+  .dws-sd-sliders {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .dws-sd-slider {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font: 600 10.5px/1 'SF Pro Display', system-ui, sans-serif;
+    color: rgba(255, 255, 255, 0.74);
+  }
+  .dws-sd-slider input[type='range'] {
+    width: 100%;
+    accent-color: rgb(var(--dw-a, 128, 96, 255));
+  }
+  .dws-sd-toggles {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+  .dws-studio-drawer {
+    position: fixed;
+    top: 88px;
+    left: 24px;
+    bottom: 110px;
+    width: min(370px, calc(100vw - 48px));
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 20px;
+    background: rgba(14, 16, 24, 0.82);
+    -webkit-backdrop-filter: blur(28px) saturate(165%);
+    backdrop-filter: blur(28px) saturate(165%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.58);
+    color: #fff;
+    overflow: hidden;
+  }
+  .dws-sd-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .dws-sd-head b {
+    display: block;
+    font: 800 15px/1.15 'SF Pro Display', system-ui, sans-serif;
+  }
+  .dws-sd-head span {
+    font: 500 11px/1.3 'SF Pro Display', system-ui, sans-serif;
+    color: rgba(255, 255, 255, 0.56);
+  }
+  .dws-sd-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .dws-sd-cats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .dws-sd-cats button {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.72);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font: 600 11px/1 'SF Pro Display', system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .dws-sd-cats button.active {
+    background: rgba(255, 255, 255, 0.92);
+    color: #121218;
+    border-color: transparent;
+  }
+  .dws-sd-grid {
+    flex: 1;
+    min-height: 240px;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 8px;
+    padding-right: 4px;
+  }
+  .dws-sd-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.045);
+    color: #fff;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .dws-sd-card:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .dws-sd-card.active {
+    background: rgba(var(--dw-a, 128, 96, 255), 0.28);
+    border-color: rgba(255, 255, 255, 0.42);
+  }
+  .dws-sd-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.28);
+  }
+  .dws-sd-meta {
+    min-width: 0;
+    flex: 1;
+  }
+  .dws-sd-meta b {
+    display: block;
+    font: 700 12px/1.15 'SF Pro Display', system-ui, sans-serif;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dws-sd-meta small {
+    display: block;
+    font: 500 10px/1.2 'SF Pro Display', system-ui, sans-serif;
+    color: rgba(255, 255, 255, 0.5);
+  }
+  .dws-sd-name {
+    font: 600 12px/1.15 'SF Pro Display', system-ui, sans-serif;
+  }
+  .dws-sd-pin {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.35);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .dws-sd-pin:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .dws-sd-pin.pinned {
+    color: #ffe84d;
+  }
+  .dws-sd-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .dws-sd-label {
+    font: 700 10.5px/1 'SF Pro Display', system-ui, sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: rgba(255, 255, 255, 0.55);
+  }
+  .dws-sd-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .dws-sd-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: transform 0.14s ease, border-color 0.14s ease;
+  }
+  .dws-sd-swatch:hover {
+    transform: scale(1.14);
+  }
+  .dws-sd-swatch.active {
+    border-color: #fff;
+    transform: scale(1.18);
+    box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+  }
+  .dws-sd-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .dws-sd-pills button {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.8);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font: 600 11px/1 'SF Pro Display', system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .dws-sd-pills button.active {
+    background: #fff;
+    color: #121218;
+    border-color: transparent;
+  }
+  .dws-sd-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dws-sd-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font: 600 11px/1 'SF Pro Display', system-ui, sans-serif;
+    color: rgba(255, 255, 255, 0.8);
+    cursor: pointer;
+  }
+  .dws-sd-select {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    padding: 4px 8px;
+    font: 600 11px/1.1 'SF Pro Display', system-ui, sans-serif;
+    outline: none;
+  }
+  .dws-sd-select option {
+    background: #141620;
+    color: #fff;
+  }
 </style>

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { fly, fade, slide } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { invoke } from '@tauri-apps/api/core';
   import {
@@ -28,6 +30,8 @@
   import SkinWipe from './lib/components/SkinWipe.svelte';
   import TitleBar from './lib/components/TitleBar.svelte';
   import Sidebar from './lib/components/Sidebar.svelte';
+  import ChatsPanel from './lib/components/ChatsPanel.svelte';
+  import ChatRoomView from './lib/components/ChatRoomView.svelte';
   import PlayerBar from './lib/components/PlayerBar.svelte';
   import FullscreenStage from './lib/components/FullscreenStage.svelte';
   import DrainWaveStage from './lib/components/DrainWaveStage.svelte';
@@ -82,6 +86,8 @@
         if (player.zenMode) { player.zenMode = false; return; }
         if (player.queueOpen) { player.queueOpen = false; return; }
         if (player.betterInfoOpen) { player.betterInfoOpen = false; return; }
+        if (cloud.activeDmUser) { cloud.closeDm(); return; }
+        if (cloud.chatsOpen) { cloud.chatsOpen = false; return; }
       }
       if (!inInput && e.code === 'Space' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const isBtn = tg && tg.tagName === 'BUTTON';
@@ -461,6 +467,14 @@
   {:else}
     <div class="main-row DefaultLayout_content">
       <Sidebar />
+      {#if cloud.chatsOpen}
+        <div
+          class="chats-panel-host"
+          transition:slide={{ axis: 'x', duration: 300, easing: cubicOut }}
+        >
+          <ChatsPanel />
+        </div>
+      {/if}
       <div class="right-col">
         <main class="content Content_main__ border-{borderMode}">
           <div class="content-topbar" data-tauri-drag-region role="presentation">
@@ -746,23 +760,35 @@
             </div>
           {/if}
 
-          <div class="content-scroll">
-            {#if player.activeTab === 'wave'}
-              <WaveView />
-            {:else if player.activeTab === 'search'}
-              <SearchView />
-            {:else if player.activeTab === 'collection'}
-              <LibraryView />
-            {:else if player.activeTab === 'album'}
-              <AlbumView />
-            {:else if player.activeTab === 'artist'}
-              <ArtistView />
-            {:else if player.activeTab === 'achievements'}
-              <AchievementsView />
-            {:else if player.activeTab === 'community'}
-              <CommunityView />
-            {/if}
-          </div>
+          {#if cloud.chatsOpen && cloud.activeDmUser}
+            {#key cloud.activeDmUser.id}
+              <div
+                class="chat-room-host"
+                in:fly={{ x: 18, duration: 220, easing: cubicOut }}
+                out:fade={{ duration: 130 }}
+              >
+                <ChatRoomView />
+              </div>
+            {/key}
+          {:else}
+            <div class="content-scroll">
+              {#if player.activeTab === 'wave'}
+                <WaveView />
+              {:else if player.activeTab === 'search'}
+                <SearchView />
+              {:else if player.activeTab === 'collection'}
+                <LibraryView />
+              {:else if player.activeTab === 'album'}
+                <AlbumView />
+              {:else if player.activeTab === 'artist'}
+                <ArtistView />
+              {:else if player.activeTab === 'achievements'}
+                <AchievementsView />
+              {:else if player.activeTab === 'community'}
+                <CommunityView />
+              {/if}
+            </div>
+          {/if}
         </main>
         <div class="pb-dock">
           <PlayerBar />
@@ -1296,6 +1322,21 @@
     white-space: nowrap;
   }
 
+  .chats-panel-host {
+    display: flex;
+    height: 100%;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .chat-room-host {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 16px 14px;
+  }
+
   .content-scroll {
     flex: 1;
     min-height: 0;
@@ -1391,6 +1432,7 @@
     inset: 0;
     z-index: 999999;
     background: rgba(6, 8, 14, 0.96);
+    -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
     display: flex;
     align-items: center;

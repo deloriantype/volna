@@ -682,7 +682,7 @@
   }
   .photo-lightbox {
     position: fixed; inset: 0; z-index: 9000;
-    background: rgba(6, 8, 14, 0.88); backdrop-filter: blur(22px);
+    background: rgba(6, 8, 14, 0.88); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
     display: flex; align-items: center; justify-content: center; padding: 32px;
   }
   .lb-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 90vw; max-height: 90vh; }

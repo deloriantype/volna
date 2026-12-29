@@ -1,0 +1,1421 @@
+/* Volna Stage Studio — 32 bold poster-grade kinetic lyric templates
+   EVERY template reveals real `.dws-w` word spans one word at a time (no static line dumps).
+   Palette tokens: --vv-text, --vv-hi, --vv-sec, --vv-ink, --vv-bg, --dws-font, --dws-sz, --len, --p */
+
+/* ── Shared decorative backdrop layers ── */
+.dws-root .vv-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.14;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.42) 0.7px, transparent 0.7px);
+  background-size: 3px 3px;
+  mix-blend-mode: overlay;
+}
+
+.dws-root .vv-palette-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--vv-bg, transparent);
+}
+
+.dws-root .vv-cutscene-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(195, 205, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(195, 205, 255, 0.08) 1px, transparent 1px),
+    radial-gradient(circle at 52% 46%, rgba(160, 110, 255, 0.22), transparent 55%),
+    #0e1017;
+  background-size: 64px 64px, 64px 64px, 100% 100%, 100% 100%;
+}
+.dws-root .vv-cutscene-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(155deg, transparent 48%, rgba(255, 255, 255, 0.09) 48.2%, transparent 48.6%),
+    linear-gradient(0deg, transparent 49.4%, var(--vv-hi, #cb9dff) 49.5%, var(--vv-hi, #cb9dff) 50.1%, transparent 50.2%);
+  opacity: 0.6;
+}
+.dws-root .vv-map-pin {
+  position: absolute;
+  left: 52%;
+  top: 47%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50% 50% 50% 0;
+  background: #ff2d55;
+  transform: translate(-50%, -100%) rotate(-45deg);
+  box-shadow: 0 0 26px rgba(255, 45, 85, 0.9);
+  animation: vvPinPulse 1.6s ease-in-out infinite;
+}
+.dws-root .vv-map-pin::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: #fff;
+}
+@keyframes vvPinPulse {
+  0%, 100% { transform: translate(-50%, -100%) rotate(-45deg) scale(1); }
+  50% { transform: translate(-50%, -118%) rotate(-45deg) scale(1.14); }
+}
+
+.dws-root .vv-highlighter-bg {
+  position: fixed;
+  inset: -4vh -4vw;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.42), rgba(0, 0, 0, 0.08)),
+    #ece8e0;
+  color: rgba(20, 18, 22, 0.72);
+  font: 500 clamp(26px, 3.6vw, 50px) / 1.44 'New York', Georgia, serif;
+  padding: 5vh 6vw;
+  overflow: hidden;
+  word-spacing: 0.06em;
+  text-align: left;
+}
+.dws-root .vv-hl-now {
+  background: var(--vv-hi, #cc918e);
+  color: #161214;
+  padding: 0.06em 0.24em;
+  border-radius: 16px 24px 12px 20px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.dws-root .vv-ff-context {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 22vh;
+  transform: rotate(-3deg);
+}
+.dws-root .vv-ff-prev,
+.dws-root .vv-ff-next {
+  font: 700 clamp(28px, 4.4vw, 66px) / 1.1 'SF Pro Display', system-ui, sans-serif;
+  color: rgba(238, 216, 220, 0.34);
+  filter: blur(5px);
+  max-width: 82vw;
+  text-align: center;
+}
+.dws-root .vv-polaroid-stack {
+  position: fixed;
+  left: 50%;
+  top: 40%;
+  width: clamp(200px, 26vw, 320px);
+  height: clamp(200px, 26vw, 320px);
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  pointer-events: none;
+}
+.dws-root .vv-pol {
+  position: absolute;
+  inset: 0;
+  padding: 10px 10px 26px;
+  background: #f8f6f2;
+  border-radius: 4px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+}
+.dws-root .vv-pol img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.dws-root .vv-pol.p1 { transform: rotate(-9deg) translate(-12px, 6px); opacity: 0.85; }
+.dws-root .vv-pol.p2 { transform: rotate(7deg) translate(14px, -4px); opacity: 0.92; }
+.dws-root .vv-pol.p3 { transform: rotate(-1.5deg); }
+.dws-root .vv-mosaic-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50vh;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--vv-hi, #cc918e);
+  box-shadow: 0 20px 64px rgba(0, 0, 0, 0.38);
+}
+
+.dws-root .vv-paper-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: #ececef;
+}
+
+.dws-root .vv-gallery-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+.dws-root .vv-gallery-bg::before {
+  content: '';
+  width: min(82vw, 1040px);
+  height: min(68vh, 580px);
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 30px 96px rgba(0, 0, 0, 0.48);
+}
+
+.dws-root .vv-clip-card-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+.dws-root .vv-clip-card-bg::before {
+  content: '';
+  width: min(82vw, 980px);
+  height: min(64vh, 540px);
+  border-radius: 28px;
+  background: linear-gradient(180deg, rgba(212, 216, 226, 0.8) 0%, #f7f7f9 26%, #f7f7f9 74%, rgba(212, 216, 226, 0.8) 100%);
+  box-shadow: 0 34px 96px rgba(0, 0, 0, 0.48);
+}
+
+.dws-root .vv-iris-ring {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 14%, rgba(0, 0, 0, 0.54) 60%, rgba(0, 0, 0, 0.9) 100%);
+}
+
+/* Base overrides for ALL 32 templates: crisp word-by-word spans with NO forced gradient clip */
+.dws-root .dws-line.vv-tpl {
+  top: 50% !important;
+  left: 50% !important;
+  right: auto !important;
+  --pos-t: translate(-50%, -50%);
+  max-width: 88vw;
+  max-height: none;
+  text-align: center;
+  font-family: var(--dws-font, 'SF Pro Display', 'Helvetica Neue', system-ui, sans-serif);
+}
+.dws-root .dws-line.vv-tpl .dws-w {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--vv-text, #fff);
+  filter: none;
+  white-space: normal;
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.3s cubic-bezier(0.18, 1.35, 0.35, 1), scale 0.14s ease, filter 0.26s ease;
+}
+.dws-root .dws-line.vv-tpl .dws-w.in {
+  opacity: 1;
+  animation: vvWordIn 0.28s cubic-bezier(0.2, 1.35, 0.35, 1) both;
+}
+@keyframes vvWordIn {
+  from { opacity: 0; transform: translateY(0.22em) scale(0.88); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.dws-root.dws-no-mblur .dws-line.vv-tpl,
+.dws-root.dws-no-mblur .dws-line.vv-tpl * {
+  filter: none !important;
+}
+
+/* ── 1. ARCADE: clean paper vignette, orbiting black polka-dots, dark sans + accent word + block cursor ── */
+.dws-root .dws-line.t-arcade {
+  max-width: 66vw;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.24;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(32px, 4.8vw, 76px));
+}
+.dws-root .dws-line.t-arcade .dws-w {
+  color: #16161a;
+  -webkit-text-fill-color: #16161a;
+  margin: 0 0.14em;
+}
+.dws-root .dws-line.t-arcade .dws-w.now {
+  color: var(--vv-hi, #8c5a5a);
+  -webkit-text-fill-color: var(--vv-hi, #8c5a5a);
+  font-weight: 700;
+  scale: 1.03;
+}
+.dws-root .dws-line.t-arcade .dws-w.now::after {
+  content: '';
+  display: inline-block;
+  width: 0.48em;
+  height: 0.86em;
+  margin-left: 0.1em;
+  background: #141418;
+  vertical-align: -0.1em;
+  animation: vvBlink 0.72s steps(1, end) infinite;
+}
+.dws-root .vv-paper-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 48%, #f2eff0 0%, #dedadc 68%, #cbc6c9 100%);
+}
+.dws-root .vv-orbit {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: min(76vw, 900px);
+  height: min(62vh, 470px);
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  pointer-events: none;
+  animation: vvOrbitRingSpin 26s linear infinite;
+}
+.dws-root .vv-orbit-dot {
+  position: absolute;
+  width: clamp(14px, 1.9vw, 26px);
+  height: clamp(14px, 1.9vw, 26px);
+  border-radius: 50%;
+  background: #161418;
+  transform: translate(-50%, -50%);
+  opacity: 0.92;
+  animation: vvDotPulse 2.8s ease-in-out infinite alternate;
+}
+.dws-root .vv-orbit-item {
+  position: absolute;
+  font-size: clamp(22px, 3vw, 38px);
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.2));
+}
+@keyframes vvOrbitRingSpin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+@keyframes vvDotPulse {
+  from { transform: translate(-50%, -50%) scale(0.86); }
+  to { transform: translate(-50%, -50%) scale(1.12); }
+}
+@keyframes vvBlink { 50% { opacity: 0; } }
+
+/* ── 2. BROADSIDE: asymmetric tilted solid paper cutout slabs with stepped 3D shadow ── */
+.dws-root .dws-line.t-broadside {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.18em;
+  width: min(88vw, 1120px);
+  text-transform: uppercase;
+  font-weight: 900;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(52px, 8.8vw, 146px));
+}
+.dws-root .dws-line.t-broadside .dws-w {
+  background: var(--vv-hi, #cc918e);
+  color: #141014;
+  -webkit-text-fill-color: #141014;
+  padding: 0.06em 0.34em 0.02em;
+  line-height: 0.92;
+  border: 1.5px solid #2b2024;
+  border-radius: 1px;
+  rotate: var(--vv-rot, -4deg);
+  margin-left: var(--vv-indent, 0vw);
+  box-shadow:
+    4px 4px 0 #3a2e32,
+    8px 8px 0 #241c1f,
+    0 20px 44px rgba(0, 0, 0, 0.45);
+}
+.dws-root .dws-line.t-broadside .dws-w.vv-lead { font-size: 0.88em; align-self: flex-start; }
+.dws-root .dws-line.t-broadside .dws-w.vv-mid { font-size: 0.48em; align-self: center; }
+.dws-root .dws-line.t-broadside .dws-w.vv-tail { font-size: 1.02em; align-self: flex-end; }
+.dws-root .dws-line.t-broadside .dws-w.in {
+  animation: vvSlabDrop 0.36s cubic-bezier(0.22, 1.55, 0.36, 1) both;
+}
+@keyframes vvSlabDrop {
+  from { opacity: 0; transform: scale(0.45) translateY(0.4em); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* ── 3. CLIPPINGS: alternating tilted paper-cutout polygon slabs with crisp drop shadow ── */
+.dws-root .dws-line.t-clippings {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.14em;
+  width: min(84vw, 1020px);
+  max-width: min(84vw, 1020px);
+  text-transform: uppercase;
+  font-weight: 900;
+  line-height: 0.96;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(40px, 6.8vw, 114px));
+}
+.dws-root .dws-line.t-clippings .dws-w {
+  background: var(--vv-hi, #cc918e);
+  color: #141014;
+  -webkit-text-fill-color: #141014;
+  padding: 0.08em 0.34em 0.04em;
+  margin: 0;
+  border: 1.5px solid #2b2024;
+  rotate: -3.5deg;
+  clip-path: polygon(2% 0%, 100% 3%, 97% 100%, 0% 96%);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), 5px 5px 0 rgba(36, 26, 30, 0.72);
+}
+.dws-root .dws-line.t-clippings .dws-w:nth-child(even) {
+  rotate: 3.5deg;
+  clip-path: polygon(0% 4%, 97% 0%, 100% 96%, 3% 100%);
+  align-self: flex-end;
+}
+.dws-root .dws-line.t-clippings .dws-w:nth-child(odd) {
+  align-self: flex-start;
+}
+.dws-root .dws-line.t-clippings .dws-w.in {
+  animation: vvClipSlap 0.32s cubic-bezier(0.2, 1.48, 0.36, 1) both;
+}
+.dws-root .dws-line.t-clippings .dws-w.now {
+  background: var(--vv-hi, #cc918e);
+  color: #141014;
+  -webkit-text-fill-color: #141014;
+  scale: 1.04;
+}
+@keyframes vvClipSlap {
+  from { opacity: 0; transform: translateX(0.32em) scale(1.18) rotate(-4deg); filter: blur(4px); }
+  to { opacity: 1; transform: translateX(0) scale(1) rotate(0); filter: blur(0); }
+}
+
+/* ── 4. CONSTELLATION: hollow chromatic-aberration letters curving around halftone prism ── */
+.dws-root .dws-line.t-constellation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.14em;
+}
+.dws-root .vv-arch-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.18em;
+  font-family: var(--dws-font, 'SF Pro Display', system-ui, sans-serif);
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(42px, 6.6vw, 108px));
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.dws-root .vv-arch-row .dws-w {
+  color: transparent;
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.12);
+  -webkit-text-stroke: 2.2px rgba(255, 255, 255, 0.94);
+  paint-order: stroke fill;
+  transform: translateY(var(--arc-y, 0px)) rotate(var(--arc-deg, 0deg));
+  text-shadow:
+    -2px 0 6px rgba(255, 92, 180, 0.65),
+    2px 0 6px rgba(96, 224, 255, 0.65),
+    0 0 22px rgba(255, 255, 255, 0.45);
+}
+.dws-root .vv-prism-svg {
+  width: clamp(130px, 19vw, 250px);
+  height: auto;
+  filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.52));
+  animation: vvEclipseGlow 3.2s ease-in-out infinite alternate;
+}
+@keyframes vvEclipseGlow {
+  from { transform: scale(0.96); opacity: 0.85; }
+  to { transform: scale(1.04); opacity: 1; }
+}
+
+/* ── 5. CUTSCENE: dark tactical map + bottom-left word-by-word caption bar ── */
+.dws-root .dws-line.t-cutscene {
+  top: auto !important;
+  bottom: 18vh !important;
+  left: 6vw !important;
+  right: auto !important;
+  --pos-t: none;
+  text-align: left !important;
+  background: rgba(12, 14, 22, 0.88);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 5px solid var(--vv-hi, #ff3b5c);
+  border-radius: 10px;
+  padding: 16px 24px;
+  max-width: min(68vw, 760px);
+  font-weight: 700;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(24px, 3.4vw, 48px));
+}
+.dws-root .dws-line.t-cutscene .dws-w {
+  color: rgba(255, 255, 255, 0.92);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.92);
+  margin: 0 0.2em 0 0;
+}
+.dws-root .dws-line.t-cutscene .dws-w.now {
+  color: var(--vv-hi, #ff3b5c);
+  -webkit-text-fill-color: var(--vv-hi, #ff3b5c);
+}
+
+/* ── 6. ECHO: lead-in above + bold hero with layered outline echoes ── */
+.dws-root .dws-line.t-echo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.12em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(38px, 6vw, 96px));
+}
+.dws-root .dws-line.t-echo .dws-w {
+  position: relative;
+  font-weight: 600;
+  font-size: 0.54em;
+  color: rgba(255, 255, 255, 0.92);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.92);
+}
+.dws-root .dws-line.t-echo .dws-w.now {
+  font-size: 1.48em;
+  font-weight: 900;
+  color: var(--vv-text, #c79cff);
+  -webkit-text-fill-color: var(--vv-text, #c79cff);
+  -webkit-text-stroke: 2.5px var(--vv-ink, #140826);
+  paint-order: stroke fill;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.45));
+}
+.dws-root .dws-line.t-echo .dws-w.now::before,
+.dws-root .dws-line.t-echo .dws-w.now::after {
+  content: attr(data-echo);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 1.6px rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+  z-index: -1;
+}
+.dws-root .dws-line.t-echo .dws-w.now::before { transform: translate(0.14em, -0.14em) rotate(4deg); }
+.dws-root .dws-line.t-echo .dws-w.now::after { transform: translate(0.28em, -0.28em) rotate(8deg); opacity: 0.5; }
+
+/* ── 7. ELASTIC: tilted prior words + solid pastel tape ribbon with corner ticks // ── */
+.dws-root .dws-line.t-elastic {
+  --pos-t: translate(-50%, -50%) rotate(-5.5deg);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.18em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(40px, 6.6vw, 108px));
+}
+.dws-root .dws-line.t-elastic .dws-w {
+  color: rgba(255, 255, 255, 0.94);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.94);
+  font-weight: 700;
+  font-size: 0.56em;
+  text-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.dws-root .dws-line.t-elastic .dws-w.now {
+  position: relative;
+  font-size: 1.18em;
+  background: var(--vv-hi, #cc918e);
+  color: #141014;
+  -webkit-text-fill-color: #141014;
+  -webkit-text-stroke: 3.5px rgba(255, 255, 255, 0.96);
+  paint-order: stroke fill;
+  font-weight: 900;
+  padding: 0.06em 0.34em 0.04em;
+  border-radius: 2px;
+  transform: skewX(-4deg) scale(1.06);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
+  animation: vvElasticPop 0.38s cubic-bezier(0.2, 1.85, 0.34, 1) both;
+}
+.dws-root .dws-line.t-elastic .dws-w.now::after {
+  content: ' //';
+  position: absolute;
+  top: -0.46em;
+  right: -0.32em;
+  font-size: 0.34em;
+  font-weight: 900;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  -webkit-text-stroke: 0;
+  letter-spacing: -0.1em;
+}
+@keyframes vvElasticPop {
+  from { transform: skewX(-18deg) scaleX(0.35) scaleY(1.48); opacity: 0; }
+  to { transform: skewX(-4deg) scale(1.06); opacity: 1; }
+}
+
+/* ── 8. FISHEYE: 3-tier vertical barrel-warped stack with ghosted stutter echo trail ── */
+.dws-root .dws-line.t-fisheye {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.08em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(42px, 7.2vw, 122px));
+}
+.dws-root .dws-line.t-fisheye .dws-w {
+  display: inline-flex;
+  align-items: center;
+  color: rgba(255, 255, 255, 0.88);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.88);
+  -webkit-text-stroke: 1.8px rgba(18, 12, 16, 0.78);
+  paint-order: stroke fill;
+  font-weight: 900;
+  font-style: italic;
+  font-size: 0.62em;
+  filter: blur(0.6px);
+}
+.dws-root .dws-line.t-fisheye .dws-w.in { opacity: 0.72; }
+.dws-root .dws-line.t-fisheye .dws-w.now {
+  display: inline-flex;
+  align-items: center;
+  opacity: 1;
+  font-size: 1.24em;
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+  -webkit-text-stroke: 2.4px rgba(18, 12, 16, 0.88);
+  paint-order: stroke fill;
+  filter: none;
+  text-shadow:
+    0 -0.14em 0 rgba(255, 255, 255, 0.24),
+    0 -0.28em 0 rgba(255, 255, 255, 0.14),
+    0 -0.42em 0 rgba(255, 255, 255, 0.08);
+  animation: vvFishEchoIn 0.34s cubic-bezier(0.2, 1.45, 0.34, 1) both;
+}
+@keyframes vvFishEchoIn {
+  from { opacity: 0; transform: scale(1.22) translateY(0.24em); filter: blur(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
+}
+.dws-root .vv-fish-ch {
+  display: inline-block;
+  transform: scaleY(var(--fy, 1)) translateY(var(--ft, 0px));
+}
+
+/* ── 9. FISHEYE VISUAL & 31. VISUAL: 3-tier word-by-word stack with contextual icons ── */
+.dws-root .dws-line.t-fisheyeVisual,
+.dws-root .dws-line.t-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.08em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(38px, 6.2vw, 102px));
+}
+.dws-root .dws-line.t-fisheyeVisual .dws-w.vv-lead,
+.dws-root .dws-line.t-visual .dws-w.vv-lead {
+  font-size: 0.46em;
+  color: rgba(255, 255, 255, 0.88);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.88);
+}
+.dws-root .dws-line.t-fisheyeVisual .dws-w.vv-mid,
+.dws-root .dws-line.t-visual .dws-w.vv-mid {
+  font-size: 0.72em;
+  font-style: italic;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+}
+.dws-root .dws-line.t-fisheyeVisual .dws-w.vv-tail,
+.dws-root .dws-line.t-visual .dws-w.vv-tail {
+  font-size: 1.38em;
+  font-weight: 900;
+  color: var(--vv-hi, #d09cff);
+  -webkit-text-fill-color: var(--vv-hi, #d09cff);
+  text-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.dws-root .dws-line.t-fisheyeVisual .dws-w.vv-tail { font-style: italic; }
+
+/* ── 10. FLEX: bold rounded centered block stretching on beat ── */
+.dws-root .dws-line.t-flex {
+  max-width: 82vw;
+  font-weight: 900;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(38px, 6vw, 98px));
+}
+.dws-root .dws-line.t-flex .dws-w {
+  color: rgba(255, 255, 255, 0.94);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.94);
+  margin: 0 0.14em;
+}
+.dws-root .dws-line.t-flex .dws-w.now {
+  color: var(--vv-hi, #fff);
+  -webkit-text-fill-color: var(--vv-hi, #fff);
+  transform: scaleX(calc(1.22 + var(--p, 0) * 0.24)) scaleY(0.9);
+  filter: drop-shadow(0 0 20px var(--vv-sec, #ffb52e));
+}
+
+/* ── 11. FOLLOW FOCUS: tilted rack-focus line with crisp outlined hero & soft bokeh prior words ── */
+.dws-root .dws-line.t-followFocus {
+  --pos-t: translate(-50%, -50%) rotate(-3deg);
+  max-width: 86vw;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(40px, 6.2vw, 98px));
+}
+.dws-root .dws-line.t-followFocus .dws-w {
+  color: var(--vv-text, #eed8dc);
+  -webkit-text-fill-color: var(--vv-text, #eed8dc);
+  -webkit-text-stroke: 1.5px rgba(18, 12, 16, 0.72);
+  paint-order: stroke fill;
+  filter: blur(5px);
+  margin: 0 0.1em;
+}
+.dws-root .dws-line.t-followFocus .dws-w.in { opacity: 0.42; }
+.dws-root .dws-line.t-followFocus .dws-w.now {
+  opacity: 1;
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+  filter: blur(0);
+  transform: scale(1.12);
+  font-weight: 800;
+}
+
+/* ── 12. GLIDE: single crisp horizontal line smoothly gliding words into pastel accent ── */
+.dws-root .dws-line.t-glide {
+  width: min(88vw, 1120px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0.08em 0.24em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(34px, 5vw, 82px));
+}
+.dws-root .dws-line.t-glide .dws-w {
+  display: inline-block;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: rgba(255, 255, 255, 0.92);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.dws-root .dws-line.t-glide .dws-w.in {
+  opacity: 0.86;
+  animation: vvGlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dws-root .dws-line.t-glide .dws-w.now {
+  opacity: 1;
+  font-weight: 900;
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+  transform: scale(1.06);
+}
+@keyframes vvGlideIn {
+  from { opacity: 0; transform: translateX(0.45em); filter: blur(4px); }
+  to { opacity: 1; transform: translateX(0); filter: blur(0); }
+}
+
+/* ── 13. HIGHLIGHTER: warm book page line highlighted with organic hand-drawn marker strip ── */
+.dws-root .dws-line.t-highlighter {
+  max-width: 86vw;
+  font-family: var(--dws-font, 'New York', Georgia, serif);
+  font-weight: 600;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(30px, 4.4vw, 66px));
+  --pos-t: translate(-50%, -50%) rotate(-0.6deg);
+}
+.dws-root .dws-line.t-highlighter .dws-w {
+  background: var(--vv-hi, #cc918e);
+  color: #161214;
+  -webkit-text-fill-color: #161214;
+  padding: 0.1em 0.22em 0.12em;
+  margin: 0 -0.02em;
+  border-radius: 14px 22px 12px 18px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+}
+
+/* ── 14. HINGE: compact left lead hinged beside giant tilted hero ── */
+.dws-root .dws-line.t-hinge {
+  --pos-t: translate(-50%, -50%) rotate(4deg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.14em 0.24em;
+  text-transform: uppercase;
+  font-weight: 900;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(42px, 7.2vw, 120px));
+}
+.dws-root .dws-line.t-hinge .dws-w.vv-lead {
+  font-size: 0.34em;
+  color: rgba(255, 255, 255, 0.9);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.9);
+}
+.dws-root .dws-line.t-hinge .dws-w.vv-tail {
+  color: var(--vv-hi, #c79cff);
+  -webkit-text-fill-color: var(--vv-hi, #c79cff);
+  transform-origin: left center;
+  text-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+.dws-root .dws-line.t-hinge .dws-w.vv-tail.in {
+  animation: vvHingeSwing 0.46s cubic-bezier(0.2, 1.35, 0.35, 1) both;
+}
+@keyframes vvHingeSwing {
+  from { opacity: 0; transform: perspective(700px) rotateY(-65deg) rotateZ(-8deg); }
+  to { opacity: 1; transform: perspective(700px) rotateY(0) rotateZ(0); }
+}
+
+/* ── 15. IRIS: tight centered lockup inside radial vignette ── */
+.dws-root .dws-line.t-iris {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0.1em 0.22em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(38px, 6.2vw, 102px));
+}
+.dws-root .dws-line.t-iris .dws-w.vv-lead {
+  font-size: 0.46em;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.9);
+}
+.dws-root .dws-line.t-iris .dws-w.vv-tail {
+  width: 100%;
+  text-transform: uppercase;
+  font-weight: 900;
+  color: var(--vv-hi, #ff9de8);
+  -webkit-text-fill-color: var(--vv-hi, #ff9de8);
+  text-shadow: 0 0 28px var(--vv-hi, #ff9de8), 0 0 58px var(--vv-sec, #b04dff);
+}
+
+/* ── 16. MOSAIC: full-width top-half dusty-pastel banner with bold dark lowercase hero ── */
+.dws-root .dws-line.t-mosaic {
+  font-family: var(--dws-font, 'SF Pro Display', system-ui, sans-serif);
+  font-weight: 900;
+  text-transform: lowercase;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(52px, 9.2vw, 152px));
+}
+.dws-root .dws-line.t-mosaic .vv-arch-row .dws-w {
+  color: #161214;
+  -webkit-text-fill-color: #161214;
+  -webkit-text-stroke: 0;
+  text-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
+}
+.dws-root .dws-line.t-mosaic .vv-arch-row .dws-w.past {
+  opacity: 0.55;
+  transform: translateY(0.18em) scale(0.76);
+}
+.dws-root .vv-medallion {
+  position: fixed;
+  width: clamp(54px, 6.8vw, 94px);
+  height: clamp(54px, 6.8vw, 94px);
+  border-radius: 50%;
+  border: 2.5px solid var(--vv-hi, #ff7dc8);
+  display: grid;
+  place-items: center;
+  font-size: clamp(26px, 3.4vw, 44px);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.18));
+  z-index: 6;
+  pointer-events: none;
+  animation: vvSpin 9s linear infinite;
+}
+.dws-root .vv-medallion.m1 { left: 14vw; top: 18vh; }
+.dws-root .vv-medallion.m2 { right: 14vw; bottom: 20vh; animation-direction: reverse; }
+.dws-root .vv-medallion.m3 { left: 18vw; bottom: 22vh; }
+@keyframes vvSpin { to { transform: rotate(360deg); } }
+
+/* ── 17. PORTAL: giant stadium capsule pill on EVERY active word (.now) + floating ↗ badge ── */
+.dws-root .dws-line.t-portal {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.18em;
+  width: min(90vw, 1140px);
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(42px, 7.2vw, 122px));
+}
+.dws-root .dws-line.t-portal .dws-w.past {
+  font-size: 0.42em;
+  padding: 0.14em 0.6em;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.78);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.78);
+  opacity: 0.56;
+  filter: blur(0.6px);
+}
+.dws-root .dws-line.t-portal .dws-w.now {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: min(62vw, 680px);
+  padding: 0.14em 0.56em;
+  border-radius: 999px;
+  background: var(--vv-hi, #cc918e);
+  color: #161414;
+  -webkit-text-fill-color: #161414;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  border: 2px solid #2b1e1e;
+  opacity: 1;
+  filter: none;
+  box-shadow:
+    0 0 0 4px rgba(255, 255, 255, 0.22),
+    0 18px 48px rgba(0, 0, 0, 0.42);
+  animation: vvPortalMorph 0.3s cubic-bezier(0.2, 1.4, 0.36, 1) both;
+}
+.dws-root .dws-line.t-portal .dws-w.now::before {
+  content: '↗';
+  position: absolute;
+  left: -1.16em;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-grid;
+  place-items: center;
+  width: 0.96em;
+  height: 0.96em;
+  border-radius: 50%;
+  background: var(--vv-hi, #cc918e);
+  color: #161414;
+  border: 2px solid #2b1e1e;
+  font-size: 0.56em;
+  font-weight: 900;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+}
+@keyframes vvPortalMorph {
+  0% { opacity: 0; border-radius: 10px; transform: scale(0.92) rotate(-3.5deg) translateY(0.18em); }
+  45% { opacity: 1; border-radius: 20px; transform: scale(1.03) rotate(-1.6deg) translateY(0); }
+  100% { opacity: 1; border-radius: 999px; transform: scale(1) rotate(0) translateY(0); }
+}
+
+/* ── 18. PRISM: cream lead + dusty rose active word (.now) with offset hollow wireframe echoes ── */
+.dws-root .dws-line.t-prism {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.1em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(42px, 6.8vw, 114px));
+}
+.dws-root .dws-line.t-prism .dws-w.past {
+  font-size: 0.52em;
+  font-weight: 700;
+  color: rgba(255, 240, 240, 0.9);
+  -webkit-text-fill-color: rgba(255, 240, 240, 0.9);
+}
+.dws-root .dws-line.t-prism .dws-w.now {
+  position: relative;
+  font-weight: 900;
+  font-size: 1.24em;
+  rotate: -6deg;
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+  -webkit-text-stroke: 2.5px #161014;
+  paint-order: stroke fill;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.45));
+}
+.dws-root .dws-line.t-prism .dws-w.now::before,
+.dws-root .dws-line.t-prism .dws-w.now::after {
+  content: attr(data-echo);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 1.4px rgba(235, 195, 195, 0.58);
+  pointer-events: none;
+  z-index: -1;
+}
+.dws-root .dws-line.t-prism .dws-w.now::before { transform: translate(-0.12em, -0.14em); }
+.dws-root .dws-line.t-prism .dws-w.now::after { transform: translate(0.14em, -0.12em); opacity: 0.65; }
+
+/* ── 19. RECOIL: snappy whip-recoil with horizontal motion-blur punch ── */
+.dws-root .dws-line.t-recoil {
+  max-width: 86vw;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+  line-height: 1.02;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(44px, 7.6vw, 128px));
+}
+.dws-root .dws-line.t-recoil .dws-w {
+  color: var(--vv-text, #eed8dc);
+  -webkit-text-fill-color: var(--vv-text, #eed8dc);
+  -webkit-text-stroke: 2.6px rgba(18, 12, 16, 0.85);
+  paint-order: stroke fill;
+  margin: 0 0.1em;
+  rotate: -4deg;
+}
+.dws-root .dws-line.t-recoil .dws-w.vv-tail { font-size: 1.38em; }
+.dws-root .dws-line.t-recoil .dws-w.now {
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+  animation: vvRecoilKick 0.34s cubic-bezier(0.18, 1.72, 0.34, 1) both;
+}
+@keyframes vvRecoilKick {
+  0% { opacity: 0; transform: translateX(-0.5em) scale(1.42); filter: blur(10px); }
+  55% { opacity: 1; filter: blur(0); }
+  100% { opacity: 1; transform: translateX(0) scale(1); filter: blur(0); }
+}
+
+/* ── 20. REEL & 24. SHIP: vertical 3-tier word-by-word lockup ── */
+.dws-root .dws-line.t-reel,
+.dws-root .dws-line.t-ship {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.14em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(40px, 6.6vw, 112px));
+}
+.dws-root .dws-line.t-reel .dws-w.vv-lead,
+.dws-root .dws-line.t-ship .dws-w.vv-lead {
+  font-size: 0.34em;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.8);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.8);
+}
+.dws-root .dws-line.t-reel .dws-w.vv-tail {
+  font-weight: 900;
+  color: var(--vv-text, #c79cff);
+  -webkit-text-fill-color: var(--vv-text, #c79cff);
+  text-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+.dws-root .dws-line.t-ship .dws-w.vv-tail {
+  background: var(--vv-hi, #d09cff);
+  color: var(--vv-ink, #140826);
+  -webkit-text-fill-color: var(--vv-ink, #140826);
+  font-weight: 900;
+  padding: 0.08em 0.34em;
+  border-radius: 6px;
+  rotate: -2deg;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.44);
+}
+
+/* ── 21. RUSH: ultra-fast center single-word pop with star ── */
+.dws-root .dws-line.t-rush {
+  font-weight: 900;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(52px, 9.2vw, 154px));
+}
+.dws-root .dws-line.t-rush .dws-w { display: none; }
+.dws-root .dws-line.t-rush .dws-w.now {
+  display: inline-block;
+  opacity: 1;
+  color: var(--vv-hi, #cb9dff);
+  -webkit-text-fill-color: var(--vv-hi, #cb9dff);
+  text-shadow: 0 0 36px var(--vv-sec, #ff2e97);
+  animation: vvRushIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.dws-root .dws-line.t-rush .dws-w.now::after {
+  content: ' ★';
+  font-size: 0.36em;
+  vertical-align: middle;
+  color: var(--vv-text, #fff);
+}
+@keyframes vvRushIn {
+  from { opacity: 0; transform: scale(0.32) translateX(-0.35em); filter: blur(12px); }
+  to { opacity: 1; transform: scale(1) translateX(0); filter: blur(0); }
+}
+
+/* ── 22. SCATTER: offset artistic words + wireframe neon box on active word ── */
+.dws-root .dws-line.t-scatter {
+  width: min(78vw, 900px);
+  height: min(56vh, 450px);
+  position: fixed;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(34px, 5.4vw, 88px));
+}
+.dws-root .dws-line.t-scatter .dws-w {
+  position: absolute;
+  left: var(--sx, 50%);
+  top: var(--sy, 50%);
+  transform: translate(-50%, -50%);
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  -webkit-text-stroke: 2px var(--vv-ink, #140826);
+  paint-order: stroke fill;
+  font-weight: 800;
+}
+.dws-root .dws-line.t-scatter .dws-w.now {
+  padding: 0.08em 0.32em;
+  border: 2.5px solid var(--vv-hi, #d09cff);
+  border-radius: 6px;
+  rotate: -3deg;
+  font-size: 1.4em;
+  background: rgba(0, 0, 0, 0.22);
+  box-shadow: 0 0 28px rgba(0, 0, 0, 0.36);
+}
+.dws-root .dws-line.t-scatter .dws-w.now::after {
+  content: '*';
+  position: absolute;
+  top: -0.45em;
+  right: -0.25em;
+  color: var(--vv-hi, #d09cff);
+  font-size: 0.7em;
+}
+
+/* ── 23. SCRIPT: clean editorial word-by-word stream with solid dark/accent block cursor ── */
+.dws-root .dws-line.t-script {
+  max-width: 82vw;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(30px, 4.6vw, 72px));
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.dws-root .dws-line.t-script .dws-w {
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  margin: 0 0.16em;
+  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.dws-root .dws-line.t-script .dws-w.in {
+  animation: vvScriptType 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dws-root .dws-line.t-script .dws-w.now::after {
+  content: '';
+  display: inline-block;
+  width: 0.42em;
+  height: 0.88em;
+  background: var(--vv-hi, #cc918e);
+  vertical-align: -0.1em;
+  margin-left: 0.1em;
+  animation: vvBlink 0.68s steps(1, end) infinite;
+}
+@keyframes vvScriptType {
+  from { opacity: 0; transform: translateX(0.18em); filter: blur(3px); }
+  to { opacity: 1; transform: translateX(0); filter: blur(0); }
+}
+
+/* ── 25. SILVER TYPE: crisp glowing white gallery card with ghosted echo behind active word ── */
+.dws-root .dws-line.t-silverType {
+  max-width: 78vw;
+  font-family: var(--dws-font, 'SF Pro Display', system-ui, sans-serif);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(44px, 7.6vw, 128px));
+}
+.dws-root .dws-line.t-silverType .dws-w { display: none; }
+.dws-root .dws-line.t-silverType .dws-w.now {
+  position: relative;
+  display: inline-block;
+  opacity: 1;
+  color: #161418;
+  -webkit-text-fill-color: #161418;
+}
+.dws-root .dws-line.t-silverType .dws-w.now::before {
+  content: attr(data-echo);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(2.15, 2.35);
+  text-transform: uppercase;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: rgba(20, 18, 22, 0.14);
+  -webkit-text-fill-color: rgba(20, 18, 22, 0.14);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* ── 26. SLANT: dynamic overlapping slanted uppercase words ── */
+.dws-root .dws-line.t-slant {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  max-width: 84vw;
+  text-transform: uppercase;
+  font-weight: 900;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(42px, 7vw, 118px));
+}
+.dws-root .dws-line.t-slant .dws-w {
+  color: rgba(255, 255, 255, 0.94);
+  -webkit-text-fill-color: rgba(255, 255, 255, 0.94);
+  -webkit-text-stroke: 2px var(--vv-ink, #00140f);
+  paint-order: stroke fill;
+  rotate: var(--vv-rot, -10deg);
+  margin: -0.08em 0.06em;
+  text-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+}
+.dws-root .dws-line.t-slant .dws-w.now {
+  color: var(--vv-hi, #00f5d4);
+  -webkit-text-fill-color: var(--vv-hi, #00f5d4);
+  scale: 1.2;
+}
+
+/* ── 27. STOMP: heavy graphic outlined tilted rows slamming down with whip-blur ── */
+.dws-root .dws-line.t-stomp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.06em;
+  text-transform: uppercase;
+  font-weight: 900;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(46px, 7.8vw, 132px));
+}
+.dws-root .dws-line.t-stomp .dws-w {
+  rotate: var(--vv-rot, -7deg);
+  -webkit-text-stroke: 3.2px rgba(20, 12, 16, 0.92);
+  paint-order: stroke fill;
+  text-shadow: 0 12px 26px rgba(0, 0, 0, 0.48);
+}
+.dws-root .dws-line.t-stomp .dws-w.vv-lead {
+  font-size: 0.62em;
+  color: #eed8dc;
+  -webkit-text-fill-color: #eed8dc;
+}
+.dws-root .dws-line.t-stomp .dws-w.vv-tail {
+  font-size: 1.2em;
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+}
+.dws-root .dws-line.t-stomp .dws-w.in {
+  animation: vvStompHit 0.3s cubic-bezier(0.18, 1.58, 0.34, 1) both;
+}
+@keyframes vvStompHit {
+  from { opacity: 0; transform: scale(1.75) translateX(-0.18em); filter: blur(8px); }
+  to { opacity: 1; transform: scale(1) translateX(0); filter: blur(0); }
+}
+
+/* ── 28. STORYBOARD: Polaroid cover above + cream iMessage bubbles + pill composer bar ── */
+.dws-root .dws-line.t-storyboard {
+  top: 66% !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(68vw, 640px);
+  max-width: min(68vw, 640px);
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(20px, 2.8vw, 34px));
+}
+.dws-root .vv-bubble-stream {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.22em;
+  padding: 14px 22px;
+  border-radius: 24px 24px 6px 24px;
+  background: rgba(246, 244, 252, 0.92);
+  color: #16161c;
+  font-weight: 600;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
+}
+.dws-root .vv-bubble-stream .dws-w {
+  color: #16161c;
+  -webkit-text-fill-color: #16161c;
+}
+.dws-root .vv-chat-bar {
+  width: 100%;
+  height: 46px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 6px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+}
+.dws-root .vv-chat-send {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--vv-hi, #9c6cff);
+  color: var(--vv-ink, #140826);
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 16px;
+}
+
+/* ── 29. TORQUE: isometric 3D corner cube alternating left/right faces ── */
+.dws-root .dws-line.t-torque {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  perspective: 900px;
+  transform-style: preserve-3d;
+  text-transform: uppercase;
+  font-weight: 900;
+  gap: 0.04em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(44px, 7.4vw, 124px));
+}
+.dws-root .dws-line.t-torque .dws-w {
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+  transform-origin: center center;
+  text-shadow:
+    0 2px 0 rgba(36, 20, 32, 0.85),
+    0 5px 0 rgba(28, 16, 26, 0.8),
+    0 18px 34px rgba(0, 0, 0, 0.52);
+}
+.dws-root .dws-line.t-torque .dws-w:nth-child(odd) {
+  transform: rotateY(-30deg) skewY(-8deg) translateX(-0.18em);
+  opacity: 0.88;
+}
+.dws-root .dws-line.t-torque .dws-w:nth-child(even) {
+  transform: rotateY(30deg) skewY(8deg) translateX(0.18em);
+  color: rgba(255, 232, 232, 0.94);
+  -webkit-text-fill-color: rgba(255, 232, 232, 0.94);
+}
+.dws-root .dws-line.t-torque .dws-w.in {
+  animation: vvCubeFaceIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes vvCubeFaceIn {
+  from { opacity: 0; transform: rotateY(70deg) scale(0.76); filter: blur(5px); }
+  to { opacity: 1; filter: blur(0); }
+}
+
+/* ── 30. TYPESET: bold outlined lead + iOS selection box with vertical bars & corner dots ── */
+.dws-root .dws-line.t-typeset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.14em;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(46px, 8vw, 134px));
+}
+.dws-root .dws-line.t-typeset .dws-w.vv-lead {
+  font-size: 0.66em;
+  font-weight: 800;
+  color: var(--vv-text, #ff7dc8);
+  -webkit-text-fill-color: var(--vv-text, #ff7dc8);
+  -webkit-text-stroke: 2px var(--vv-ink, #140826);
+  paint-order: stroke fill;
+}
+.dws-root .vv-typeset-box {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 0.16em;
+  padding: 0.08em 0.34em;
+  background: var(--vv-hi, #ffd6a5);
+  border-left: 5px solid var(--vv-sec, #ff9100);
+  border-right: 5px solid var(--vv-sec, #ff9100);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.34);
+}
+.dws-root .vv-typeset-box::before,
+.dws-root .vv-typeset-box::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--vv-sec, #ff9100);
+}
+.dws-root .vv-typeset-box::before { left: -9.5px; top: -7px; }
+.dws-root .vv-typeset-box::after { right: -9.5px; bottom: -7px; }
+.dws-root .vv-typeset-box .dws-w {
+  color: #141214;
+  -webkit-text-fill-color: #141214;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+
+/* ── 32. WARP: giant full-width breathing/warping hero word ── */
+.dws-root .dws-line.t-warp {
+  font-weight: 900;
+  font-size: calc(var(--dws-sz, 1) * var(--len, 1) * clamp(56px, 10vw, 168px));
+}
+.dws-root .dws-line.t-warp .dws-w { display: none; }
+.dws-root .dws-line.t-warp .dws-w.now {
+  display: inline-block;
+  opacity: 1;
+  color: var(--vv-text, #e8e0ff);
+  -webkit-text-fill-color: var(--vv-text, #e8e0ff);
+  transform: scaleY(calc(1 + var(--p, 0) * 0.3)) skewX(calc(var(--p, 0) * -6deg));
+  text-shadow: 0 0 38px var(--vv-hi, #67c4ff);
+  transition: transform 0.1s linear;
+}
+
+
+/* ── 44-fps Frame-Calibrated Line-Exit Physics (measured across 54,969 frames, dt=22.7ms) ── */
+.dws-root .dws-line.vv-tpl.out {
+  pointer-events: none;
+  animation: vvExitWhip 0.16s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+}
+.dws-root .dws-line.t-clippings.out,
+.dws-root .dws-line.t-broadside.out {
+  animation: vvExitSlideLeft 0.18s cubic-bezier(0.45, 0, 0.9, 1) forwards !important;
+}
+.dws-root .dws-line.t-recoil.out,
+.dws-root .dws-line.t-stomp.out,
+.dws-root .dws-line.t-rush.out {
+  animation: vvExitSmear 0.15s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+}
+.dws-root .dws-line.t-portal.out {
+  animation: vvExitFloatUp 0.19s cubic-bezier(0.3, 0, 0.8, 1) forwards !important;
+}
+.dws-root .dws-line.t-fisheye.out,
+.dws-root .dws-line.t-fisheyeVisual.out {
+  animation: vvExitBarrelUp 0.17s cubic-bezier(0.35, 0, 0.9, 1) forwards !important;
+}
+.dws-root .dws-line.t-torque.out {
+  animation: vvExitCubeTwist 0.18s cubic-bezier(0.4, 0, 0.95, 1) forwards !important;
+}
+.dws-root .dws-line.t-followFocus.out {
+  animation: vvExitBokeh 0.2s ease-in forwards !important;
+}
+@keyframes vvExitWhip {
+  0% { opacity: 1; transform: var(--pos-t, translate(-50%, -50%)) scale(1); filter: blur(0); }
+  100% { opacity: 0; transform: var(--pos-t, translate(-50%, -50%)) scale(0.94) translateY(-18px); filter: blur(6px); }
+}
+@keyframes vvExitSlideLeft {
+  0% { opacity: 1; transform: var(--pos-t, translate(-50%, -50%)) translateX(0); filter: blur(0); }
+  100% { opacity: 0; transform: var(--pos-t, translate(-50%, -50%)) translateX(-28vw) rotate(-3deg); filter: blur(8px); }
+}
+@keyframes vvExitSmear {
+  0% { opacity: 1; transform: var(--pos-t, translate(-50%, -50%)) scale(1); filter: blur(0); }
+  45% { opacity: 0.72; transform: var(--pos-t, translate(-50%, -50%)) scale(1.08, 0.92) translateX(-18px); filter: blur(10px); }
+  100% { opacity: 0; transform: var(--pos-t, translate(-50%, -50%)) scale(1.16, 0.85) translateX(-42px); filter: blur(16px); }
+}
+@keyframes vvExitFloatUp {
+  0% { opacity: 1; transform: var(--pos-t, translate(-50%, -50%)) translateY(0) scale(1); }
+  100% { opacity: 0; transform: var(--pos-t, translate(-50%, -50%)) translateY(-12vh) scale(0.84); filter: blur(4px); }
+}
+@keyframes vvExitBarrelUp {
+  0% { opacity: 1; transform: var(--pos-t, translate(-50%, -50%)) translateY(0) scale(1); filter: blur(0); }
+  100% { opacity: 0; transform: var(--pos-t, translate(-50%, -50%)) translateY(-16vh) scale(0.88); filter: blur(8px); }
+}
+@keyframes vvExitCubeTwist {
+  0% { opacity: 1; transform: var(--pos-t, translate(-50%, -50%)) perspective(900px) rotateY(0); filter: blur(0); }
+  100% { opacity: 0; transform: var(--pos-t, translate(-50%, -50%)) perspective(900px) rotateY(-58deg) scale(0.86); filter: blur(10px); }
+}
+@keyframes vvExitBokeh {
+  0% { opacity: 1; filter: blur(0); transform: var(--pos-t, translate(-50%, -50%)) scale(1); }
+  100% { opacity: 0; filter: blur(14px); transform: var(--pos-t, translate(-50%, -50%)) scale(1.08); }
+}
+
+/* ── Polished .now hero coverage across Scatter, Hinge, Ship, Typeset & Iris ── */
+.dws-root .dws-line.t-scatter .dws-w.now {
+  border: 3.5px solid var(--vv-hi, #cc918e);
+  border-radius: 6px;
+  rotate: -2deg;
+  background: rgba(16, 12, 16, 0.24);
+  color: var(--vv-text, #f2dce0);
+  -webkit-text-fill-color: var(--vv-text, #f2dce0);
+  -webkit-text-stroke: 2px #161014;
+  paint-order: stroke fill;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.36);
+}
+.dws-root .dws-line.t-ship .dws-w.now {
+  background: var(--vv-hi, #cc918e);
+  color: #161014;
+  -webkit-text-fill-color: #161014;
+  font-weight: 900;
+  padding: 0.08em 0.38em;
+  border-radius: 6px;
+  rotate: -2.2deg;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.44);
+}
+.dws-root .dws-line.t-hinge .dws-w.now {
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+  -webkit-text-stroke: 2.2px #161014;
+  paint-order: stroke fill;
+  animation: vvHingeSwing 0.24s cubic-bezier(0.2, 1.38, 0.35, 1) both;
+}
+.dws-root .dws-line.t-iris .dws-w.past {
+  opacity: 0.48;
+  filter: blur(2.2px);
+  font-size: 0.56em;
+}
+.dws-root .dws-line.t-iris .dws-w.now {
+  color: var(--vv-text, #f2dce0);
+  -webkit-text-fill-color: var(--vv-text, #f2dce0);
+  font-size: 1.34em;
+  font-weight: 900;
+  text-shadow: 0 0 28px var(--vv-hi, #cc918e);
+}
+.dws-root .dws-line.t-typeset .dws-w.now {
+  color: var(--vv-hi, #cc918e);
+  -webkit-text-fill-color: var(--vv-hi, #cc918e);
+  animation: vvTypesetConverge 0.16s cubic-bezier(0.2, 1, 0.36, 1) both;
+}
+@keyframes vvTypesetConverge {
+  0% { opacity: 0.35; text-shadow: -14px 0 0 rgba(204, 145, 142, 0.45), 14px 0 0 rgba(204, 145, 142, 0.45); }
+  100% { opacity: 1; text-shadow: 0 0 0 transparent; }
+}

@@ -1,3 +1,5 @@
+import { STAGE_FONTS, STAGE_PALETTES, STAGE_TEMPLATES, LEGACY_STAGE_MODES } from './stageTemplates';
+
 export type AddonId =
   | 'drainwave'
   | 'betterinfo'
@@ -121,6 +123,16 @@ export const DEFAULT_ADDONS_CONFIG: AddonsConfig = {
     stageEnabled: true,
     controls: true,
     stageLayout: 'crt',
+    stageStylePool: 'all',
+    stageAutoMode: 'smart',
+    stageTheme: 'adaptive',
+    stageFont: 'auto',
+    stageMotionBlur: true,
+    stageStickers: true,
+    stageGrain: true,
+    stageAutoRotate: false,
+    stageRotateEvery: 'smart',
+    stagePinnedTemplates: [],
     liveCamera: true,
     stageProgress: true,
     sceneBlur: 4,
@@ -383,6 +395,55 @@ export const ADDONS_META: AddonMeta[] = [
               { value: 'visualizer', label: 'Чистый визуализатор' },
             ],
           },
+          {
+            id: 'stageStylePool',
+            name: 'Набор стилей',
+            type: 'select',
+            options: [
+              { value: 'classic', label: 'Только старые (Volna)' },
+              { value: 'studio', label: 'Только новые 29 (Студия)' },
+              { value: 'all', label: 'Все стили вместе' },
+            ],
+          },
+          {
+            id: 'stageAutoMode',
+            name: 'Авторежим переключения',
+            type: 'select',
+            options: [
+              { value: 'off', label: 'Выкл (один выбранный)' },
+              { value: 'smart', label: 'Умный (под энергию строки)' },
+              { value: 'pinned', label: 'Только закреплённые (пины)' },
+            ],
+          },
+          { id: 'stageGrain', name: 'Плёночное зерно (Grain)', type: 'boolean' },
+          {
+            id: 'stageTheme',
+            name: 'Палитра сцены',
+            type: 'select',
+            options: [
+              { value: 'adaptive', label: 'Адаптивная (под обложку)' },
+              ...STAGE_PALETTES.map((p) => ({ value: p.id, label: p.name })),
+            ],
+          },
+          {
+            id: 'stageFont',
+            name: 'Шрифт сцены',
+            type: 'select',
+            options: STAGE_FONTS.map((f) => ({ value: f.id, label: f.label })),
+          },
+          {
+            id: 'stageRotateEvery',
+            name: 'Частота автосмены',
+            type: 'select',
+            options: [
+              { value: 'smart', label: 'Умно по секциям песни' },
+              { value: '4lines', label: 'Каждые 4 строки' },
+              { value: '8lines', label: 'Каждые 8 строк' },
+              { value: 'track', label: 'Каждый трек' },
+            ],
+          },
+          { id: 'stageMotionBlur', name: 'Размытие движения (Motion Blur)', type: 'boolean' },
+          { id: 'stageStickers', name: 'Контекстные стикеры и иконки к словам', type: 'boolean' },
           { id: 'liveCamera', name: 'Живая камера и световые дропы', type: 'boolean' },
           { id: 'stageProgress', name: 'Полоса прогресса и время в сцене', type: 'boolean' },
         ],
@@ -398,6 +459,7 @@ export const ADDONS_META: AddonMeta[] = [
             options: [
               { value: 'video', label: 'Видео трека' },
               { value: 'cover', label: 'Обложка трека' },
+              { value: 'palette', label: 'Градиент палитры' },
             ],
           },
           { id: 'sceneBlur', name: 'Размытие фона сцены', type: 'slider', min: 0, max: 40, step: 2 },
@@ -428,17 +490,11 @@ export const ADDONS_META: AddonMeta[] = [
           },
           {
             id: 'lyricsLayout',
-            name: 'Композиция текста',
+            name: 'Композиция текста / Шаблон',
             type: 'select',
             options: [
-              { value: 'top', label: 'Классика (полоса сверху)' },
-              { value: 'stack', label: 'Эдит-стек (лесенка)' },
-              { value: 'punch', label: 'Центр-удар (по 1 слову)' },
-              { value: 'karaoke', label: 'Караоке-лента (3 строки)' },
-              { value: 'wall', label: '3D-Стена (улетает вперёд)' },
-              { value: 'kinetic', label: 'TikTok Кинетик' },
-              { value: 'fly3d', label: '3D-Коридор' },
-              { value: 'mix', label: 'Микс всех композиций (авто)' },
+              ...LEGACY_STAGE_MODES.map((m) => ({ value: m.value, label: m.label })),
+              ...STAGE_TEMPLATES.map((t) => ({ value: t.id, label: `${t.ruName} (${t.name})` })),
             ],
           },
           {

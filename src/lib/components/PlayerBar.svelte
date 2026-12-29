@@ -566,6 +566,7 @@
     background:
       radial-gradient(ellipse at 50% -40%, rgba(98, 117, 252, 0.22), transparent 60%),
       linear-gradient(115deg, rgba(28, 28, 32, 0.94), rgba(16, 16, 19, 0.96) 45%, rgba(24, 24, 27, 0.94));
+    -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.12),
@@ -578,25 +579,61 @@
     container-name: playerbar;
   }
 
-  :global(html[data-air-theme="light"]) .playerbar {
-    background: rgba(250, 250, 252, 0.94);
+  :global(html[data-air-mode="light"]) .playerbar {
+    background: rgba(252, 252, 254, 0.94);
     border-color: rgba(23, 23, 40, 0.12);
     color: #131316;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   }
-  :global(html[data-air-theme="light"]) .playerbar .btn-ghost {
+  :global(html[data-air-mode="light"]) .playerbar .btn-ghost {
     color: rgba(19, 19, 22, 0.72);
   }
-  :global(html[data-air-theme="light"]) .playerbar .btn-ghost:hover {
+  :global(html[data-air-mode="light"]) .playerbar .btn-ghost:hover {
     background: rgba(19, 19, 22, 0.08);
     color: #131316;
   }
-  :global(html[data-air-theme="light"]) .playerbar .title {
+  :global(html[data-air-mode="light"]) .playerbar .title {
+    color: #131316 !important;
+  }
+  :global(html[data-air-mode="light"]) .playerbar .title-sep {
+    color: rgba(19, 19, 22, 0.38);
+  }
+  :global(html[data-air-mode="light"]) .playerbar .artist {
+    color: #5c5e6a !important;
+  }
+  :global(html[data-air-mode="light"]) .playerbar .art-btn:hover {
     color: #131316;
   }
-  :global(html[data-air-theme="light"]) .playerbar .artist,
-  :global(html[data-air-theme="light"]) .playerbar .air-time {
+  :global(html[data-air-mode="light"]) .playerbar .air-time,
+  :global(html[data-air-mode="light"]) .playerbar .empty-track {
     color: #69696f;
+  }
+  :global(html[data-air-mode="light"]) .playerbar .cover-placeholder {
+    color: rgba(19, 19, 22, 0.5);
+  }
+  :global(html[data-air-mode="light"]) .playerbar .qual-chip {
+    background: rgba(82, 110, 255, 0.12);
+    border-color: rgba(82, 110, 255, 0.38);
+    color: #1e293b;
+    box-shadow: none;
+  }
+  :global(html[data-air-mode="light"]) .playerbar .vol-control.open {
+    background: rgba(19, 19, 22, 0.06);
+  }
+  :global(html[data-air-mode="light"]) .playerbar .vol-slider {
+    background: linear-gradient(
+      90deg,
+      rgb(var(--dw-a)) 0%,
+      rgb(var(--dw-b)) var(--vol-pct, 80%),
+      rgba(19, 19, 22, 0.16) var(--vol-pct, 80%)
+    );
+  }
+  :global(html[data-air-mode="light"]) .pb-more-menu {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(19, 19, 22, 0.12);
+  }
+  :global(html[data-air-mode="light"]) .pb-mi {
+    color: #131316;
   }
 
   .bg-prog-clip {

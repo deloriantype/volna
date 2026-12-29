@@ -12,6 +12,7 @@ mod soundcloud;
 mod ytmusic;
 mod vkmusic;
 mod spotify;
+mod media_controls;
 mod taskbar_controls;
 mod web_token;
 mod windivert_dpi;
@@ -153,6 +154,7 @@ pub struct AppState {
     pub last_ym_wave_mood: Mutex<Option<String>>,
     pub wave_seen_ids: Mutex<std::collections::VecDeque<String>>,
     pub vk_liked_cache: Mutex<Option<(std::time::Instant, String, Vec<Track>)>>,
+    pub vk_sync_lock: tokio::sync::Mutex<()>,
     pub spotify_refresh_lock: tokio::sync::Mutex<()>,
     pub pending_deep_link: Mutex<Option<String>>,
 }
@@ -933,41 +935,38 @@ async fn get_wave_tracks(
     };
 
     let vk_tok = settings.vk_token.clone();
-    let vk_c = state.ym_client.clone();
-    let vk_queries = base_queries.clone();
     let vk_cached = {
-        let g = state.vk_liked_cache.lock().unwrap();
-        g.as_ref().and_then(|(ts, tok, list)| {
-            if tok == &vk_tok && ts.elapsed() < std::time::Duration::from_secs(21600) {
-                Some(list.clone())
-            } else {
+        let mem = {
+            let g = state.vk_liked_cache.lock().unwrap();
+            g.as_ref().and_then(|(ts, tok, list)| {
+                if tok == &vk_tok && ts.elapsed() < std::time::Duration::from_secs(86400) {
+                    Some(list.clone())
+                } else {
+                    None
+                }
+            })
+        };
+        mem.or_else(|| {
+            if vk_tok.trim().is_empty() {
                 None
+            } else {
+                state.db.load_vk_liked_cache(&vk_tok).map(|(list, _, _, _, _)| list)
             }
         })
     };
     let vk_fut = async move {
         let mut pool: Vec<Track> = Vec::new();
-        let mut fresh_cache: Option<Vec<Track>> = None;
         if !eff_mix_vk || vk_tok.trim().is_empty() {
-            return (pool, fresh_cache);
+            return (pool, None::<Vec<Track>>);
         }
+        // НИКОГДА не дёргаем VK API автоматически из «Моей волны», чтобы не заморозить аккаунт.
+        // Используем только уже загруженные/закэшированные в памяти или SQLite треки VK.
         if let Some(mut liked) = vk_cached {
             shuffle_slice(&mut liked, 0x59_0005);
-            pool.extend(liked.into_iter().take(12));
-        } else if let Ok(mut liked) = vkmusic::get_liked_tracks(&vk_c, &vk_tok, 200).await {
-            fresh_cache = Some(liked.clone());
-            shuffle_slice(&mut liked, 0x59_0005);
-            pool.extend(liked.into_iter().take(12));
-        }
-        if pool.len() < 8 {
-            for q in vk_queries.iter().take(2) {
-                if let Ok(res) = vkmusic::search_tracks(&vk_c, &vk_tok, q, 8).await {
-                    pool.extend(res);
-                }
-            }
+            pool.extend(liked.into_iter().take(18));
         }
         shuffle_slice(&mut pool, 0x59_0006);
-        (pool, fresh_cache)
+        (pool, None::<Vec<Track>>)
     };
 
     let (ym_raw, (sc_raw, new_sc_cid, new_sc_uid), sp_raw, yt_raw, (vk_raw, new_vk_cache)) =
@@ -2350,6 +2349,23 @@ async fn play_track(
     state.db.record_recent_track(&track);
     state.discord_rpc.set_track(&track, 0.0, true);
     taskbar_controls::set_playing(true);
+    {
+        let artist_str = track
+            .artists
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let album_str = track.album.as_ref().map(|a| a.title.as_str());
+        media_controls::set_track(
+            &track.title,
+            if artist_str.is_empty() { "Volna" } else { &artist_str },
+            album_str,
+            track.cover_url.as_deref(),
+            track.duration_ms,
+        );
+        media_controls::set_playback(true, 0);
+    }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(tray) = app.tray_by_id("volna-tray") {
@@ -2601,6 +2617,7 @@ async fn audio_pause(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.pause();
     state.discord_rpc.set_paused(true);
     taskbar_controls::set_playing(false);
+    media_controls::set_playback(false, state.audio.position_ms());
     Ok(())
 }
 
@@ -2609,6 +2626,7 @@ async fn audio_resume(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.resume();
     state.discord_rpc.set_paused(false);
     taskbar_controls::set_playing(true);
+    media_controls::set_playback(true, state.audio.position_ms());
     Ok(())
 }
 
@@ -2616,6 +2634,7 @@ async fn audio_resume(state: State<'_, AppState>) -> Result<(), String> {
 async fn audio_seek(state: State<'_, AppState>, position_ms: u64) -> Result<(), String> {
     state.audio.seek(position_ms);
     state.discord_rpc.seek(position_ms as f64 / 1000.0);
+    media_controls::set_playback(state.audio.is_playing(), position_ms);
     Ok(())
 }
 
@@ -3921,13 +3940,16 @@ async fn resolve_track_share_url(state: State<'_, AppState>, track: Track) -> Re
 }
 
 async fn refresh_vk_token(state: &AppState) -> Result<String, String> {
+    if let Some(reason) = vkmusic::is_vk_cooldown_active() {
+        return Err(reason);
+    }
     static LAST_VK_REFRESH: once_cell::sync::Lazy<std::sync::Mutex<Option<std::time::Instant>>> =
         once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
     {
         let mut g = LAST_VK_REFRESH.lock().unwrap();
         if let Some(prev) = *g {
-            if prev.elapsed() < std::time::Duration::from_secs(300) {
-                return Err("Сессия VK обновлялась недавно — подождите пару минут или войдите заново.".to_string());
+            if prev.elapsed() < std::time::Duration::from_secs(900) {
+                return Err("Сессия VK обновлялась недавно — подождите 15 минут или войдите заново.".to_string());
             }
         }
         *g = Some(std::time::Instant::now());
@@ -3975,54 +3997,118 @@ async fn refresh_vk_token(state: &AppState) -> Result<String, String> {
     Err("Не удалось обновить сессию VK — войдите заново через «Войти в VK».".to_string())
 }
 
+#[derive(serde::Serialize)]
+struct VkLikedPageResponse {
+    tracks: Vec<Track>,
+    total: usize,
+    next_offset: usize,
+    has_more: bool,
+}
+
+fn merge_vk_tracks(existing: &mut Vec<Track>, incoming: Vec<Track>) {
+    let mut seen: std::collections::HashSet<String> = existing.iter().map(|t| t.id.clone()).collect();
+    for tr in incoming {
+        if seen.insert(tr.id.clone()) {
+            existing.push(tr);
+        }
+    }
+}
+
 #[tauri::command]
-async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+async fn get_vk_liked_tracks_page(
+    state: State<'_, AppState>,
+    offset: Option<usize>,
+    force_refresh: Option<bool>,
+) -> Result<VkLikedPageResponse, String> {
     let tok = state.settings.lock().unwrap().vk_token.clone();
     if tok.trim().is_empty() {
-        return Ok(Vec::new());
+        return Ok(VkLikedPageResponse {
+            tracks: Vec::new(),
+            total: 0,
+            next_offset: 0,
+            has_more: false,
+        });
     }
-    let (fresh_cached, stale_cached): (Option<Vec<Track>>, Option<Vec<Track>>) = {
-        let g = state.vk_liked_cache.lock().unwrap();
-        match g.as_ref() {
-            Some((ts, t, list)) if t == &tok => {
-                if ts.elapsed() < std::time::Duration::from_secs(21600) {
-                    (Some(list.clone()), None)
-                } else {
-                    (None, Some(list.clone()))
-                }
+    let _guard = state.vk_sync_lock.lock().await;
+    let force = force_refresh.unwrap_or(false);
+    let now_sec = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let db_cache = state.db.load_vk_liked_cache(&tok);
+
+    // Если запрос не принудительный и offset == None (обычное открытие библиотеки) — отдаём SQLite-кэш (TTL 24ч)
+    if !force && offset.is_none() {
+        if let Some((tracks, total, next_offset, has_more, updated_at)) = db_cache.clone() {
+            if !tracks.is_empty() && (now_sec - updated_at) < 86400 {
+                *state.vk_liked_cache.lock().unwrap() =
+                    Some((std::time::Instant::now(), tok.clone(), tracks.clone()));
+                return Ok(VkLikedPageResponse {
+                    tracks,
+                    total,
+                    next_offset,
+                    has_more,
+                });
             }
-            _ => (None, None),
         }
-    };
-    if let Some(cached) = fresh_cached {
-        return Ok(cached);
     }
-    let res = match vkmusic::get_liked_tracks(&state.ym_client, &tok, 400).await {
-        Ok(l) => Ok((tok, l)),
-        Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => match refresh_vk_token(&state).await {
-            Ok(fresh) => match vkmusic::get_liked_tracks(&state.ym_client, &fresh, 400).await {
-                Ok(l) => Ok((fresh, l)),
-                Err(e2) => Err(e2),
-            },
-            Err(e_ref) => Err(e_ref),
-        },
+
+    let req_offset = offset.unwrap_or(0);
+    let page = match vkmusic::get_liked_tracks_page(&tok, req_offset, 200).await {
+        Ok(p) => Ok(p),
+        Err(e) if e.starts_with("VK_AUTH_EXPIRED:") => {
+            let fresh = refresh_vk_token(&state).await?;
+            vkmusic::get_liked_tracks_page(&fresh, req_offset, 200).await
+        }
         Err(e) => Err(e),
     };
-    match res {
-        Ok((used_tok, list)) => {
+
+    match page {
+        Ok(p) => {
+            let active_tok = state.settings.lock().unwrap().vk_token.clone();
+            let mut merged = if req_offset > 0 {
+                db_cache.map(|(t, _, _, _, _)| t).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            merge_vk_tracks(&mut merged, p.items);
+            let total = p.total.max(merged.len());
+            let next_offset = p.next_offset;
+            let has_more = p.has_more;
+            let _ = state
+                .db
+                .save_vk_liked_cache(&active_tok, &merged, total, next_offset, has_more);
             *state.vk_liked_cache.lock().unwrap() =
-                Some((std::time::Instant::now(), used_tok, list.clone()));
-            Ok(list)
+                Some((std::time::Instant::now(), active_tok, merged.clone()));
+            Ok(VkLikedPageResponse {
+                tracks: merged,
+                total,
+                next_offset,
+                has_more,
+            })
         }
         Err(e) => {
-            if let Some(stale) = stale_cached {
-                if !stale.is_empty() {
-                    return Ok(stale);
+            if req_offset == 0 {
+                if let Some((tracks, total, next_offset, has_more, _)) = db_cache {
+                    if !tracks.is_empty() {
+                        return Ok(VkLikedPageResponse {
+                            tracks,
+                            total,
+                            next_offset,
+                            has_more,
+                        });
+                    }
                 }
             }
             Err(e)
         }
     }
+}
+
+#[tauri::command]
+async fn get_vk_liked_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, String> {
+    let resp = get_vk_liked_tracks_page(state, None, Some(false)).await?;
+    Ok(resp.tracks)
 }
 
 #[tauri::command]
@@ -5040,6 +5126,8 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
                             }
                             let _ = st.db.save_settings(&s_guard);
                         }
+                        vkmusic::reset_vk_cooldown();
+                        st.db.clear_vk_liked_cache();
                         *st.vk_liked_cache.lock().unwrap() = None;
                         let _ = app_h.emit("vk-auth-done", serde_json::json!({ "token": tok }));
                         if let Some(w) = app_h.get_webview_window("vk-auth") {
@@ -5139,6 +5227,8 @@ async fn open_vk_auth(app: AppHandle) -> Result<(), String> {
                         s_guard.vk_cookies = hdr.clone();
                         let _ = st.db.save_settings(&s_guard);
                     }
+                    vkmusic::reset_vk_cooldown();
+                    st.db.clear_vk_liked_cache();
                     *st.vk_liked_cache.lock().unwrap() = None;
                     let _ = app_h2.emit("vk-auth-done", serde_json::json!({ "token": tok }));
                     if let Some(win) = app_h2.get_webview_window("vk-auth") {
@@ -5271,6 +5361,8 @@ async fn grab_vk_browser_token(app: AppHandle, state: State<'_, AppState>) -> Re
         }
         state.db.save_settings(&s_guard).map_err(|e| e.to_string())?;
     }
+    vkmusic::reset_vk_cooldown();
+    state.db.clear_vk_liked_cache();
     *state.vk_liked_cache.lock().unwrap() = None;
     let _ = app.emit("vk-auth-done", serde_json::json!({ "token": found_tok }));
     Ok(found_tok)
@@ -9372,6 +9464,7 @@ pub fn run() {
                 last_ym_wave_mood: Mutex::new(None),
                 wave_seen_ids: Mutex::new(std::collections::VecDeque::new()),
                 vk_liked_cache: Mutex::new(None),
+                vk_sync_lock: tokio::sync::Mutex::new(()),
                 spotify_refresh_lock: tokio::sync::Mutex::new(()),
                 pending_deep_link: Mutex::new(initial_deep_link),
             });
@@ -9505,6 +9598,11 @@ pub fn run() {
                 taskbar_controls::init(&w);
             }
 
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if let Some(w) = app.get_webview_window("main") {
+                media_controls::init(&w);
+            }
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -9595,6 +9693,7 @@ pub fn run() {
             toggle_like_track,
             resolve_track_share_url,
             get_vk_liked_tracks,
+            get_vk_liked_tracks_page,
             focus_main_window,
             get_liked_track_ids,
             download_cover,

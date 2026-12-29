@@ -1697,6 +1697,7 @@
     inset: 0;
     z-index: 450;
     background: rgba(3, 4, 10, 0.78);
+    -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
     display: flex;
     align-items: center;
@@ -2031,6 +2032,7 @@
     flex-direction: column;
     gap: 2px;
     background: rgba(20, 20, 28, 0.97);
+    -webkit-backdrop-filter: blur(18px);
     backdrop-filter: blur(18px);
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow:

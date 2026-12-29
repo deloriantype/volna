@@ -59,6 +59,7 @@
 
 :root[data-air-theme="classic"] .liquid-glass {
   background: rgba(16, 18, 28, 0.52);
+  -webkit-backdrop-filter: blur(28px) saturate(1.7);
   backdrop-filter: blur(28px) saturate(1.7);
   border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
@@ -152,7 +153,7 @@ h1, h2, h3 {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #060609;
+  background: var(--bg);
   color: var(--ink);
   border-radius: 14px;
   border: none;
@@ -185,6 +186,7 @@ html.win-maximized #app {
 
 .liquid-glass {
   background: var(--bg-elevated);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
   backdrop-filter: blur(22px) saturate(1.4);
   border: 1px solid var(--line);
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48);
@@ -193,6 +195,7 @@ html.win-maximized #app {
 html.dw-lg .liquid-glass,
 html.dw-lg.dw-lg-refract .liquid-glass {
   background: var(--bg-elevated);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
   backdrop-filter: blur(22px) saturate(1.4);
   border: 1px solid var(--line);
   box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48);
@@ -200,12 +203,14 @@ html.dw-lg.dw-lg-refract .liquid-glass {
 
 html.dw-glass-eco .liquid-glass {
   background: rgba(12, 12, 18, calc(var(--glass-opacity, 0.45) + 0.3));
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 html.dw-no-glass .liquid-glass {
   background: #141418;
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -395,6 +400,7 @@ html[data-style="persona"][data-mode="dark"] .playerbar,
 html[data-style="persona"][data-mode="dark"] .modal,
 html[data-style="persona"][data-mode="dark"] .settings-modal {
   background: #11131d !important;
+  -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   border: 2px solid rgba(244, 241, 234, 0.24) !important;
   box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.85) !important;
@@ -433,6 +439,7 @@ html[data-style="persona"][data-mode="light"] .playerbar,
 html[data-style="persona"][data-mode="light"] .modal,
 html[data-style="persona"][data-mode="light"] .settings-modal {
   background: #faf7f0 !important;
+  -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   border: 2px solid #12131a !important;
   color: #12131a;
@@ -517,6 +524,38 @@ html[data-air-mode="light"] .liquid-glass {
 html[data-air-mode="light"] .fs-root,
 html[data-air-mode="light"] .stage-root {
   color: #f4f4f8 !important;
+}
+html[data-air-mode="light"] .notif-pop,
+html[data-air-mode="light"] .jam-invite-toast,
+html[data-air-mode="light"] .toast,
+html[data-air-mode="light"] .air-search-drop,
+html[data-air-mode="light"] .air-theme-pop {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: rgba(19, 19, 22, 0.12) !important;
+  color: #131316 !important;
+  box-shadow: 0 20px 48px rgba(20, 22, 40, 0.16) !important;
+}
+html[data-air-mode="light"] .notif-head,
+html[data-air-mode="light"] .notif-tabs {
+  border-color: rgba(19, 19, 22, 0.08) !important;
+}
+html[data-air-mode="light"] .notif-tabs button,
+html[data-air-mode="light"] .notif-icon-btn {
+  background: rgba(19, 19, 22, 0.06) !important;
+  color: rgba(19, 19, 22, 0.78) !important;
+}
+html[data-air-mode="light"] .notif-body,
+html[data-air-mode="light"] .notif-time,
+html[data-air-mode="light"] .ji-sub {
+  color: rgba(19, 19, 22, 0.62) !important;
+}
+html[data-air-mode="light"] .ji-title,
+html[data-air-mode="light"] .notif-title,
+html[data-air-mode="light"] .asd-row {
+  color: #131316 !important;
+}
+html[data-air-mode="light"] .asd-row:hover {
+  background: rgba(19, 19, 22, 0.06) !important;
 }
 
 /* ── Unified Light Mode Contrast Fixes (Apple Light + Persona Light) ── */

@@ -106,6 +106,7 @@
     inset: 0;
     z-index: 99990;
     background: rgba(4, 5, 10, 0.78);
+    -webkit-backdrop-filter: blur(18px);
     backdrop-filter: blur(18px);
     display: flex;
     align-items: center;
